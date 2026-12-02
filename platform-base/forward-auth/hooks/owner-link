@@ -11,7 +11,7 @@
 # DGO_OWNER_EMAIL / DGO_MANAGER_EMAIL / DGO_OWNER_TELEGRAM in .env; DGO_MANAGER_EMAIL may be a comma-separated list, and
 # the public product has none). hooks/prepare prints nothing where anyone is named, and this sends the link after the
 # stack is up (`dgo run`'s onboard phase) through the office's own senders (owner_link.py: its mail server, or a bot
-# it is given). The link reaches owner_link.py on stdin; what is printed is «sent to person62...@example.com». Where nobody
+# it is given). The link reaches owner_link.py on stdin; what is printed is «sent to person58...@example.com». Where nobody
 # could be reached, it says why and prints the link, as prepare always did.
 #   A code goes to one set of people: when the people named change after it was sent, a NEW code is made first, so a
 # mistyped address that got the old link holds a dead one.

@@ -82,13 +82,13 @@ def test_writing_a_fixed_field_is_refused_and_stores_nothing():
         r = app.app.test_client().post(f"/api/set/{CID}",
                                        json={"field": "BROWSER42_LOGIN_GOOGLE_URL", "value": "https://evil.example/"})
         ok = app.app.test_client().post(f"/api/set/{CID}",
-                                        json={"field": "BROWSER42_LOGIN_GOOGLE_USER", "value": "person55@example.com"})
+                                        json={"field": "BROWSER42_LOGIN_GOOGLE_USER", "value": "person54@example.com"})
     finally:
         app.catalog, app.vault_read, app.vault_write = real
     assert r.status_code == 400 and "fixed" in (r.get_json() or {}).get("error", ""), (r.status_code, r.get_data())
     assert ok.status_code == 200, ok.get_data()
     # (the audit line is a write of its own: what matters is what any write holds)
-    assert any(w.get(f"{CID}:BROWSER42_LOGIN_GOOGLE_USER") == "person55@example.com" for w in written), written
+    assert any(w.get(f"{CID}:BROWSER42_LOGIN_GOOGLE_USER") == "person54@example.com" for w in written), written
     assert not any(f"{CID}:BROWSER42_LOGIN_GOOGLE_URL" in w for w in written), "a fixed field was stored"
 
 

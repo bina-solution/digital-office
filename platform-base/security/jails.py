@@ -31,13 +31,13 @@ PROBE_PATHS = re.compile(
 # `/shell` is a webshell's name, with a server-side extension (and what an upload filter is fooled with:
 # `.php.jpg`, `.php%00`, `.php;`) or none — never an office's own script: `/shell\b` also took the drive app's
 # `/a/drive/js/shell.js` (\b falls between «l» and «.»), and vps1's jail would have banned an Israeli person of the
-# office for opening drive (93.184.216.17, 2026-11-26; DGO-2619).
+# office for opening drive (93.184.216.8, 2026-11-26; DGO-2619).
 FAIL_STATUS = frozenset({400, 401, 403, 404, 405, 444})
 SCAN_KINDS = frozenset({"none", "public", "door"})
 #: A 404 on one of these is NOT a scan, and the list is deliberately this short (DGO-1597). A bare `/`
 #: and the favicon are what every browser, every uptime checker and every search engine asks for on a
 #: hostname it has never seen; nobody learned anything from the 404. Measured 2026-11-09 on Exampleu: four
-#: AWS Oregon addresses (93.184.216.18, 93.184.216.19, 93.184.216.20, 93.184.216.21) each collected 20-24
+#: AWS Oregon addresses (34.220.21.72, 35.91.97.59, 54.212.25.33, 34.220.89.207) each collected 20-24
 #: `GET /` 404s on a name nobody routes, and the scan jail (12 failures in 10 minutes) would have banned
 #: all four for asking a question the internet asks by itself. A 404 on any other path still counts: that
 #: is somebody reading the answers.
@@ -68,7 +68,7 @@ class Jails:
         self.allow = allow
         # the office's home (SECURITY_CLOSED_COUNTRIES): a 404 its people meet on a public site is an old link,
         # not a scan — vps1's jail would have banned two Israelis following the old site's Hebrew page links
-        # (93.184.216.22, 93.184.216.23; DGO-2619). Probe paths still count for them, as for anyone.
+        # (93.184.216.9, 93.184.216.10; DGO-2619). Probe paths still count for them, as for anyone.
         self.home = home
         self.rules = {k: dict(v) for k, v in (rules or DEFAULT_RULES).items()}
         self.enabled = {k: True for k in self.rules}

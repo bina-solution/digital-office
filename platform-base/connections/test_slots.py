@@ -39,7 +39,7 @@ assert app.identity.DOCKER_SOCK.startswith("/nonexistent"), app.identity.DOCKER_
 app.VAULT_PATH = os.path.join(tempfile.mkdtemp(prefix="conn-slots-vault-"), "vault.enc")
 
 PW = "Zq9-slot-THEREALPASSWORD-of-this-test"       # not shaped like any provider's key (G92 reads tracked files)
-USER = "person56.x@example.com"
+USER = "person55.x@example.com"
 ORIGIN = "https://www.priority-portal.co.il"
 EVENTS = []
 
@@ -221,7 +221,7 @@ def test_a_person_fills_it_field_by_field_and_the_agent_hears_it_once():
     assert s["state"] == "filled" and s["filled"] is True, s
     assert app.vault_read()[sid] == PW, "the primary went somewhere no reader looks"
     assert client().get(f"/api/is-set/{sid}").get_json()["set"] is True
-    client().post(f"/api/set/{sid}", json={"field": f"{env}_USER", "value": "person57@example.com"})
+    client().post(f"/api/set/{sid}", json={"field": f"{env}_USER", "value": "person56@example.com"})
     filled = [e for e in EVENTS if e["type"] == "slot.filled"]
     assert len(filled) == 1 and filled[0]["facts"] == {"id": sid, "protocol": "web_login"}, EVENTS
     no_secret_in(EVENTS)

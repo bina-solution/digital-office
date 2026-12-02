@@ -9,7 +9,7 @@ import feed  # noqa: E402
 
 FLEET = [
     {"id": "computer_local-local", "host": "172.18.0.1", "builtin": True},
-    {"id": "computer_ssh-exf", "host": "93.184.216.5"},
+    {"id": "computer_ssh-exf", "host": "93.184.216.4"},
     {"id": "computer_ssh-lent", "host": "9.9.9.9", "shared": True},
     {"id": "computer_ssh-named", "host": "box.example.org"},
 ]
@@ -18,7 +18,7 @@ FLEET = [
 class OwnMachine(unittest.TestCase):
     def test_the_address_the_endpoint_resolves_to(self):
         real = feed.socket.gethostbyname
-        feed.socket.gethostbyname = lambda name: {"link.exf.example": "93.184.216.5"}[name]
+        feed.socket.gethostbyname = lambda name: {"link.exf.example": "93.184.216.4"}[name]
         try:
             self.assertEqual(feed.own_machine("link.exf.example", FLEET), "computer_ssh-exf")
         finally:
@@ -34,7 +34,7 @@ class OwnMachine(unittest.TestCase):
     def test_no_match_no_endpoint_no_fleet(self):
         self.assertEqual(feed.own_machine("10.0.0.7", FLEET), "")
         self.assertEqual(feed.own_machine("", FLEET), "")
-        self.assertEqual(feed.own_machine("93.184.216.5", {"_error": "HTTP 502"}), "")
+        self.assertEqual(feed.own_machine("93.184.216.4", {"_error": "HTTP 502"}), "")
 
 
 if __name__ == "__main__":

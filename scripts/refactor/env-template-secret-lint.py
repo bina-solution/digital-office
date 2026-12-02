@@ -24,7 +24,7 @@ value is made. This gate keeps it that way:
   (e) a value of .env.ex holds an address on the internet (0.4 v040-123). The template shipped six real
       addresses of ours as the databases' allow-list (DBS_ALLOWED_IPS), so every fresh client office «allowed»
       them; a fresh office trusts nobody's address. Private, loopback, link-local, carrier, documentation and
-      multicast ranges are spared, as are the public resolvers and a version (`16-93.184.216.57`, `v24.2.0.3`); the
+      multicast ranges are spared, as are the public resolvers and a version (`16-3.4.2.1`, `v24.2.0.3`); the
       address itself is never printed. Not read: IPv6, and the other templates (`apps/*/.env.example`).
 
 It never prints a value: `path:line KEY rule`. A scan that reads no template or no compose file FAILS.
@@ -81,7 +81,7 @@ def secret_shaped(value):
 
 
 # Four dotted numbers that stand alone: not part of a longer dotted number, not after a letter, a digit or `_`, and
-# not after a `-` that follows a digit — `postgis:16-93.184.216.57` and `v24.2.0.3` are versions, while `${X:-93.184.…}`
+# not after a `-` that follows a digit — `postgis:16-3.4.2.1` and `v24.2.0.3` are versions, while `${X:-93.184.…}`
 # (a fallback) and `93.184.….nip.io` or a trailing dot still hold an address (reader 8).
 IPV4 = re.compile(r"(?<![\w.])(?<!\d-)(\d{1,3}(?:\.\d{1,3}){3})(?!\d|\.\d)")
 # the public resolvers a template may name as a default: everyone's, not an address of ours
@@ -188,7 +188,7 @@ def self_test():
         ("TZ=Asia/Jerusalem", []),
         ("FORGE_BASE_URL=forge.${DEPLOYMENT_DOMAIN}", []),
         ("# POSTGRES_PASSWORD=" + "ab" * 24, []),
-        ("DBS_ALLOWED_IPS=93.184.216.34,93.184.216.26", ["(e)"]),
+        ("DBS_ALLOWED_IPS=93.184.216.34,93.184.215.14", ["(e)"]),
         ("PANEL_URL=http://93.184.216.34/", ["(e)"]),
         ("PEER_PADDED=093.184.216.034", ["(e)"]),
         ("PEER_FALLBACK=${PEER_ADDR:-93.184.216.34}", ["(e)"]),
@@ -198,9 +198,9 @@ def self_test():
         ("LAN_HINT=192.168.1.1,10.0.0.0/8,100.64.0.1,169.254.1.1", []),
         ("EXAMPLE_PEER=203.0.113.7", []),
         ("APP_VERSION=1.22.3.4.5", []),
-        ("PG_IMAGE=postgis/postgis:16-93.184.216.57", []),
+        ("PG_IMAGE=postgis/postgis:16-3.4.2.1", []),
         ("TOOL_VERSION=v24.2.0.3", []),
-        ("MDNS_GROUP=93.184.216.58", []),
+        ("MDNS_GROUP=224.0.0.251", []),
         ("UPSTREAM_DNS=1.1.1.1,9.9.9.9", []),
         ("# DBS_ALLOWED_IPS=93.184.216.34", []),
     ]

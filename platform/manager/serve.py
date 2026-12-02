@@ -1571,7 +1571,7 @@ def selftest() -> list[str]:
                             ([{"office": "MacBook", "address": " 10.79.7.2 "}, dell], {"10.79.2.2"}),
                             ([{"office": "macbook", "address": "10.79.2.1"}, dell], set()),
                             ([dell], set()),
-                            ([{"office": "macbook", "address": "93.184.216.3"}, dell], set()),
+                            ([{"office": "macbook", "address": "1.2.3.4"}, dell], set()),
                             ([{"office": "mac book", "address": "10.79.7.2"}, dell], set())):
             got = superseded_addresses(block, tmp)
             if got != want:

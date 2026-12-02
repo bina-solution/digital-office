@@ -28,12 +28,12 @@ CODE = "c0de" * 12
 LINK = "https://signin.noa.example.co.il/setup?code=%s&rd=https://console.noa.example.co.il/" % CODE
 TOKEN = "123456789:" + "A" * 35
 NOA, OWNER, FROM = "noa.client@example.com", "pm@example.com", "office@noa.example.co.il"
-TIMED_OUT = "connect to gmail-smtp-in.l.google.com[93.184.216.3]:25: Connection timed out"
+TIMED_OUT = "connect to gmail-smtp-in.l.google.com[1.2.3.4]:25: Connection timed out"
 
 
 def lines_for(qid, msgid, to, verdict):
     return ["x postfix/cleanup[7]: %s: message-id=%s" % (qid, msgid),
-            "x postfix/smtp[9]: %s: to=<%s>, relay=gmail-smtp-in.l.google.com[93.184.216.3]:25, status=%s (%s)"
+            "x postfix/smtp[9]: %s: to=<%s>, relay=gmail-smtp-in.l.google.com[1.2.3.4]:25, status=%s (%s)"
             % (qid, to, verdict, TIMED_OUT if verdict == "deferred" else "250 2.0.0 OK")]
 
 
@@ -90,8 +90,8 @@ def test_mask_and_env_value():
     with tempfile.TemporaryDirectory() as d:
         env = os.path.join(d, ".env")
         with open(env, "w") as f:
-            f.write("A=person63@example.com  # the owner\nB='person64@example.com'\n")
-        assert owner_link.env_value(env, "A") == "person63@example.com" and owner_link.env_value(env, "B") == "person64@example.com"
+            f.write("A=person59@example.com  # the owner\nB='person60@example.com'\n")
+        assert owner_link.env_value(env, "A") == "person59@example.com" and owner_link.env_value(env, "B") == "person60@example.com"
 
 
 def test_mail_sent_says_where_and_never_the_code():
@@ -135,7 +135,7 @@ def test_mail_through_a_content_filter_is_followed_to_its_real_delivery():
         return ["x postfix/cleanup[7]: %s: message-id=%s" % (qid, msgid),
                 "x postfix/smtp[8]: %s: to=<%s>, relay=127.0.0.1[127.0.0.1]:10024, status=sent "
                 "(250 2.0.0 from MTA(smtp:[127.0.0.1]:10025): 250 2.0.0 Ok: queued as 5DeF9999)" % (qid, to),
-                "x postfix/smtp[9]: 5DeF9999: to=<%s>, relay=gmail-smtp-in.l.google.com[93.184.216.3]:25, "
+                "x postfix/smtp[9]: 5DeF9999: to=<%s>, relay=gmail-smtp-in.l.google.com[1.2.3.4]:25, "
                 "status=deferred (%s)" % (to, TIMED_OUT)]
     dc = FakeDC(lines=filtered)
     rc, out = send(["--email=" + NOA, "--from=" + FROM], dc)

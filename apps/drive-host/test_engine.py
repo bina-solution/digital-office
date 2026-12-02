@@ -387,7 +387,7 @@ check(c.post("/v1/describe", json={"connection_id": "drive_host-nope"}).status_c
 r = c.post("/v1/call/files", json={"connection_id": "drive_host-dgo", "args": [""]}, headers={"X-DGO-Office": "vps1"})
 check(r.status_code == 403 and "result" not in (r.get_json() or {}), "a request relayed through a link door (X-DGO-Office): refused before anything is read")
 check(c.get("/v1/content", query_string={"connection_id": "drive_host-dgo", "id": fid_of("AGENTS.md")},
-            headers={"X-Forwarded-For": "93.184.216.3"}).status_code == 403, "…and through the edge (X-Forwarded-For)")
+            headers={"X-Forwarded-For": "1.2.3.4"}).status_code == 403, "…and through the edge (X-Forwarded-For)")
 check(c.get("/healthz").get_json()["drives"] == {"dgo": True, "host": True}, "/healthz says which roots are mounted")
 
 # what the engine makes belongs to the folder's owner, never to root: a root-owned file in an office's checkout breaks

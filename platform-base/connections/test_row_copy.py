@@ -151,7 +151,7 @@ def test_a_copy_is_removed_only_with_the_office_it_came_from_and_the_seed_return
 
 def test_a_relayed_request_writes_or_removes_no_copy():
     fresh()
-    for h in ({"X-DGO-Office": "vps1"}, {"X-Forwarded-For": "93.184.216.3"}, {"X-authentik-username": "akadmin"}):
+    for h in ({"X-DGO-Office": "vps1"}, {"X-Forwarded-For": "1.2.3.4"}, {"X-authentik-username": "akadmin"}):
         r = copy(**h)
         assert r.status_code == 403, (h, r.get_json())
     assert reveal()["source"] == "env" and copies() == []

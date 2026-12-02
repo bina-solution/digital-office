@@ -29,10 +29,10 @@ import inventory as INV  # noqa: E402
 ANON = "a" * 64
 # acme_data: declared (`data`) but labelled by another project — carried by its name all the same;
 # acme-import: this project's by its label (a compose `name:`), not prefixed, declared by nobody.
-VOLUMES = [("acme_n8n_storage", "acme"), ("acme_forgotten", "acme"), ("exf-release", ""),
+VOLUMES = [("acme_n8n_storage", "acme"), ("acme_forgotten", "acme"), ("guest-release", ""),
            ("other_n8n_storage", "other"), ("n8n_storage", ""), ("acme_data", "other"), ("acme-import", "acme"),
            ("acme_x_cache", "acme_x"), (ANON, "")]
-SIZES = {"acme_n8n_storage": "135MB", "acme_forgotten": "1.5kB", "exf-release": "33MB",
+SIZES = {"acme_n8n_storage": "135MB", "acme_forgotten": "1.5kB", "guest-release": "33MB",
          "other_n8n_storage": "2GB", "n8n_storage": "10B", "acme_data": "5MB", "acme-import": "N/A",
          "acme_x_cache": "1MB", ANON: "4MB"}
 DECLARED = {"n8n_storage", "data"}
@@ -85,11 +85,11 @@ class LiveVolumes(unittest.TestCase):
     def test_every_volume_on_the_engine_is_listed_not_only_this_projects(self):
         rows, _ = self.rows()
         self.assertEqual(sorted(rows), ["acme-import", "acme_data", "acme_forgotten", "acme_n8n_storage",
-                                        "acme_x_cache", "exf-release", "n8n_storage", "other_n8n_storage"])
+                                        "acme_x_cache", "guest-release", "n8n_storage", "other_n8n_storage"])
         r = rows["acme_n8n_storage"]
         self.assertEqual((r["short"], r["ours"], r["carried"], r["project"]), ("n8n_storage", True, True, "acme"))
-        r = rows["exf-release"]
-        self.assertEqual((r["short"], r["ours"], r["carried"], r["project"]), ("exf-release", False, False, None))
+        r = rows["guest-release"]
+        self.assertEqual((r["short"], r["ours"], r["carried"], r["project"]), ("guest-release", False, False, None))
         self.assertEqual((rows["other_n8n_storage"]["ours"], rows["other_n8n_storage"]["project"]), (False, "other"))
         # a bare volume named exactly as a declared short name is still not this office's
         self.assertEqual((rows["n8n_storage"]["ours"], rows["n8n_storage"]["carried"]), (False, False))
@@ -127,7 +127,7 @@ class LiveVolumes(unittest.TestCase):
         rows, _ = self.rows()
         self.assertEqual(rows["acme_n8n_storage"]["used_by"], ["any-acme", "n8n-acme"])
         self.assertEqual(rows["other_n8n_storage"]["used_by"], ["old-thing"])
-        self.assertEqual(rows["exf-release"]["used_by"], [])
+        self.assertEqual(rows["guest-release"]["used_by"], [])
         self.assertEqual(len([c for c in self.docker.calls if c[:1] == ["ps"]]), 1, self.docker.calls)
         self.assertEqual(len(self.docker.calls), 3, self.docker.calls)
 
@@ -177,15 +177,15 @@ class TheSweep(unittest.TestCase):
         cov = {v["name"]: v["coverage"] for v in o["volumes"]}
         self.assertEqual(cov["acme_n8n_storage"], "covered (hook)")
         self.assertEqual(cov["acme_data"], "covered (generic tar)")      # carried by its name, label or not
-        for n in ("acme_forgotten", "acme-import", "acme_x_cache", "exf-release", "other_n8n_storage", "n8n_storage"):
+        for n in ("acme_forgotten", "acme-import", "acme_x_cache", "guest-release", "other_n8n_storage", "n8n_storage"):
             self.assertEqual(cov[n], "UNCLAIMED", n)
         unc = {u["name"]: u for u in o["unclaimed"] if u["kind"] == "volume"}
-        self.assertEqual(sorted(unc), ["acme-import", "acme_x_cache", "forgotten", "exf-release", "n8n_storage",
+        self.assertEqual(sorted(unc), ["acme-import", "acme_x_cache", "forgotten", "guest-release", "n8n_storage",
                                        "other_n8n_storage"])
         self.assertIn("project 'other'", unc["other_n8n_storage"]["why"])
-        self.assertIn("no compose project", unc["exf-release"]["why"])
+        self.assertIn("no compose project", unc["guest-release"]["why"])
         self.assertNotIn("not this office's", unc["acme-import"]["why"])   # this project's by its label
-        self.assertEqual(unc["exf-release"]["bytes"], 33_000_000)
+        self.assertEqual(unc["guest-release"]["bytes"], 33_000_000)
         self.assertEqual(o["anonymous_volumes"]["count"], 1)
         self.assertEqual(o["summary"]["unclaimed"], 6)
         # a declared volume of THIS project that exists is not «declared but absent»

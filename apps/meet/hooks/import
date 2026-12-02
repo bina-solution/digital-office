@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: import <file> --room <name> --when <YYYY-MM-DDTHH:MM> [--source zoom --source-id <id>] [--title "…"] [--who "a, b"] [--host "…"] [--url <link>] [--initiator qa-host] [--even-while-recording] [--dry-run] [--json] — a recording made elsewhere (a Zoom meeting, a phone) becomes a meeting of this office:  ./dgo meet import call.mp4 --room exu108 --when 2026-11-24T10:00 --source zoom
+#: import <file> --room <name> --when <YYYY-MM-DDTHH:MM> [--source zoom --source-id <id>] [--title "…"] [--who "a, b"] [--host "…"] [--url <link>] [--initiator qa-host] [--even-while-recording] [--dry-run] [--json] — a recording made elsewhere (a Zoom meeting, a phone) becomes a meeting of this office:  ./dgo meet import call.mp4 --room room108 --when 2026-11-24T10:00 --source zoom
 # The file is streamed INTO the recorder's container (meet-jibri owns the store and has ffmpeg) and placed there by
 # tools/import/import_recording.py, handed to python on stdin — nothing is baked into an image. It only places:
 # the video, the sound, and metadata.json — built in a private folder and put in the store in ONE step. From there

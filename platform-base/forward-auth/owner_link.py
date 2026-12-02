@@ -3,7 +3,7 @@
 
     printf '%s\\n' "$link" | python3 platform-base/forward-auth/owner_link.py --what=first-run|invite \\
         [--email=ADDR]… [--telegram=CHAT] [--name=NAME] [--office=NAME] [--from=ADDR] [--env-file=.env] [--repo=DIR]
-    python3 platform-base/forward-auth/owner_link.py --mask=ADDR…      how an address is said: person62...@example.com
+    python3 platform-base/forward-auth/owner_link.py --mask=ADDR…      how an address is said: person58...@example.com
 
 WHY (rep-hp-261130-133005, msg 2564). The first run (hooks/prepare) and an invitation (hooks/invite) printed their
 link, the code inside it, to whoever ran them. An office an agent installed for a client (Noa's, 2026-11-30) left
@@ -11,7 +11,7 @@ the code with the agent: Claude's own check refused to read it there, and the ow
 hosting console. «זה התהליך הכי סטאנדארטי בעולם להתקין לשכה ולקבל קישור לניהול שלה». So the link goes where the
 install named — the client (DGO_OWNER_EMAIL, DGO_OWNER_TELEGRAM) and the project's manager (DGO_MANAGER_EMAIL: the
 owner, the same day: «always send the first create admin account link via mail to the dgo dev … and the client») —
-or to the person an invitation is for, and what is printed is «sent to person62...@example.com».
+or to the person an invitation is for, and what is printed is «sent to person58...@example.com».
 
 THE CODE'S PATH. The link comes on stdin, never as an argument or an environment variable (a process list and a
 shell's trace show both). It leaves in the BODY of a POST to Telegram, never in the URL, or as the message on
@@ -68,7 +68,7 @@ WORDS = {
 
 
 def mask(dest: str) -> str:
-    """How a destination is said: person62...@example.com, Telegram 86...91. Enough to recognise, never to copy."""
+    """How a destination is said: person58...@example.com, Telegram 86...91. Enough to recognise, never to copy."""
     dest = dest.strip()
     if dest.startswith("@"):
         return "Telegram @%s..." % dest[1:2]

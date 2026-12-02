@@ -16,7 +16,7 @@ and the HP gives it to vps1 and the MacBook (`give:`), so `./dgo domain-internic
 ./dgo domain-internic login                     # sign in by itself (credential + the mailed code), once
 ./dgo domain-internic domains                   # the account's domains, off the portal
 ./dgo domain-internic zone digital-office.co.il # one zone, off the portal's own editor
-./dgo domain-internic add-record digital-office.co.il A '*.exampleu' 93.184.216.4 [--ttl 3600] [--consent "<who>: <why>"]
+./dgo domain-internic add-record digital-office.co.il A '*.exampleu' 93.184.216.3 [--ttl 3600] [--consent "<who>: <why>"]
 ./dgo domain-internic verified create           # has the office seen a create succeed (its own since)?
 ./dgo domain-internic flow                      # sign-ins, records, a lost session — the last 10, then live
 ```

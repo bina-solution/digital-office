@@ -1,0 +1,6 @@
+{
+  "project": { "identifier": "MEET", "name": "פגישות", "description": "כל פגישה מוקלטת של המשרד, כפריט: הקישור להקלטה, התמלול המלא בעברית והתרגום לאנגלית. נכתב אוטומטית מאפליקציית הפגישות (apps/meet).", "network": 2 },
+  "states": { "backlog": "מלאי", "unstarted": "לצפייה", "started": "בטיפול", "completed": "טופל", "cancelled": "בוטל" },
+  "labels": [ { "name": "הקלטה", "color": "#2563eb" }, { "name": "תומלל", "color": "#16a34a" }, { "name": "אין דיבור", "color": "#9ca3af" } ],
+  "modules": []
+}

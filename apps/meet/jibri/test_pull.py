@@ -109,7 +109,7 @@ class PullTest(unittest.TestCase):
     def recording(self):
         live = os.path.join(self.store, "live-session")
         os.mkdir(live)
-        with open(os.path.join(live, "exu108_2026-11-24-10-00-00.mp4"), "wb") as f:
+        with open(os.path.join(live, "room108_2026-11-24-10-00-00.mp4"), "wb") as f:
             f.write(b"being written now")
 
     def test_an_office_with_no_provider_is_asked_one_small_question(self):

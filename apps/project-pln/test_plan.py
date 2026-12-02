@@ -605,9 +605,11 @@ def test_every_declared_plan_parses_and_no_key_is_declared_twice():
         print("skip  test_every_declared_plan_parses_and_no_key_is_declared_twice: no yaml here")
         return
     seen: dict = {}
-    for name in sorted(os.listdir(os.path.join(HERE, "plans"))):
-        if not name.endswith(".yaml"):
-            continue
+    plans = [n for n in sorted(os.listdir(os.path.join(HERE, "plans"))) if n.endswith(".yaml")]
+    if not plans:   # a tree with no plans of its own: the public copy holds every office's plans back (DGO-2737)
+        print("skip  test_every_declared_plan_parses_and_no_key_is_declared_twice: this tree holds no plan")
+        return
+    for name in plans:
         with open(os.path.join(HERE, "plans", name), encoding="utf-8") as f:
             plan = yaml.safe_load(f)                                      # raises on the broken file, naming its line
         for module in plan.get("modules") or []:

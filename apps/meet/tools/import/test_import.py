@@ -133,7 +133,7 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(len(lines), 1, "exactly one JSON line comes out: %r" % lines)
         return code, json.loads(lines[0])
 
-    def go(self, *extra, file=None, room="exu108", when="2026-11-24 10:00"):
+    def go(self, *extra, file=None, room="room108", when="2026-11-24 10:00"):
         return self.raw(["--file", file, "--room", room, "--when", when, "--store", self.store] + list(extra))
 
     def tree(self, top=None):
@@ -157,11 +157,11 @@ class ImportTest(unittest.TestCase):
         self.assertEqual((code, out["ok"], out["state"]), (0, True, "imported"), out)
         folder = os.path.join(self.store, out["session"])
         self.assertTrue(imp.SESSION_RE.fullmatch(out["session"]) and out["session"].startswith("zoom-"))
-        self.assertEqual(out["file"], "exu108_2026-11-24-10-00-00.mp4")
+        self.assertEqual(out["file"], "room108_2026-11-24-10-00-00.mp4")
         self.assertEqual(read(os.path.join(folder, out["file"]), "rb"), body, "an mp4 video is the same bytes, not a re-encode")
-        self.assertEqual(sorted(os.listdir(folder)), ["metadata.json", "exu108_2026-11-24-10-00-00.import.json",
-                                                      "exu108_2026-11-24-10-00-00.mp4", "exu108_2026-11-24-10-00-00.ogg",
-                                                      "exu108_2026-11-24-10-00-00.silence.json"],
+        self.assertEqual(sorted(os.listdir(folder)), ["metadata.json", "room108_2026-11-24-10-00-00.import.json",
+                                                      "room108_2026-11-24-10-00-00.mp4", "room108_2026-11-24-10-00-00.ogg",
+                                                      "room108_2026-11-24-10-00-00.silence.json"],
                          "the office's finalize ran; its «holes» alarm is not kept for a recording made elsewhere")
         self.assertGreater(out["audio_bytes"], 0)
         meta = json.loads(read(os.path.join(folder, "metadata.json")))
@@ -184,8 +184,8 @@ class ImportTest(unittest.TestCase):
         os.rename = REAL_RENAME
         self.assertEqual(code, 0, out)
         self.assertEqual(len(seen), 1, "one rename puts it there")
-        self.assertEqual(seen[0], (["metadata.json", "exu108_2026-11-24-10-00-00.import.json", "exu108_2026-11-24-10-00-00.mp4",
-                                    "exu108_2026-11-24-10-00-00.ogg", "exu108_2026-11-24-10-00-00.silence.json"], False))
+        self.assertEqual(seen[0], (["metadata.json", "room108_2026-11-24-10-00-00.import.json", "room108_2026-11-24-10-00-00.mp4",
+                                    "room108_2026-11-24-10-00-00.ogg", "room108_2026-11-24-10-00-00.silence.json"], False))
 
     def test_what_is_placed_is_what_the_meetings_screen_lists(self):
         start = os.path.join(HERE, "..", "..", "start")
@@ -203,7 +203,7 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(len(rows), 1, rows)
         r = rows[0]
         self.assertEqual((r["session"], r["file"], r["room"], r["started"], r["people"], r["done"], r["initiator"], r["audio"]),
-                         (out["session"], out["file"], "exu108", "2026-11-24 10:00", ["אבי", "נועה"], True, "import:zoom", out["audio"]))
+                         (out["session"], out["file"], "room108", "2026-11-24 10:00", ["אבי", "נועה"], True, "import:zoom", out["audio"]))
         self.assertGreater(r["audio_bytes"], 0)
         self.assertFalse(r["holes"], "no «the recording was damaged» for a recording made elsewhere")
 
@@ -293,7 +293,7 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(meta["initiator"], {"id": "qa-host"}, "meet hands a qa-host recording to no workflow (DGO-959)")
 
     def test_values_that_begin_with_a_dash_are_values(self):
-        code, out = self.raw(["--file=" + self.src("call.mp4"), "--room=exu108", "--when=2026-11-24 10:00", "--store=" + self.store,
+        code, out = self.raw(["--file=" + self.src("call.mp4"), "--room=room108", "--when=2026-11-24 10:00", "--store=" + self.store,
                               "--title=-סיכום", "--original=-rec.mp4", "--who=-א, ב"])
         self.assertEqual((code, out["state"]), (0, "imported"), out)
         meta = json.loads(read(os.path.join(self.store, out["session"], "metadata.json")))
@@ -332,7 +332,7 @@ class ImportTest(unittest.TestCase):
         code, again = self.go("--source", "zoom", "--source-id", "uuid-1", "--title", "another title",
                               file=self.src("b.mp4", b"B" * 70), room="other", when="2026-12-01 09:00")
         self.assertEqual((code, again["state"], again["session"], again["file"]), (0, "already", first["session"], first["file"]))
-        self.assertEqual((again["room"], again["started"]), ("exu108", "2026-11-24 10:00"), "the meeting that is held, not the one asked")
+        self.assertEqual((again["room"], again["started"]), ("room108", "2026-11-24 10:00"), "the meeting that is held, not the one asked")
         self.assertEqual(self.tree(), before, "nothing was written the second time")
         self.assertEqual(len(self.stand.calls), calls, "and nothing was even converted")
 
@@ -347,7 +347,7 @@ class ImportTest(unittest.TestCase):
     def test_by_hand_and_then_by_the_automation_is_one_meeting(self):
         _, first = self.go(file=self.src("call.mp4", b"one recording"))
         code, again = self.go("--source", "zoom", "--source-id", "U", file=self.src("zoom.mp4", b"one recording"), room="zoom-1")
-        self.assertEqual((code, again["state"], again["session"], again["room"]), (0, "already", first["session"], "exu108"), again)
+        self.assertEqual((code, again["state"], again["session"], again["room"]), (0, "already", first["session"], "room108"), again)
         self.assertEqual(len(os.listdir(self.store)), 1)
 
     def test_by_the_automation_and_then_by_hand_is_one_meeting(self):
@@ -480,7 +480,7 @@ class ImportTest(unittest.TestCase):
         code, out = self.raw(["--file", self.src("call.mp4"), "--when", "2026-11-24 10:00", "--store", self.store])
         self.assertEqual((code, out["state"]), (3, "refused"), out)
         self.assertIn("--room", out["why"])
-        code, out = self.raw(["--file", self.src("call.mp4"), "--room", "exu108", "--when", "2026-11-24 10:00", "--title"])
+        code, out = self.raw(["--file", self.src("call.mp4"), "--room", "room108", "--when", "2026-11-24 10:00", "--title"])
         self.assertEqual((code, out["state"]), (3, "refused"), out)
 
     def test_refusals_touch_nothing(self):
@@ -513,7 +513,7 @@ class ImportTest(unittest.TestCase):
     def recording(self):
         live = os.path.join(self.store, "live-session")
         os.makedirs(live, exist_ok=True)
-        with open(os.path.join(live, "exu108_2026-11-24-10-00-00.mp4"), "wb") as f:
+        with open(os.path.join(live, "room108_2026-11-24-10-00-00.mp4"), "wb") as f:
             f.write(b"being written now")
 
     def test_nothing_is_brought_in_while_the_recorder_records(self):
@@ -530,7 +530,7 @@ class ImportTest(unittest.TestCase):
     def test_a_recording_that_ended_does_not_hold_the_door(self):
         self.recording()
         old = time.time() - 600
-        os.utime(os.path.join(self.store, "live-session", "exu108_2026-11-24-10-00-00.mp4"), (old, old))
+        os.utime(os.path.join(self.store, "live-session", "room108_2026-11-24-10-00-00.mp4"), (old, old))
         code, out = self.go(file=self.src("phone-sound.m4a"))
         self.assertEqual((code, out["state"]), (0, "imported"), out)
 
@@ -584,9 +584,9 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(os.path.getsize(placed), 5000, "the meeting keeps its video")
 
     def test_asking_first_answers_for_the_words_the_recorder_and_the_disk_and_writes_nothing(self):
-        ask = ["--ask", "--room=exu108", "--when=2026-11-24T10:00", "--size=1000", "--store=" + self.store]
+        ask = ["--ask", "--room=room108", "--when=2026-11-24T10:00", "--size=1000", "--store=" + self.store]
         self.disk(imp.DISK_RESERVE + 2000)
-        self.assertEqual(self.raw(ask)[1], {"ok": True, "state": "may-import", "room": "exu108", "started": "2026-11-24 10:00", "source": "import"})
+        self.assertEqual(self.raw(ask)[1], {"ok": True, "state": "may-import", "room": "room108", "started": "2026-11-24 10:00", "source": "import"})
         for words, why in ((["--room=Exu 108"], "room"), (["--when=yesterday"], "time"), (["--source=Zoom Cloud"], "source")):
             code, out = self.raw(ask + words)
             self.assertEqual((code, out["state"]), (3, "refused"), (words, out))
@@ -653,7 +653,7 @@ class ImportTest(unittest.TestCase):
         code, out = self.go(file=self.src("call.mp4"))
         self.assertEqual((code, out["state"], out.get("later")), (3, "refused", True), out)
         self.assertIn("recording a meeting now", out["why"])
-        code, out = self.raw(["--ask", "--room=exu108", "--when=2026-11-24T10:00", "--store=" + self.store])
+        code, out = self.raw(["--ask", "--room=room108", "--when=2026-11-24T10:00", "--store=" + self.store])
         self.assertEqual((code, out.get("later")), (3, True), out)
 
     def test_jibris_own_answer_is_read(self):
@@ -685,7 +685,7 @@ class ImportTest(unittest.TestCase):
             code, out = self.go(file=self.src("call.mp4"))
             self.assertEqual((code, out["state"], out.get("later")), (3, "refused", True), out)
             self.assertIn("another import is running", out["why"])
-            code, out = self.raw(["--ask", "--room=exu108", "--when=2026-11-24T10:00", "--store=" + self.store])
+            code, out = self.raw(["--ask", "--room=room108", "--when=2026-11-24T10:00", "--store=" + self.store])
             self.assertEqual((code, out.get("later")), (3, True), out)
             self.assertEqual(self.stand.calls, [], "not even read")
         code, out = self.go(file=self.src("call.mp4"))
@@ -740,7 +740,7 @@ class ImportTest(unittest.TestCase):
         self.disk(0)                                        # no room at all: «already» needs none
         code, out = self.raw(["--ask", "--room=other", "--when=2026-12-01T09:00", "--source=zoom", "--source-id=U1",
                               "--size=999999999", "--store=" + self.store])
-        self.assertEqual((code, out["state"], out["session"], out["room"]), (0, "already", first["session"], "exu108"), out)
+        self.assertEqual((code, out["state"], out["session"], out["room"]), (0, "already", first["session"], "room108"), out)
 
     def test_a_file_handed_over_from_beside_the_store_is_never_swept_by_its_own_run(self):
         os.mkdir(self.stages)
@@ -755,7 +755,7 @@ class ImportTest(unittest.TestCase):
         self.assertGreater(os.stat(video).st_mtime, time.time() - 600, "the meeting is «now» in «פגישות», as a copy would be")
 
     def test_a_size_that_is_not_a_number_is_said(self):
-        code, out = self.raw(["--ask", "--room=exu108", "--when=2026-11-24T10:00", "--size=big", "--store=" + self.store])
+        code, out = self.raw(["--ask", "--room=room108", "--when=2026-11-24T10:00", "--size=big", "--store=" + self.store])
         self.assertEqual((code, out["state"]), (3, "refused"))
         self.assertIn("number of bytes", out["why"])
 
@@ -820,8 +820,8 @@ case "$1" in
   *) echo "stand-in engine: a call nobody expected: $*" >&2; exit 98 ;;
 esac
 """
-PLACED = {"ok": True, "state": "imported", "session": "zoom-0f0f", "file": "exu108_2026-11-24-10-00-00.mp4", "room": "exu108",
-          "started": "2026-11-24 10:00", "source": "zoom", "bytes": 2000000, "audio": "exu108_2026-11-24-10-00-00.ogg",
+PLACED = {"ok": True, "state": "imported", "session": "zoom-0f0f", "file": "room108_2026-11-24-10-00-00.mp4", "room": "room108",
+          "started": "2026-11-24 10:00", "source": "zoom", "bytes": 2000000, "audio": "room108_2026-11-24-10-00-00.ogg",
           "audio_bytes": 300000, "sound_only": False, "duration": 61.5}
 
 
@@ -870,7 +870,7 @@ class HookTest(unittest.TestCase):
         # what the HOOK asked: the shared library's own look for an engine (`docker -H … info`, at its sourcing) is not it
         return p.returncode, p.stdout.decode("utf-8", "replace"), [c for c in calls if c[0] != "-H"]
 
-    WORDS = ["--room", "exu108", "--when", "2026-11-24T10:00", "--source", "zoom", "--source-id", "abc/DEF==",
+    WORDS = ["--room", "room108", "--when", "2026-11-24T10:00", "--source", "zoom", "--source-id", "abc/DEF==",
              "--title", "-סיכום", "--who", "אבי, נועה"]
 
     def test_the_engine_of_this_test_is_the_stand_in(self):
@@ -878,7 +878,7 @@ class HookTest(unittest.TestCase):
         self.assertEqual(p.stdout.decode().strip(), self.engine)
 
     def test_a_command_with_no_room_or_time_reaches_no_recorder(self):
-        for words, word in ((["--when", "2026-11-24T10:00"], "--room"), (["--room", "exu108"], "--when")):
+        for words, word in ((["--when", "2026-11-24T10:00"], "--room"), (["--room", "room108"], "--when")):
             code, out, calls = self.hook(self.file, *words)
             self.assertEqual((code, calls), (2, []), out)
             self.assertIn(word, out)
@@ -922,12 +922,12 @@ class HookTest(unittest.TestCase):
         place = calls[4]
         self.assertEqual(place[:5], ["exec", "-i", "meet-jibri-proof", "python3", "-"])
         self.assertEqual(place[5:7], ["--file=" + inner, "--original=-zoom call.mp4"])
-        self.assertEqual(place[7:], ["--room=exu108", "--when=2026-11-24T10:00", "--source=zoom", "--source-id=abc/DEF==",
+        self.assertEqual(place[7:], ["--room=room108", "--when=2026-11-24T10:00", "--source=zoom", "--source-id=abc/DEF==",
                                      "--title=-סיכום", "--who=אבי, נועה"])
         self.assertEqual(calls[5], ["exec", "meet-jibri-proof", "rm", "-f", inner])
         code, out, _ = self.hook(self.file, *self.WORDS)
         self.assertEqual(code, 0)
-        self.assertIn("נכנס ל«פגישות»: exu108", out)
+        self.assertIn("נכנס ל«פגישות»: room108", out)
 
     def test_the_tools_refusal_is_the_hooks_exit_and_the_copy_is_still_removed(self):
         no = {"ok": False, "state": "refused", "why": "the file has no sound"}
@@ -936,17 +936,17 @@ class HookTest(unittest.TestCase):
         self.assertEqual(calls[-1][-3:], ["rm", "-f", "/storage/.meet-import/in.TEST1234"])
 
     def test_a_held_recording_is_said_without_a_byte_streamed(self):
-        held = {"ok": True, "state": "already", "session": "zoom-0f0f", "file": "exu108_2026-11-24-10-00-00.mp4",
-                "room": "exu108", "started": "2026-11-24 10:00", "held_by": "qa-host"}
+        held = {"ok": True, "state": "already", "session": "zoom-0f0f", "file": "room108_2026-11-24-10-00-00.mp4",
+                "room": "room108", "started": "2026-11-24 10:00", "held_by": "qa-host"}
         code, out, calls = self.hook(self.file, *self.WORDS, STAND_ASK=json.dumps(held))
         self.assertEqual((code, [c[0] for c in calls]), (0, ["inspect", "exec"]), out)
         self.assertIn("כבר ב«פגישות»", out)
         self.assertIn("כבדיקה (qa-host)", out, "a test that holds the recording is said")
 
     def test_words_as_one_word_each_and_help(self):
-        code, out, calls = self.hook(self.file, "--json", "--room=exu108", "--when=2026-11-24T10:00", "--title=-א")
+        code, out, calls = self.hook(self.file, "--json", "--room=room108", "--when=2026-11-24T10:00", "--title=-א")
         self.assertEqual(code, 0, out)
-        self.assertEqual(calls[1][6:], ["--size=4321", "--room=exu108", "--when=2026-11-24T10:00", "--title=-א"])
+        self.assertEqual(calls[1][6:], ["--size=4321", "--room=room108", "--when=2026-11-24T10:00", "--title=-א"])
         code, out, calls = self.hook("--help")
         self.assertEqual((code, calls), (0, []))
         self.assertIn("import <file>", out)

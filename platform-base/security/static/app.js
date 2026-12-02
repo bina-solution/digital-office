@@ -1316,7 +1316,7 @@ var binaAsk, binaTell;
     if (!document.hidden && $("drawer").classList.contains("hidden") && !STILL[S.view]) route(true);
   }, 60000);
 
-  // The console opens an app at a PATH (`#/m/security/out/93.184.216.3` is `/a/security/out/93.184.216.3`,
+  // The console opens an app at a PATH (`#/m/security/out/1.2.3.4` is `/a/security/out/1.2.3.4`,
   // G83), and this screen keeps its views in the hash. So a path that arrives under the app's mount
   // is the view, moved into the hash before the first paint.
   (function () {

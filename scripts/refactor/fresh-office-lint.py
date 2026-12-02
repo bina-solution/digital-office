@@ -427,7 +427,7 @@ def self_test():
         routing=signed)
     run("the template's allow-list of our own addresses, kept: FAIL (DBS_ALLOWED_IPS, v040-123's measure)", 1,
         must=(".env DBS_ALLOWED_IPS", "an address on the internet"), must_not=("93.184.216.34",),
-        env="DBS_ALLOWED_IPS=93.184.216.34,93.184.216.26\n", template="DBS_ALLOWED_IPS=93.184.216.34,93.184.216.26\n",
+        env="DBS_ALLOWED_IPS=93.184.216.34,93.184.215.14\n", template="DBS_ALLOWED_IPS=93.184.216.34,93.184.215.14\n",
         routing=signed)
     dsn = "postgres://app:CHANGE_ME@${DB_HOST}/app"
     run("a connection string's literal password beside a ${…}, kept: FAIL; one whose password is a ${…} is spared", 1,

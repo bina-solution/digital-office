@@ -74,9 +74,9 @@ def check(cond, what):
         FAIL.append(what)
 
 
-DOWN = {"id": "c1", "label": "s", "host": "93.184.216.3", "status": "ok", "ok": False, "state": "error",
+DOWN = {"id": "c1", "label": "s", "host": "1.2.3.4", "status": "ok", "ok": False, "state": "error",
         "reason": "Connection refused"}
-UP = {"id": "c1", "label": "s", "host": "93.184.216.3", "status": "ok", "ok": True, "state": "ok", "hostname": "h1",
+UP = {"id": "c1", "label": "s", "host": "1.2.3.4", "status": "ok", "ok": True, "state": "ok", "hostname": "h1",
       "memory": {"used_percent": 40.0, "available": 4e9}, "disk": {"used_percent": 24.0, "available": 154.6e9}}
 
 
@@ -124,14 +124,14 @@ def main() -> int:
     check(code == 0 and calls == [("DELETE", "/api/computers/c1", None)] and "sold" in out,
           "rm --yes --reason is one DELETE of that computer")
 
-    code, out, err, calls = run("add", "93.184.216.3", "--user", "u", "--key-stdin", stdin=KEY,
-                                answer={"out": {"id": "c9", "label": "u@93.184.216.3", "status": "ok",
+    code, out, err, calls = run("add", "1.2.3.4", "--user", "u", "--key-stdin", stdin=KEY,
+                                answer={"out": {"id": "c9", "label": "u@1.2.3.4", "status": "ok",
                                                 "probe": {"ok": False, "state": "needs_action", "reason": "המפתח לא מורשה"}}})
-    check(code == 0 and calls[0][2]["private_key"] == KEY and calls[0][2]["host"] == "93.184.216.3",
+    check(code == 0 and calls[0][2]["private_key"] == KEY and calls[0][2]["host"] == "1.2.3.4",
           "add takes the key from stdin")
     check("not reached yet: המפתח לא מורשה" in out, f"a new machine not reached yet says so ({out!r})")
     check("secretbytes" not in out + err, "the key is never echoed")
-    code, _, _, calls = run("add", "93.184.216.3", "--key-stdin", stdin="not a key")
+    code, _, _, calls = run("add", "1.2.3.4", "--key-stdin", stdin="not a key")
     check(code == 2 and not calls, "add refuses stdin that holds no private key")
     code, _, _, calls = run("add", "h", "--door-stdin", stdin="wss://x/share/tok\n", answer={"out": {"id": "c2"}})
     check(calls[0][2].get("door") == "wss://x/share/tok", "a share's door comes on stdin too")

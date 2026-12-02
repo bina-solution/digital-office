@@ -4,7 +4,7 @@
 # i.e. glibc does not register restartable sequences (rseq) for it.
 #
 # WHY (measured 2026-10-07..10 on a Surface Pro X / SQ2, Windows 11 23H2 build 22631, WSL 3.0.1,
-# kernel 93.184.216.59): about once an hour a task returning to user mode sticks in
+# kernel 6.18.40.1): about once an hour a task returning to user mode sticks in
 #     clear_rseq_cs <- __rseq_handle_notify_resume <- exit_to_user_mode_loop
 # (five of five RCU stall reports in the VM's kernel journal: gunicorn, dockerd, ...). It then spins
 # in state R at 100 % of a core, cannot be killed, and whatever waits on it piles up in state D -

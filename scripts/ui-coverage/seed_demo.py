@@ -35,21 +35,21 @@ BUSINESS = {
     "name": "בינה פתרונות בע\"מ",
     "company_id": "514789234",
     "address": "הרחוב הראשי 1, מודיעין",
-    "email": "person72@example.com",
+    "email": "person68@example.com",
     "phone": "08-0000026",
 }
 
 CUSTOMERS = [
     {"name": "א.ב. הדוגמה בע\"מ", "company_id": "500000286", "city": "מודיעין",
-     "email": "person73@example.com", "phone": "08-0000027"},
+     "email": "person69@example.com", "phone": "08-0000027"},
     {"name": "פלוני סוכנויות בע\"מ", "company_id": "500000054", "city": "מושב הדוגמה",
-     "email": "person74@example.com", "phone": "03-0000028"},
+     "email": "person70@example.com", "phone": "03-0000028"},
     {"name": "ספק כף תעשיות", "company_id": "500000088", "city": "אשדוד",
-     "email": "person75@example.com", "phone": "08-0000029"},
+     "email": "person71@example.com", "phone": "08-0000029"},
     {"name": "אלמוני שיווק", "company_id": "500000021", "city": "פתח תקווה",
-     "email": "person76@example.com", "phone": "03-0000030"},
+     "email": "person72@example.com", "phone": "03-0000030"},
     {"name": "ספק יוד", "company_id": "500000336", "city": "חיפה",
-     "email": "person77@example.com", "phone": "04-0000031"},
+     "email": "person73@example.com", "phone": "04-0000031"},
 ]
 
 ITEMS = [

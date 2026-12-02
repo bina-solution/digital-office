@@ -602,7 +602,7 @@ func TestRemoteSetMatchesPython(t *testing.T) {
 		{name: "nothing on stdin", verb: "remote-set", stdin: "\n"},
 		{name: "not JSON", verb: "remote-set", stdin: `[{"office": "x",]`},
 		{name: "every entry refused", verb: "remote-set", stdin: `["x", {"office": "A b"}, {"office": null}, {"office": true}, {"office": "dup", "address": "10.79.1.2"}, {"office": "dup"},
-			{"office": "o1", "address": "93.184.216.3"}, {"office": "o2", "address": "10.79.1.0"}, {"office": "o3", "address": "10.79.1.255"}, {"office": "o4", "address": "10.79.1.256"},
+			{"office": "o1", "address": "1.2.3.4"}, {"office": "o2", "address": "10.79.1.0"}, {"office": "o3", "address": "10.79.1.255"}, {"office": "o4", "address": "10.79.1.256"},
 			{"office": "o5", "address": "::1"}, {"office": "o6", "address": "10.079.1.2"}, {"office": "o7", "address": "fe80::1%eth0"}, {"office": "o8", "address": " 10.79.1.9 ", "apps": []},
 			{"office": "o9", "address": "10.79.1.9", "apps": "x"}]`},
 		{name: "every app refused", verb: "remote-set", stdin: `[{"office": "peer", "address": "10.79.5.2", "label": 5, "apps": ["x", {"app": "Bad_ID"}, {"app": "a", "alias": "B B"},

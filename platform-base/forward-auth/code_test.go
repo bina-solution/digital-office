@@ -46,10 +46,10 @@ var sixDigits = regexp.MustCompile(`\b\d{6}\b`)
 func codeServer(t *testing.T) (*server, *caughtMail) {
 	t.Helper()
 	s := testServer(t)
-	s.users.byName["owner"].Email = "person58@example.com"
+	s.users.byName["owner"].Email = "owner@bina-solutions.co.il"
 	s.users.byName["agent"] = &user{Name: "agent", Email: "agent@office.local", UID: "2", Groups: []string{"admins"}}
 	mail := &caughtMail{}
-	s.codes = newMailCodes(filepath.Join(t.TempDir(), "codes"), "mailserver:25", "person59-x@example.com")
+	s.codes = newMailCodes(filepath.Join(t.TempDir(), "codes"), "mailserver:25", "no-reply@staging.digital-office.co.il")
 	s.codes.send = mail.send
 	return s, mail
 }
@@ -64,7 +64,7 @@ func postCode(s *server, form url.Values) *httptest.ResponseRecorder {
 
 func TestCodeIsOffWithoutARelayOrAWorldAddress(t *testing.T) {
 	for _, tc := range []struct{ relay, from string }{
-		{"", "person59-x@example.com"},
+		{"", "no-reply@staging.digital-office.co.il"},
 		{"mailserver:25", ""},
 		{"mailserver:25", "no-reply@localhost"}, // a laptop's office: MAIL_DOMAIN=localhost
 	} {
@@ -100,13 +100,13 @@ func TestCodeIsOfferedOnTheSignInCard(t *testing.T) {
 
 func TestACodeGoesToTheAccountsOwnAddressAndSignsIn(t *testing.T) {
 	s, mail := codeServer(t)
-	w := postCode(s, url.Values{"user": {"person58@example.com"}, "rd": {"http://console.localhost/x"}})
+	w := postCode(s, url.Values{"user": {"Owner@Bina-Solutions.co.il"}, "rd": {"http://console.localhost/x"}})
 	s.codes.wg.Wait()
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `autocomplete="one-time-code"`) {
 		t.Fatalf("asking for a code: %d, no code field", w.Code)
 	}
 	to, body := mail.last()
-	if to != "person58@example.com" {
+	if to != "owner@bina-solutions.co.il" {
 		t.Fatalf("mailed to %q, want the account's own address", to)
 	}
 	code := sixDigits.FindString(body)
@@ -117,7 +117,7 @@ func TestACodeGoesToTheAccountsOwnAddressAndSignsIn(t *testing.T) {
 		t.Fatalf("the code file holds the code itself: %s", raw)
 	}
 	// the code, as a person types it (spaces), with what they typed first
-	w = postCode(s, url.Values{"user": {"person58@example.com"}, "code": {code[:3] + " " + code[3:]},
+	w = postCode(s, url.Values{"user": {"Owner@Bina-Solutions.co.il"}, "code": {code[:3] + " " + code[3:]},
 		"rd": {"http://console.localhost/x"}})
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "http://console.localhost/x" {
 		t.Fatalf("the right code: %d to %q, want 303 to the return-to", w.Code, w.Header().Get("Location"))
@@ -269,9 +269,9 @@ func TestAskingForACodeDoesNotClearTheLimiter(t *testing.T) {
 
 func TestMailable(t *testing.T) {
 	for addr, want := range map[string]bool{
-		"person58@example.com": true, "person60@example.com": true, "person59-x@example.com": true,
+		"owner@bina-solutions.co.il": true, "a@gmail.com": true, "no-reply@staging.digital-office.co.il": true,
 		"owner@localhost": false, "agent@office.local": false, "ci@example.com": false, "x@y.test": false,
-		"no-reply@": false, "": false, "a person61@example.com": false, "x@host": false, "a@b.invalid": false,
+		"no-reply@": false, "": false, "a person57@example.com": false, "x@host": false, "a@b.invalid": false,
 	} {
 		if got := mailable(addr); got != want {
 			t.Errorf("mailable(%q) = %v, want %v", addr, got, want)

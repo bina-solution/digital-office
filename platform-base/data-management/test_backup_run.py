@@ -371,7 +371,7 @@ class Decisions(unittest.TestCase):
                 return subprocess.CompletedProcess(argv, 0, stdout=summary + "\n", stderr="")
             return real_run(argv, *a, **kw)
 
-        named = {"undeclared_volumes": [{"name": "exf-release", "project": None, "ours": False, "size": "33MB"},
+        named = {"undeclared_volumes": [{"name": "guest-release", "project": None, "ours": False, "size": "33MB"},
                                         {"name": "exampleu_old", "project": "exampleu", "ours": True, "size": None}],
                  "anonymous_volumes": 2}
         failed = {"undeclared_volumes_error": "TimeoutExpired: docker volume ls"}
@@ -379,11 +379,11 @@ class Decisions(unittest.TestCase):
         try:
             lines: list[str] = []
             r = BR.run("herd-run", OFFICE, SHARED, SHARED / "state-left-out", export_naming(named), lines.append)
-            self.assertEqual(r["not_carried"], {"volumes": [{"name": "exf-release", "project": None, "size": "33MB"},
+            self.assertEqual(r["not_carried"], {"volumes": [{"name": "guest-release", "project": None, "size": "33MB"},
                                                             {"name": "exampleu_old", "project": "exampleu", "size": None}],
                                                 "anonymous": 2})
             self.assertEqual(BR.last(SHARED / "state-left-out", "herd-run")["not_carried"], r["not_carried"])
-            self.assertTrue(any("exf-release (33MB)" in s and "exampleu_old (size unknown)" in s and "2 anonymous" in s
+            self.assertTrue(any("guest-release (33MB)" in s and "exampleu_old (size unknown)" in s and "2 anonymous" in s
                                 for s in lines), lines)
             BR.MIN_INTERVAL, saved = 0, BR.MIN_INTERVAL
             try:

@@ -41,7 +41,7 @@ class World:
                          log=lambda *a: None)
 
     def buyer(self, email="dana@example.co.il"):
-        return self.acc.signup(email, "דנה", "olive-grove-77", "93.184.216.3")
+        return self.acc.signup(email, "דנה", "olive-grove-77", "1.2.3.4")
 
     def pay_first(self, a, ok=True):
         r = self.b.checkout(a, "basic")

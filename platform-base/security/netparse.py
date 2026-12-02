@@ -491,8 +491,8 @@ def traefik_acme(line: str) -> dict | None:
 
 # ── sshd ─────────────────────────────────────────────────────────────────────────────────────────
 # The PORT is captured in every rule on purpose. One attempt at one connection is written by sshd as
-# TWO lines — «Invalid user x from 93.184.216.3 port 51234» and then «Failed password for invalid user x from
-# 93.184.216.3 port 51234 ssh2» (or «Connection closed by invalid user …») — and both carry the same port
+# TWO lines — «Invalid user x from 1.2.3.4 port 51234» and then «Failed password for invalid user x from
+# 1.2.3.4 port 51234 ssh2» (or «Connection closed by invalid user …») — and both carry the same port
 # because they are the same socket. Measured 2026-11-09 (DGO-1590): without it one attempt counted twice,
 # so the sshd jail's 5 failures were really 2½ attempts and every try showed twice on the screen.
 # `how` also carries the REASON of a failure (invalid-user, the method it tried, preauth): the item asks

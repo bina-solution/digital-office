@@ -74,7 +74,7 @@ services:
     - --serversTransport.forwardingTimeouts.idleConnTimeout=600s
     - --certificatesresolvers.myresolver.acme.httpchallenge=true
     - --certificatesresolvers.myresolver.acme.httpchallenge.entrypoint=web
-    - --certificatesresolvers.myresolver.acme.email=${TRAEFIK_ACME_EMAIL:-person69.x@example.com}
+    - --certificatesresolvers.myresolver.acme.email=${TRAEFIK_ACME_EMAIL:-person65.x@example.com}
     - --certificatesresolvers.myresolver.acme.storage=/etc/traefik/acme.json
     # ONE CERTIFICATE FOR THE WHOLE OFFICE (DGO-2614). `myresolver` orders a certificate per app address over HTTP-01,
     # so Let's Encrypt must reach port 80 from abroad — which an office closed to abroad never lets in (Exampleu,
@@ -85,7 +85,7 @@ services:
     # `myresolver` orders nothing for a name it covers, so a new app's address is served the moment it appears.
     - --certificatesresolvers.wild.acme.dnschallenge=true
     - --certificatesresolvers.wild.acme.dnschallenge.provider=httpreq
-    - --certificatesresolvers.wild.acme.email=${TRAEFIK_ACME_EMAIL:-person69.x@example.com}
+    - --certificatesresolvers.wild.acme.email=${TRAEFIK_ACME_EMAIL:-person65.x@example.com}
     - --certificatesresolvers.wild.acme.storage=/etc/traefik/acme.json
     - --providers.docker.exposedbydefault=false
     # WHICH ADDRESS of an app the edge dials: the one on the network the edge itself is on (below, its

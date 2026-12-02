@@ -812,7 +812,7 @@ services:
         #
         # Side effect worth having: today, with the mailserver on an IPv4-only docker bridge,
         # `inet_protocols = all` still makes Postfix resolve AAAA and dial it first —
-        #     connect to gmail-smtp-in.l.google.com[2606:2800:220:1::2]:25: Network is unreachable
+        #     connect to gmail-smtp-in.l.google.com[2a00:1450:400c:c07::1a]:25: Network is unreachable
         # — on nearly every outbound message, which is where the 2.2s connect delay in those log
         # lines comes from. Not asking for an address we cannot use removes it.
         #

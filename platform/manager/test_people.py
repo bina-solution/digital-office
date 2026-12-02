@@ -75,5 +75,9 @@ def test_the_offices_root_apps_say_admins_and_its_work_apps_do_not():
                 "bina-claude", "data-management", "browser42", "openhands", "machine", "containers", "portainer",
                 "git", "telegram", "domains", "traefik"):
         assert people(aid) == "admins", aid
-    for aid in ("drive", "meet", "project-pln", "examplem-io", "assets", "indox", "console", "notifications"):
+    for aid in ("drive", "meet", "project-pln", "indox", "console", "notifications"):
         assert people(aid) == "everyone", aid
+    # a client group's own apps are checked where the tree holds them: the public copy holds them back (DGO-2737)
+    for aid in ("assets", "examplem-io"):
+        if (REPO / "apps" / aid).is_dir():
+            assert people(aid) == "everyone", aid

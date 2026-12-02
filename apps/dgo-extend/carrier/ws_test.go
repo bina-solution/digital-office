@@ -244,7 +244,7 @@ func TestTheDoorAnswersItsThreePathsAndNothingElse(t *testing.T) {
 		t.Fatalf("PUT /join: %d, want 404", code)
 	}
 	code, body := do("POST", "/join", `{"offer":"DGOPAIR1:x"}`,
-		map[string]string{"X-Real-Ip": "203.0.113.9", "Cookie": "authentik_session=abc", "X-Forwarded-For": "93.184.216.3"})
+		map[string]string{"X-Real-Ip": "203.0.113.9", "Cookie": "authentik_session=abc", "X-Forwarded-For": "1.2.3.4"})
 	if code != http.StatusOK || !strings.Contains(body, "pending") {
 		t.Fatalf("POST /join was not passed to the app: %d %s", code, body)
 	}

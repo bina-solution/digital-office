@@ -40,21 +40,21 @@ with tempfile.TemporaryDirectory() as d:
     s = store.Store(os.path.join(d, "security.db"))
     pub = Pub()
     store.flowpub = pub
-    s.event("ban", "warn", "93.184.216.3 נחסם", "על ידי dana@example.com", "93.184.216.3", "jail:edge")
+    s.event("ban", "warn", "1.2.3.4 נחסם", "על ידי dana@example.com", "1.2.3.4", "jail:edge")
     s.event("certs", "info", "התעודות חודשו")
-    s.event("attempt", "warn", "93.184.216.54 ניסה להיכנס", "dana", "93.184.216.54")      # a person's sign-in: never told
+    s.event("attempt", "warn", "5.6.7.8 ניסה להיכנס", "dana", "5.6.7.8")      # a person's sign-in: never told
     s.event("address", "info", "כתובת אושרה", "", "9.9.9.9")
     for _ in range(5):
         s.event("fault", "error", "הלולאה ingest נכשלה", "Traceback …")         # a loop failing every pass
     rows = s.db.execute("SELECT kind, detail FROM event ORDER BY ts").fetchall()
     check("every row is still recorded", len(rows) == 9 and tuple(rows[0]) == ("ban", "על ידי dana@example.com"), rows)
     check("one event per told row, under the app's own id",
-          [(e[0], e[1], e[2]) for e in pub.events] == [("security", "ban.warn", "93.184.216.3 נחסם"),
+          [(e[0], e[1], e[2]) for e in pub.events] == [("security", "ban.warn", "1.2.3.4 נחסם"),
                                                          ("security", "certs.info", "התעודות חודשו"),
                                                          ("security", "fault.error", "הלולאה ingest נכשלה")], pub.events)
     check("a person's sign-in or address is not told",
           not any(e[1].split(".")[0] in ("attempt", "address") for e in pub.events), pub.events)
-    check("its kind, level, address and ref", pub.events[0][3] == {"kind": "ban", "level": "warn", "ip": "93.184.216.3",
+    check("its kind, level, address and ref", pub.events[0][3] == {"kind": "ban", "level": "warn", "ip": "1.2.3.4",
                                                                     "ref": "jail:edge"}, pub.events[0][3])
     check("an empty address or ref is not sent", pub.events[1][3] == {"kind": "certs", "level": "info"}, pub.events[1][3])
     check("the detail never travels", "dana" not in repr(pub.events) and "Traceback" not in repr(pub.events), pub.events)

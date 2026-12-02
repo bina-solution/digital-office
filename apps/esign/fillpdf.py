@@ -34,7 +34,7 @@ WIDTHS = (600, 1100, 1600)
 
 
 def _inherited(obj, key: str):
-    """A page attribute as a viewer reads it: on the page, else on the nearest /Pages node above it (PDF 93.184.216.10)."""
+    """A page attribute as a viewer reads it: on the page, else on the nearest /Pages node above it (PDF 7.7.3.4)."""
     seen = 0
     while obj is not None and seen < 32:
         if key in obj:

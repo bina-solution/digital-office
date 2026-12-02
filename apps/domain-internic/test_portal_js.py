@@ -750,7 +750,7 @@ class PanelScriptTests(unittest.TestCase):
                     "</option></select></td><td><input name='specs_1' value='autodiscover.outlook.com.'></td></tr>"
                     "</table></div><div id=empty_zone_record style='display:none'><table><tr><td>"
                     "<input name='name_9' value='x.digital-office.co.il.'></td><td><select name='rectype_9'>"
-                    "<option selected>A</option></select></td><td><input name='specs_9' value='93.184.216.3'></td>"
+                    "<option selected>A</option></select></td><td><input name='specs_9' value='1.2.3.4'></td>"
                     "</tr></table></div>")
         self.page.set_content(page_with(template + ZONE))
         rows = self.run_js(portal._JS_ZONE)["rows"]

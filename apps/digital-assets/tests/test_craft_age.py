@@ -18,9 +18,14 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE / "content"))
 import craft_age  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location("gate", REPO / ".claude/skills/content-angles/scripts/gate.py")
-gate = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(gate)
+# The gate is the content-angles skill's, under .claude/: the office's own, which a public copy holds back (DGO-2737).
+# Where it is not, its cases are skipped and craft_age.py's still run.
+_GATE = REPO / ".claude/skills/content-angles/scripts/gate.py"
+gate = None
+if _GATE.is_file():
+    _spec = importlib.util.spec_from_file_location("gate", _GATE)
+    gate = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(gate)
 
 FAIL: list = []
 
@@ -57,6 +62,13 @@ def main() -> int:
         check(craft_age.due_ids(today, 6, craft) == {"V2", "H1"},
               "due: checked over 6 months ago (V2) or never (H1); a weak source is not due by itself (W1)")
         check(craft_age.due_ids(dt.date(2027, 6, 1), 6, craft) == {"V1", "V2", "W1", "H1"}, "every rule is due a year on")
+
+    real = {r[0][0] for r in craft_age.rules()}
+    check({"V", "Y", "W", "H"} <= real, f"the real CRAFT.md carries the sections the gate reads (has {sorted(real)})")
+    if gate is None:
+        print("skip  the content-angles gate's cases: its skill (.claude/skills/content-angles) is not in this tree")
+        print(f"\n{len(FAIL)} failure(s)")
+        return 1 if FAIL else 0
 
     # the gate holds an idea while a rule of ITS format is due, and names the rules
     check(gate.judge(IDEA)["verdict"] == "PASS", "a complete idea passes when no rule is due")
@@ -119,8 +131,6 @@ def main() -> int:
             bad = gate.main([str(ideas), "--today", "2026-13-01"]), gate.main([str(ideas), "--today"])
         check(bad == (2, 2), "a bad or missing --today is a usage error (exit 2), not a traceback")
 
-    real = {r[0][0] for r in craft_age.rules()}
-    check({"V", "Y", "W", "H"} <= real, f"the real CRAFT.md carries the sections the gate reads (has {sorted(real)})")
     print(f"\n{len(FAIL)} failure(s)")
     return 1 if FAIL else 0
 

@@ -115,7 +115,7 @@ class Aliases(unittest.TestCase):
             "hello@example.test hello@example.test,admin@staging.example.test,user2@staging.example.test",
         ])
         self.assertIn("bogus@other.test — other.test is not served here", out)
-        self.assertIn("x@example.test -> person41@example.com — gmail.com is not served here", out)
+        self.assertIn("x@example.test -> out@gmail.com — gmail.com is not served here", out)
         self.assertIn("'noseparator' is not alias:target", out)
         # the mailboxes themselves are untouched: the primary provisioned, the UI one kept
         accounts = self.i.file("postfix-accounts.cf")
