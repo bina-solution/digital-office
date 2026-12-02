@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: types — the document types (data, not code):  ./bbox documents types
+#: types — the document types (data, not code):  ./dgo documents types
 # Pipes the app's own CLI (apps/documents/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

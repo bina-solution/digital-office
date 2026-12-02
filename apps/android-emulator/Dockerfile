@@ -1,7 +1,7 @@
 # android-emulator's image (DGO-1797, package 11): the Android SDK's emulator with one x86_64 system image, baked
 # at build time (the SDK no longer lives in a runner's home folder), the display on TigerVNC + websockify + noVNC
 # (browser42's stack), and python3 for the supervisor. Built on the Dell's office (one heavy job), never on the Mac.
-FROM ubuntu:24.04
+FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 
 ARG CMDLINE_TOOLS=commandlinetools-linux-11076708_latest.zip
 ARG CMDLINE_TOOLS_SHA256=2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258

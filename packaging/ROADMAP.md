@@ -43,7 +43,8 @@ every job that needs a stack failing (gate, e2e, verify, all three ui-map profil
 that does not passing (images, profiles). Nothing in those failures said "out of memory": the stack
 simply never converged and the job timed out on a health wait, which reads as a product regression.
 
-`ops/prejob_waitfree.sh` now holds a job at the runner's gate until the memory is actually there. It
+`ops/prejob_waitfree.sh` (since DGO-1797 the ci-runner app's door, `apps/ci-runner/prejob.sh`) now holds a job
+at the runner's gate until the memory is actually there. It
 tests MEMORY, not "is qemu running" — the first version tested both and promptly blocked a job at
 11 GB free while qemu was still winding down. With the VM gone the stack runs with 8 GB to spare, so
 the stack and CI were never the conflict; the 10 GB guest beside either of them was.
@@ -198,8 +199,9 @@ SSO-protected route on first boot.
 
 Ordered by how quietly they fail.
 
-1. **CI jobs write into the checkout as root.** `ops/prejob_fixperms.sh` is a safety net that stops
-   one job wedging the runner for every job after it. The fix is
+1. **CI jobs write into the checkout as root.** On the host runner `ops/prejob_fixperms.sh` was a safety net
+   that stopped one job wedging the runner for every job after it; the ci-runner app's agent runs as root, so
+   nothing wedges it (`apps/ci-runner/HOST-RUNNER.md`). The fix is still
    `docker run --user "$(id -u):$(id -g)"` in the jobs that produce those files.
 2. **`traefik` v3.3 → v3.6+.** Until this lands the platform cannot run on Docker 29 at all, and it
    fails silently: traefik reports healthy, discovers zero routers, every route 404s. The artifact
@@ -243,7 +245,7 @@ Ordered by how quietly they fail.
 * `packaging/README.md` — the decision record, including the three parts of the original brief that
   cannot be satisfied as stated.
 * `packaging/native-plan.md` — the layer 1/2 study.
-* `ops/README.md` — the runner box: why CI went red, and the two traps that make it look like a
+* `apps/ci-runner/HOST-RUNNER.md` — the runner box: why CI went red, and the two traps that make it look like a
   code problem.
 * `packaging/linux/run.sh` header comments — the artifact layout, and why the ordering
   (build → hash → concatenate → sign → never touch again) is not negotiable.

@@ -2,7 +2,8 @@
  * only (the console serves the app at /a/digital-assets/ and injects the base).
  *
  * Routes (every screen is a URL; a drawer is `?slot=` / `?post=` / `?bp=` / `?ch=` on top of it):
- *   #/                 overview — the identity at a glance, the channels, what waits for the owner
+ *   #/                 overview — the identity at a glance, the channels, what waits for a person's hand
+ *                      (a password or a code in the office browser, a channel only a person can update)
  *   #/s/identity       identification slots, grouped      #/s/content   content slots
  *   #/media            the media timeline (phases → units), `#/media/gallery`, `#/media/posts`
  *   #/channels         where the business appears, and which account/site each one is
@@ -394,8 +395,9 @@ const MENU = [
   { path: '/activity', label: 'פעילות', icon: 'activity' },
 ];
 /* The menu is the office's shared component (BinaNav, spliced into index.html by gate G27): this
- * app DECLARES its rows. A section's fill is the row's second column, what waits for the owner is
- * its pill; the rail, the drawer on a phone and the active tint are the component's. */
+ * app DECLARES its rows. A section's fill is the row's second column; the overview's pill counts the
+ * publications still on their way or waiting for a person's hand; the rail, the drawer on a phone and
+ * the active tint are the component's. */
 let NAV = null;
 function mountNav() {
   if (NAV || typeof BinaNav === 'undefined') return NAV;

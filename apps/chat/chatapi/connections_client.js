@@ -6,7 +6,7 @@
  * anywhere and was answered from here rather than from the vault. That is what made selecting an
  * identity impersonation: there was no credential, so there was nothing to authenticate.
  *
- * Now a private profile is an ORDINARY INSTANCE (ai/context/app-engine-pattern.md §2): it is created
+ * Now a private profile is an ORDINARY INSTANCE (context/dgo/app-engine-pattern.md §2): it is created
  * in the vault like any other, holds a minted API key as its secret, and is fetched from the vault
  * like any other. There is no synthetic instance and no local short-circuit in getSecret(). The
  * consequence is that `resolve()` stops special-casing private engines, and every one of the ~6

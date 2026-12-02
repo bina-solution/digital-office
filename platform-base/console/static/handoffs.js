@@ -5,7 +5,7 @@
  * on looking at «Sign In» (2026-11-04: «זה לא עובד לא פותח לי שום דפדפן»). Nothing told the screen in
  * front of him: the shell's frame is another origin, and it had no way to be told to change tiles.
  *
- * Now the app that holds the screen RECORDS each hand-off (browser42: `bbox b42 open <app> <url>`, one
+ * Now the app that holds the screen RECORDS each hand-off (browser42: `dgo b42 open <app> <url>`, one
  * record per errand — who asked, `needed` → `done` | `failed`, a sentence; never an address), and this
  * console reads every such list (`GET /api/handoffs`, app.py; the address is on the tile, compiled from
  * the app's `handoffs` declaration). Asked every few seconds while the page is in view:

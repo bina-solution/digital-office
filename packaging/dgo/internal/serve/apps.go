@@ -309,6 +309,34 @@ func mapOr(v any, what string) (*yamlish.Map, error) {
 // get is a mapping's value, nil where it has none (dict.get).
 func get(m *yamlish.Map, k string) any { v, _ := m.Get(k); return v }
 
+// offPartServices is app.py's _off_part_services(manifest): the services of the app's PARTS this office does not
+// run (DGO-2542) — the compiler lists those parts in .generated/parts.off; no file is every part running.
+func (s *server) offPartServices(m *yamlish.Map) []string {
+	b, err := os.ReadFile(filepath.Join(s.repo, ".generated", "parts.off"))
+	if err != nil {
+		return nil
+	}
+	off := strings.Fields(string(b))
+	parts, _ := get(m, "parts").([]any)
+	var out []string
+	for _, x := range parts {
+		p, isMap := x.(*yamlish.Map)
+		if !isMap {
+			continue
+		}
+		if id, isText := get(p, "id").(string); !isText || !slices.Contains(off, id) {
+			continue
+		}
+		svcs, _ := get(p, "services").([]any)
+		for _, sv := range svcs {
+			if name, isText := sv.(string); isText {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
+
 // opensInside is app-management's opens_inside (11d4b258, DGO-1502): «פתיחה» opens the app INSIDE the
 // console exactly when the console has a tile for it. `tile: false` never does (a door with no tile);
 // an app on its own host (`external`) always does; any other module does when it has an alias and is
@@ -389,7 +417,13 @@ func (s *server) entry(app *compiler.App, entries *yamlish.Map, gen int, pending
 		return nil, err
 	}
 	var launch any
-	if host := get(ui, "host"); compiler.Truthy(host) {
+	host := get(ui, "host")
+	// …and nothing, when that screen is a PART this office does not run (DGO-2542): app.py's
+	// `if r_ui.get("service") in _off_part_services(m): host = None`
+	if svc, isText := get(ui, "service").(string); isText && slices.Contains(s.offPartServices(m), svc) {
+		host = nil
+	}
+	if compiler.Truthy(host) {
 		h, ok := host.(string)
 		if !ok {
 			return nil, errors.New("its routing host is not text")

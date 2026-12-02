@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #: declarative demo injection (list | run <welcome|small|large>)
-# bbox indox demo — consolidated, blueprint-driven INDOX demo injection.
+# dgo indox demo — consolidated, blueprint-driven INDOX demo injection.
 # Thin wrapper → python orchestrator (reads apps/indox/blueprint/demo/<name>.yml, drives the INDOX API).
 set -euo pipefail
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

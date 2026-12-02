@@ -6,11 +6,11 @@
 #   packaging/build-images.sh --push registry.example/bina  # to a registry instead
 #   packaging/build-images.sh --list                        # what would be built, build nothing
 #
-# WHY THIS IS SEPARATE FROM `bbox run`
-# `bbox run` builds NATIVE-ONLY on purpose: a developer waiting twice as long for an arm64 image
+# WHY THIS IS SEPARATE FROM `dgo run`
+# `dgo run` builds NATIVE-ONLY on purpose: a developer waiting twice as long for an arm64 image
 # they will never execute is a tax on every single iteration. Multi-arch is a property of a
 # RELEASE, so it lives on the release path. This script does not touch the compose build flow and
-# nothing in bbox calls it.
+# nothing in dgo calls it.
 #
 # WHY MULTI-ARCH AT ALL
 # All 16 third-party images the stack pulls already publish linux/arm64 (verified —
@@ -101,7 +101,7 @@ for (ctx, df, argflags), members in sorted(by_build.items()):
 PY
 
 SPECS="$(./scripts/dc config --format json 2>/dev/null | python3 "${SPEC_PY}" "${REPO_ROOT}" || true)"
-[ -n "${SPECS}" ] || die "could not resolve build specs — is the stack compiled? (bbox reconcile)"
+[ -n "${SPECS}" ] || die "could not resolve build specs — is the stack compiled? (dgo reconcile)"
 
 count="$(printf '%s\n' "${SPECS}" | grep -c . || true)"
 

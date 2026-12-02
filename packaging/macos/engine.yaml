@@ -1,6 +1,6 @@
 # engine.yaml — the PROJECT ENGINE on macOS: a Linux guest that owns dockerd, driven by Lima.
 #
-# This is the macOS twin of the WSL distro on Windows (ai/context/running-on-wsl.md). On macOS
+# This is the macOS twin of the WSL distro on Windows (context/dgo/running-on-wsl.md). On macOS
 # there is no Linux kernel, so the engine has to live in a VM; Lima is the thin, Apache-2.0,
 # redistributable layer over Apple's own Virtualization.framework that boots one. Docker Desktop
 # and OrbStack are proprietary and are never used — see packaging/macos.md.
@@ -106,10 +106,15 @@ provision:
     # it. A walk into ~/Library/Group Containers makes macOS ask whether limactl may «access data from other apps»;
     # the virtiofs request waits for that answer, and every later access to the home mount waits behind it — a
     # `find /` froze the office's files until the owner clicked (issues/a-walk-of-the-macs-home-from-the-engine-…).
-    # Nothing in the office reads ~/Library from the guest (an Obsidian vault synced under ~/Library would be the one
-    # exception; OBSIDIAN_VAULT_HOST is unset on the Mac), so an empty read-only tmpfs covers it: a walk of ~/Library
-    # finds an empty directory. ~/Desktop, ~/Documents and ~/Downloads keep prompts of their own, so agents still
-    # never walk the home from the guest. Containers running at a live apply see the tmpfs once they are recreated.
+    # ~/Desktop, ~/Documents and ~/Downloads are covered the same way since 2026-11-27: with ~/Library already hidden,
+    # a `find / -maxdepth 5` from `computers exec` reached them, each has a privacy prompt of its own, and the home
+    # mount stalled again (the same issue). Nothing in the office reads the four from the guest: the checkout and its
+    # data are in a folder of the home of their own (the MacBook's «הלשכה הדיגיטלית שלי»), no compose file, app.json
+    # or .env template names them, and OBSIDIAN_VAULT_HOST (a vault would be the one exception) is unset on the Mac.
+    # A folder that holds a path a container of this engine binds (dockerd's own hostconfig.json files, read before
+    # docker starts) is left visible and said, so an office whose checkout is on its Desktop keeps it. An empty
+    # read-only tmpfs covers each: a walk finds an empty directory. Only the guest's view changes; macOS sees its
+    # folders as they are. Containers running at a live apply see the tmpfs once they are recreated.
     # A unit on the guest's disk, not only this run: a block applied live to an engine made before it is not in that
     # engine's lima.yaml, so no boot re-runs it (engine.sh provision_converge) — the unit does, after cloud-init has
     # mounted the home, and before docker starts the containers (machine binds the whole root, and a bind made before
@@ -121,19 +126,27 @@ provision:
     cat > /usr/local/sbin/dgo-hide-library <<'EOF'
     #!/bin/bash
     set -eu
+    binds="$(cat /var/lib/docker/containers/*/hostconfig.json 2>/dev/null || true)"   # what this engine's containers bind
     findmnt -rn -t virtiofs -o TARGET | while IFS= read -r t; do
       home="$(printf '%b' "${t}")"                    # findmnt -r writes a space as \x20
       case "${home}" in /Users/*/*) continue ;; /Users/*) ;; *) continue ;; esac   # a home itself, not a folder in one
-      [ -d "${home}/Library" ] || continue
-      mountpoint -q "${home}/Library" && continue
-      mount -t tmpfs -o ro,size=4k,mode=0555,nosuid,nodev,noexec dgo-hide-library "${home}/Library"
+      bad=0
+      for d in Library Desktop Documents Downloads; do   # the home's folders behind a macOS privacy prompt
+        f="${home}/${d}"
+        case "${binds}" in *"\"${f}/"*|*"\"${f}:"*|*"\"${f}\""*)
+          echo "dgo-hide-library: ${f} holds a path a container binds; left visible" >&2; continue ;; esac
+        [ -d "${f}" ] || continue
+        mountpoint -q "${f}" && continue
+        mount -t tmpfs -o ro,size=4k,mode=0555,nosuid,nodev,noexec dgo-hide-library "${f}" || bad=1
+      done
+      [ "${bad}" = 0 ]                                # every folder tried; a failed cover fails the run
     done
     EOF
     chmod 755 /usr/local/sbin/dgo-hide-library
     # files only, no systemctl: nothing here talks to PID 1, so a systemd that does not answer (2026-11-14: frozen
     # after an unattended re-exec during the stall) keeps neither the boot unit nor the live cover from going up. No
     # daemon-reload: the next boot reads the link, and against a frozen PID 1 it only hangs for its D-Bus timeout.
-    printf '%s\n' '[Unit]' "Description=Hide the Mac's ~/Library from the guest (DGO-1838)" \
+    printf '%s\n' '[Unit]' "Description=Hide the Mac's ~/Library, ~/Desktop, ~/Documents and ~/Downloads from the guest (DGO-1838)" \
       'After=local-fs.target cloud-config.service' 'Before=docker.service' '[Service]' 'Type=oneshot' \
       'TimeoutStartSec=30' 'ExecStart=/usr/local/sbin/dgo-hide-library' '[Install]' 'WantedBy=multi-user.target' \
       > /etc/systemd/system/dgo-hide-library.service
@@ -234,32 +247,41 @@ provision:
     apt-get update
     apt-get install -y ca-certificates curl gnupg git python3 python3-yaml rsync jq
     install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-    chmod a+r /etc/apt/keyrings/docker.asc
+    # Docker's signing key, read before apt trusts it (DGO-2540): exactly one primary key, the fingerprint
+    # docs.docker.com publishes — `signed-by` trusts every key in the file, so a second one would sign for Docker too.
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /tmp/docker.asc
+    fpr="$(gpg --show-keys --with-colons /tmp/docker.asc | awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }' || true)"
+    [ "${fpr}" = 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 ] || { echo "Docker's apt key is not its published one (${fpr:-none read})" >&2; exit 1; }
+    install -m 0644 /tmp/docker.asc /etc/apt/keyrings/docker.asc
+    rm -f /tmp/docker.asc
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" \
       > /etc/apt/sources.list.d/docker.list
     apt-get update
     V='5:28.5.2-1~ubuntu.24.04~noble'
     C='2.40.3-1~ubuntu.24.04~noble'
-    apt-get install -y "docker-ce=${V}" "docker-ce-cli=${V}" containerd.io docker-buildx-plugin "docker-compose-plugin=${C}"
-    apt-mark hold docker-ce docker-ce-cli docker-compose-plugin
+    # containerd and buildx pinned and held beside docker-ce: what this engine ran on 2026-11-25 (DGO-2540)
+    D='2.3.5-1~ubuntu.24.04~noble'
+    X='0.37.1-1~ubuntu.24.04~noble'
+    apt-get install -y "docker-ce=${V}" "docker-ce-cli=${V}" "containerd.io=${D}" "docker-buildx-plugin=${X}" "docker-compose-plugin=${C}"
+    apt-mark hold docker-ce docker-ce-cli docker-compose-plugin containerd.io docker-buildx-plugin
 - mode: system
   script: |
     #!/bin/bash
-    # The project endpoint, written EXACTLY as bbox's ensure_project_engine would write it, so
-    # `bbox run` sees no difference and never restarts the daemon (it only rewrites+restarts when
-    # the drop-in differs). /run/bbox-docker.sock is BBOX_DOCKER_SOCK's default.
+    # The project endpoint, written EXACTLY as dgo's ensure_project_engine would write it, so
+    # `dgo run` sees no difference and never restarts the daemon (it only rewrites+restarts when
+    # the drop-in differs). /run/dgo-docker.sock is the project socket (cli-105), and for one
+    # release dockerd listens on the former /run/bbox-docker.sock beside it (until cli-108).
     set -eux -o pipefail
     mkdir -p /etc/systemd/system/docker.service.d
     printf '%s\n' '[Service]' \
       'Environment=DOCKER_MIN_API_VERSION=1.24' \
       'ExecStart=' \
-      'ExecStart=/usr/bin/dockerd -H fd:// -H unix:///run/bbox-docker.sock --containerd=/run/containerd/containerd.sock' \
+      'ExecStart=/usr/bin/dockerd -H fd:// -H unix:///run/dgo-docker.sock -H unix:///run/bbox-docker.sock --containerd=/run/containerd/containerd.sock' \
       > /etc/systemd/system/docker.service.d/10-bbox-endpoint.conf
     systemctl daemon-reload
     # RESTART, not just enable: the package install above already started docker.service, and a
     # drop-in only takes effect on the next start. Without this the daemon runs, answers on
-    # /var/run/docker.sock, and /run/bbox-docker.sock never appears — bbox then compares the
+    # /var/run/docker.sock, and /run/dgo-docker.sock never appears — dgo then compares the
     # drop-in, finds it identical, and never restarts either (measured 2026-09-17).
     systemctl enable docker.service
     systemctl restart docker.service

@@ -2,7 +2,7 @@
 // Fast, stack-free unit test for the INDOX v2 state-machine DECISION logic.
 // Runs the *exact* brain code shipped in indoxV2Decide01.json against the fixture
 // table shipped in indoxV2DecideTest01.json — no n8n runtime required.
-//   ./bbox app indox v2-decide-test
+//   ./dgo app indox v2-decide-test
 // Exit 0 = all pass, 1 = any failure. Single-source: reads the workflow JSON.
 //
 // [T-13, 2026-08-14] Path fix: this used to resolve id+'.json' under

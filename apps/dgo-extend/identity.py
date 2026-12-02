@@ -12,7 +12,7 @@ Where it lives — and where it must NOT live
 In its own volume (`dgo_identity`, mounted here at `/identity`), mode 0700/0600, owned by root. NOT
 in the vault: the vault is the credential plane for accounts the owner connects (a Telegram login, a
 GitHub token), and this key is not an account — it IS the office. It is declared in app.json
-`data.volumes`, which is what makes `bbox export` carry it, so a rebuilt office keeps its name on the
+`data.volumes`, which is what makes `dgo export` carry it, so a rebuilt office keeps its name on the
 network instead of announcing itself as a stranger.
 
 How it is minted
@@ -65,7 +65,7 @@ OFFICE_ANIMALS = ("elephant", "deer", "eagle", "owl", "fox", "horse", "raven", "
 #: publishes, is `grey`. Both are honest spellings of one fact, so the boundary normalizes instead
 #: of the vocabulary forking: whoever writes `muted` gets `grey` back, on the wire and on the screen.
 HUES_ALIAS = {"muted": "grey"}
-#: The three the owner named himself (2026-10-09, ai/context/fleet-colours-and-animals.md), by office
+#: The three the owner named himself (2026-10-09, context/private/docs/fleet-colours-and-animals.md), by office
 #: name — so this office and the Mac read the same pair for themselves without being told.
 NAMED_MARKS = {"hp": ("grey", "elephant"), "macbook": ("lime", "deer"), "vps": ("sky", "eagle")}
 #: …and the SAME three offices as their machines name themselves. A link record carries an id, not the
@@ -221,7 +221,7 @@ def set_mark(mark: dict, where: str | os.PathLike | None = None) -> dict:
     d = directory(where)
     doc = load(d)
     if not doc:
-        raise IdentityError("no identity on this machine yet — run: bbox dgo identity mint")
+        raise IdentityError("no identity on this machine yet — run: dgo link identity mint")
     doc["mark"] = clean
     d.mkdir(parents=True, exist_ok=True)
     tmp = d / (FILE + ".tmp")
@@ -270,7 +270,7 @@ def main(argv: list[str]) -> int:
             return 0
         doc = load(where)
         if not doc:
-            print("no identity on this machine yet — run: bbox dgo identity mint", file=os.sys.stderr)
+            print("no identity on this machine yet — run: dgo link identity mint", file=os.sys.stderr)
             return 1
         if verb == "fingerprint":
             print(doc.get("fingerprint") or fingerprint(doc))

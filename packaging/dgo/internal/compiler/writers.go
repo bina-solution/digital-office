@@ -292,7 +292,7 @@ var (
 const (
 	officeNameMax = 60
 	officeHeader  = "# ── this office's own record: written by the install wizard through the control plane's " +
-		"/api/office; read by the console, the link's catalog and `bbox dgo identity` ──"
+		"/api/office; read by the console, the link's catalog and `dgo link identity` ──"
 )
 
 // OfficeSetCmd is `office-set [--by <who>]`: this office's record, a JSON object on stdin, validated

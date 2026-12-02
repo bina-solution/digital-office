@@ -26,17 +26,17 @@ description: "לוח ההודעות של הלשכה: שגיאות ואירועי
 
 | פקודה | מה היא מראה |
 |---|---|
-| `./bbox notifications list` | ההודעות האחרונות (ברירת מחדל: 20). `--unread` מראה רק את מה שלא נקרא |
-| `./bbox notifications show <id>` | הודעה אחת, במלואה |
-| `./bbox notifications unread` | כמה הודעות לא נקראו |
-| `./bbox notifications stats` | כמה הודעות יש, לפי מקור ולפי רמה |
-| `./bbox notifications verify` | האם האפליקציה בריאה |
-| `./bbox notifications flow` | האירועים, האחרונים וממשיך בזמן אמת |
+| `./dgo notifications list` | ההודעות האחרונות (ברירת מחדל: 20). `--unread` מראה רק את מה שלא נקרא |
+| `./dgo notifications show <id>` | הודעה אחת, במלואה |
+| `./dgo notifications unread` | כמה הודעות לא נקראו |
+| `./dgo notifications stats` | כמה הודעות יש, לפי מקור ולפי רמה |
+| `./dgo notifications verify` | האם האפליקציה בריאה |
+| `./dgo notifications flow` | האירועים, האחרונים וממשיך בזמן אמת |
 
 ## איך בודקים שהיא עובדת
 
 - האריח «התראות» נפתח ומראה את הלוח.
-- `./bbox notifications verify` עובר.
+- `./dgo notifications verify` עובר.
 
 ## להעמיק
 

@@ -98,7 +98,7 @@ def _office() -> dict:
 
     The map is of an office, and offices do not run the same apps: on hp-laptop mail is off, so
     `console_embed[mailview]` named a module the compiler had not emitted, the inventory called it
-    drift, and `bbox ui-map` could not build its denominator at all (2026-10-07). The remedy had
+    drift, and `dgo ui-map` could not build its denominator at all (2026-10-07). The remedy had
     always been to delete the app's rows from manifest.yaml — hello-bina, then my-docs — which
     made a tracked file the description of ONE office. The compiler already knows which apps are
     on; an app that is off here is left out of this office's map and SAID, never called drift.
@@ -637,6 +637,8 @@ def x_single_view(man) -> list[dict]:
         "dgo-extend": "apps/dgo-extend/static/index.html",
         # [2026-11-11] one page, no router (the smell probe over it was empty when it was declared)
         "domain-internic": "apps/domain-internic/static/index.html",
+        # [2026-11-25] the Zoom provider of «פגישות» (DGO-2364): one page — the key, the recordings (`?rec=` is data)
+        "meet-zoom": "apps/meet-zoom/static/index.html",
         # [2026-11-13] the phone's own screen (state, start/stop, the live display) replaced noVNC's page: one view
         "android-emulator": "apps/android-emulator/server/screen/index.html",
         # [2026-11-14] Azaria's own screen (EXU-64): one list, one conversation (`?s=` is data).

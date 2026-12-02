@@ -52,6 +52,15 @@ window.__ModuleLoader__.load({
         ref: "ANTHROPIC_API_KEY",
         connections: [{ id: "anthropic-key", title: "Anthropic API key" }],
       },
+      // Z.ai's two pi-ai routes read one reference (msg 2597, DGO-2753); the Models page draws a card per route
+      glm: {
+        ref: "ZAI_API_KEY",
+        connections: [{ id: "zai-key", title: "GLM (Z.ai) API key" }],
+      },
+      "glm-coding": {
+        ref: "ZAI_API_KEY",
+        connections: [{ id: "zai-key", title: "GLM (Z.ai) API key" }],
+      },
     };
 
     /** The settings namespaces the Models page draws provider cards for. */

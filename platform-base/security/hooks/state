@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what this app holds, one `<name> <value>` per line:  ./bbox security state
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo security state
 #: Its mode (observe or enforce: the owner's choice), every address it has seen and every ban it logged (security.db),
 #: and whether the sensor's store holds what the app wants enforced (desired.json, written again at every start: it
 #: says the store is there and written, not what it held). The data move

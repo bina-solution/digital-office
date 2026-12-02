@@ -9,7 +9,8 @@
 # (TARGETOS/TARGETARCH, BuildKit's): an arm64 image made on an x86 machine — the Android guest,
 # android-engine.yml — compiles and tests natively, not under QEMU, where PBKDF2's 210 000 rounds a
 # sign-in ran the tests past go test's 10 minutes (run 41404405121). Built for its own platform, the same.
-FROM --platform=$BUILDPLATFORM golang:1.23-alpine AS build
+# Go 1.27.4, pinned by digest: on 1.22/1.23 (out of support) govulncheck finds 47 advisories this service reaches (DGO-2520)
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src
 # go.mod first, sources second: an edit to a .go file does not invalidate the module layer.

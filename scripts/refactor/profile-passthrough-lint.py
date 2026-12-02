@@ -21,7 +21,7 @@ INTENT; the container's environment is TRUTH. A declared-but-unplumbed knob is s
 an absent one, because an absent knob is visibly absent.
 
 This is the ninth instance of a defect class documented in
-ai/context/platform-os-consolidation.md: *an operation reports success while doing nothing.*
+context/dgo/platform-os-consolidation.md: *an operation reports success while doing nothing.*
 
 WHAT IT CHECKS
 --------------

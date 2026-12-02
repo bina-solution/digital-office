@@ -1,0 +1,5 @@
+# meet-zoom — the HTTP service and the office's event stream (redis, through the platform's flowpub). Zoom itself is
+# asked with the standard library (zoom.py): no SDK, nothing that phones anywhere but zoom.us.
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+redis==5.2.1

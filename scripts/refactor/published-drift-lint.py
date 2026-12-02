@@ -14,7 +14,7 @@ deployment — "is the fix live?", "does the query still say X?" — reads `work
 which is the draft. A `PATCH` that updates a workflow without activating it leaves code that
 reads back correctly over the API and never executes.
 
-Measured 2026-08-07: 68 active workflows, 68 identical, 0 drifted. So `bbox n8n push` publishes
+Measured 2026-08-07: 68 active workflows, 68 identical, 0 drifted. So `dgo n8n push` publishes
 correctly and no claim made that night was reading stale code. This gate exists to keep that
 true, because the failure is invisible: nothing errors, the API agrees with you, and the
 behaviour is simply the old one.
@@ -87,8 +87,11 @@ def _docker_env() -> dict:
 
 def n8n_sql(sql: str, timeout: int = 120) -> str:
     dn = env("DEPLOYMENT_NAME", "bina-deployment")
+    # n8n's database: its own Postgres, or on a new office the platform's sql — over 127.0.0.1 (DGO-2542)
+    sys.path.insert(0, str(REPO / "scripts"))
+    import n8n_db
     r = subprocess.run(
-        ["docker", "exec", "n8n-postgres-" + dn, "psql", "-U", env("N8N_DB_USER", "example"),
+        ["docker", "exec", n8n_db.container(dn, REPO), "psql", *n8n_db.HOST, "-U", env("N8N_DB_USER", "example"),
          "-d", env("N8N_DB_NAME", "n8n"), "-tA", "-c", sql],
         capture_output=True, timeout=timeout, env=_docker_env())
     if r.returncode != 0:
@@ -205,7 +208,7 @@ def main(_probe: bool = False) -> int:
             print("G61 FAIL — this n8n holds NO active workflow, so there was nothing to compare.")
             print("  Every office ships the central blueprint (apps/n8n/blueprint/n8n), and its")
             print("  error handler, process lock and reporters are active — an instance without them")
-            print("  was never imported into. `./bbox n8n push all` (or `./bbox run`) does it.")
+            print("  was never imported into. `./dgo n8n push all` (or `./dgo run`) does it.")
         return 1
 
     if drift or unpublished:
@@ -217,7 +220,7 @@ def main(_probe: bool = False) -> int:
         for wid in unpublished:
             print("\n  %-30s ACTIVE but activeVersionId resolves to no published row" % wid)
         print("\n  A PATCH without activation produces exactly this: code that reads correctly")
-        print("  and never runs. Re-publish, or reconcile with `bbox n8n pull`.")
+        print("  and never runs. Re-publish, or reconcile with `dgo n8n pull`.")
         return 1
 
     print("G61 PASS — all %d active workflow(s) run the body stored against them "

@@ -11,6 +11,35 @@
   MF.root = window.MF_ROOT || location.pathname.replace(/flow(\/.*)?$/, "");
   MF.url = (p) => MF.root + String(p || "").replace(/^\/+/, "");
   MF.roomUrl = (room, rest) => MF.url("flow/" + encodeURIComponent(room) + "/" + (rest || ""));
+  // EXU-58: a room opens HERE only when the office's shell says this frame is its one frame ({dgo: "shell", frame:
+  // true} — platform-base/console/static/app.js tellCallFrame); the shell then keeps the call when its person goes to
+  // another app. A desktop window, a tab or a phone's browser are never told: there a room keeps a window of its own,
+  // as before. The shell hears {dgo: "meet", call: true} just before the room. (The shell's half is EXU-58's console
+  // part, carried with the console: until a shell says it, nothing changes here.)
+  MF.inOffice = false;
+  MF.tellOffice = (call) => {
+    if (!MF.inOffice) return;
+    try { window.parent.postMessage({ dgo: "meet", call: !!call }, "*"); } catch (e) { /* no office to tell */ }
+  };
+  window.addEventListener("message", (e) => {
+    const d = e.data;
+    if (window.parent === window || e.source !== window.parent || !d || d.dgo !== "shell" || !d.frame) return;
+    MF.inOffice = true;
+    MF.tellOffice(false);                     // the lobby is up: no call in this frame
+  });
+  MF.openRoom = (url) => {
+    if (!MF.inOffice) return void window.open(url, "_blank", "noopener");
+    MF.tellOffice(true);
+    window.location.href = url;
+  };
+  // a link to a room (data-call; its own target=_blank stays for everywhere else): a plain click, in the shell's frame,
+  // opens the room here — a ctrl/cmd/shift click, or a middle one, keeps the browser's own way
+  document.addEventListener("click", (e) => {
+    const a = e.target && e.target.closest ? e.target.closest("a[data-call]") : null;
+    if (!a || !MF.inOffice || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    MF.openRoom(a.href);
+  }, true);
 
   /* ---------- text ---------- */
   MF.esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

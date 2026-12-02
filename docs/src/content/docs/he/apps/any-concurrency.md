@@ -9,11 +9,11 @@ description: "ציר הזמן של כל מה שרץ בלשכה בבת אחת —
 
 היא למנהלים בלבד, כבויה בהתקנה חדשה, ונמצאת באריח «כל מקביל» בקבוצה «תשתית». [רפאל](/he/apps/raphael) קורא ממנה.
 
-מדליקים אותה במסך האפליקציות, שעושה את כל הדרך, או בשורת הפקודה. שם `apps enable` רק כותב את ההחלטה, ו-`./bbox run` מעלה אותה:
+מדליקים אותה במסך האפליקציות, שעושה את כל הדרך, או בשורת הפקודה. שם `apps enable` רק כותב את ההחלטה, ו-`./dgo run` מעלה אותה:
 
 ```bash
-./bbox apps enable any-concurrency
-./bbox run
+./dgo apps enable any-concurrency
+./dgo run
 ```
 
 ## היא רק קוראת
@@ -24,11 +24,11 @@ description: "ציר הזמן של כל מה שרץ בלשכה בבת אחת —
 
 | פקודה | מה היא עושה |
 |---|---|
-| `./bbox any-concurrency sources` | כל מקור: דולק, עונה, והאירוע האחרון |
-| `./bbox any-concurrency queue` | התור של n8n עכשיו |
-| `./bbox any-concurrency executions` | ההרצות של n8n בחלון הזמן |
-| `./bbox any-concurrency spans` | פסי הזמן של חלון. אפשר לתת שעות ומקורות |
-| `./bbox any-concurrency verify` | נכשלת כשהמכולה לא רצה או כשמקור דולק לא עונה |
+| `./dgo any-concurrency sources` | כל מקור: דולק, עונה, והאירוע האחרון |
+| `./dgo any-concurrency queue` | התור של n8n עכשיו |
+| `./dgo any-concurrency executions` | ההרצות של n8n בחלון הזמן |
+| `./dgo any-concurrency spans` | פסי הזמן של חלון. אפשר לתת שעות ומקורות |
+| `./dgo any-concurrency verify` | נכשלת כשהמכולה לא רצה או כשמקור דולק לא עונה |
 
 `verify` נכשלת גם כשהיא לא מצליחה לקרוא את מצב הבריאות. על שורות ביומן היא רק מזהירה, ויוצאת 0. קוראים את הפלט, לא רק את קוד היציאה.
 

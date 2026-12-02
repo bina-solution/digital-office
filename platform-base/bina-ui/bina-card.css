@@ -52,7 +52,7 @@ html[data-card] body{margin:0;padding:0 16px;box-sizing:border-box;background:va
 .xn{position:relative;isolation:isolate;
   --wall-cell:44px;                               /* one tile and its gap: the file is 10 × 10 of them. Whole */
   --wall-tile:var(--surface);                     /* pixels at every width, so the two masks repeat in step */
-  --wall-ink:var(--olive-line)}                   /* the dark half of every version */
+  --wall-ink:var(--accent-line)}                  /* the dark half of every version: the brand's own line (msg 918) */
 @media (min-width:960px){.xn{--wall-cell:56px}}
 @media (min-width:1280px){.xn{--wall-cell:64px}}
 .xn::before,.xn::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;

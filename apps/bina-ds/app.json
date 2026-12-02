@@ -26,6 +26,9 @@
         "getSession",
         "sendMessage",
         "listMessages"
+      ],
+      "token_readers": [
+        "azaria-group"
       ]
     }
   ],
@@ -70,6 +73,11 @@
     {
       "id": "anthropic-key",
       "required": false
+    },
+    {
+      "id": "zai-key",
+      "required": false,
+      "note": "GLM (Z.ai): the key of the glm and glm-coding routes, set on Azaria's providers sheet (msg 2597, DGO-2753)"
     },
     {
       "id": "computers-exec-token",
@@ -158,8 +166,5 @@
   "resources": {
     "cpus": "2",
     "memory": "2g"
-  },
-  "blueprints": {
-    "n8n": "blueprint/n8n"
   }
 }

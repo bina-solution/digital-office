@@ -37,8 +37,8 @@ const (
 // domainSplitRE is publish_domains' separator: commas and the whitespace both languages agree on.
 var domainSplitRE = regexp.MustCompile(`[\t\n\f\r ,]+`)
 
-// ownHost is OWN_HOST: what the tile of an app that keeps its own host names — the question and the
-// way in.
+// ownHost is OWN_HOST: what every tile framed on a nested host names — every remote tile, a proxied one
+// too (DGO-2628) — the question and the way in.
 var ownHost = [][2]string{{"signed_in", signedInPath}, {"enter", enterPath}}
 
 // servedOf is serve.plan(state, cat) through source(): the `remote:` block when it declares anything,
@@ -228,6 +228,11 @@ func moduleEntries(served []remoteEntry, cat *Catalog) []any {
 			t := ordered("id", tile, "name", a.name, "icon", a.icon, "group", a.group,
 				"desc", strings.Trim(a.desc+" · "+pyval.Str(get(e.label, "he")), " ·"),
 				"order", a.order, "external", true, "host", tile, "embed", "/a/"+a.alias+"/")
+			// every tile names the question and the way in, a tile with a proxy too (module_entries: on a real
+			// domain the shell frames the nested host, the proxy notwithstanding)
+			for _, kv := range ownHost {
+				t.Set(kv[0], kv[1])
+			}
 			if throughConsole(a) {
 				from := make([]any, len(e.identFrom))
 				for i, u := range e.identFrom {
@@ -236,10 +241,6 @@ func moduleEntries(served []remoteEntry, cat *Catalog) []any {
 				t.Set("proxy", "/a/"+tile+"/")
 				t.Set("door", ordered("base", fmt.Sprintf("http://%s:%d", tile, door(e, a)), "host", a.host,
 					"user", either(e.identTo, ""), "from", from))
-			} else {
-				for _, kv := range ownHost {
-					t.Set(kv[0], kv[1])
-				}
 			}
 			var mark any
 			if e.mark != nil {
@@ -442,9 +443,8 @@ func serveRender(served []remoteEntry, cat *Catalog, domain, consolePort string,
 					routers.Set(f.name+"-own-origin", router("Host(`"+f.host+"`) && ("+strings.Join(own, " || ")+")",
 						append(append([]string(nil), chain...), ownMW)))
 				}
-				if !throughConsole(a) {
-					ownHostRouters(f.name, f.host, f.entryPoints)
-				}
+				// the question and the way in for EVERY nested host (moduleEntries)
+				ownHostRouters(f.name, f.host, f.entryPoints)
 			}
 		}
 	}

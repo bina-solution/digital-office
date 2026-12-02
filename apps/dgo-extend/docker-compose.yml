@@ -95,7 +95,7 @@ services:
       - DGO_OFFSITE_KEEP=${DGO_OFFSITE_KEEP:-7}
       - DGO_OFFSITE_HELPER=${DGO_OFFSITE_HELPER:-alpine:3.20}
       # WHO a request arriving over a link BECOMES on this office, when the app it reaches declared no
-      # mapping of its own: the account `bbox run` creates at this office's edge. A NAME, not a
+      # mapping of its own: the account `dgo run` creates at this office's edge. A NAME, not a
       # credential. Declared here because the other way to learn it is reading `.env` on the machine
       # through `computers`, and an office with no door to its own machine cannot do that.
       - DGO_SSO_USER=${AUTHENTIK_BOOTSTRAP_USER:-}
@@ -124,9 +124,9 @@ services:
       # the peer registry: one file per app that runs on a remote office and is shown HERE. The
       # console mounts this same volume at /app/peers.d (declared in app.json contributes.volumes).
       - dgo_extend_peers:/data/peers
-      # THIS OFFICE's own identity (Ed25519 + WireGuard, minted by `bbox dgo identity`). Read here,
+      # THIS OFFICE's own identity (Ed25519 + WireGuard, minted by `dgo link identity`). Read here,
       # never written: the private halves exist so that a rebuilt office keeps its name on the
-      # network, and they are carried by `bbox export` because the volume is declared in app.json.
+      # network, and they are carried by `dgo export` because the volume is declared in app.json.
       - dgo_identity:/identity:ro
       # the tunnel plan this app RENDERS (net.py) and `dgo-net` applies. Written here, read there:
       # one owner of the plan, one applier, no second opinion about what the link allows.
@@ -248,6 +248,19 @@ services:
       # a machine-to-machine door, and the pin costs it nothing: a certificate on this host is a
       # certificate (DGO-1595; every websecure router in the tree carries it — test_https.py asks)
       - traefik.http.routers.dgo-extend-link-door.middlewares=hsts@file
+      # …and the door's FORMER name, for an office that moved (DGO-2013): every office of the herd dials the hub's
+      # door by the name it was paired with or read in herd.yaml, and its relay is a websocket, which no redirect
+      # carries — so the old name SERVES the same four paths for as long as anything still names it: a pair record
+      # (its `tunnel.door` keeps the address it joined through), an office's `.env` (`DGO_RELAY`), or a herd file
+      # not yet taken (the MacBook takes dgo-stable by hand). Taking the new herd file moves none of the first two.
+      # Its certificate renews only while the old name still points here. The same door, the same service; CLOSED by default (`.invalid`), and no
+      # resolver: the former name's certificate is the one already stored, which traefik renews whether a router
+      # names it or not. test_link_security §9 allows this twin and nothing wider.
+      - traefik.http.routers.dgo-extend-link-door-former.rule=Host(`${DGO_LINK_HOST_FORMER:-link-former.invalid}`) && (Path(`/carry`) || Path(`/relay`) || Path(`/join`) || PathPrefix(`/join/`))
+      - traefik.http.routers.dgo-extend-link-door-former.entrypoints=websecure
+      - traefik.http.routers.dgo-extend-link-door-former.tls=true
+      - traefik.http.routers.dgo-extend-link-door-former.service=dgo-extend-link-door
+      - traefik.http.routers.dgo-extend-link-door-former.middlewares=hsts@file
       - traefik.http.services.dgo-extend-link-door.loadbalancer.server.port=51445
     deploy:
       resources:
@@ -301,7 +314,7 @@ services:
       # (`converge.REMOTE_DOOR`). The directory is a BIND under the checkout because both sides have to
       # see the same files: the socket this process creates, and the one the host process connects to.
       # Absolute (`BBOX_REPO_HOST`), never relative: compose trims a relative source and mounts an
-      # empty directory instead (measured 2026-10-02 — see ai/context/repo-path-trailing-space-bind-mount.md).
+      # empty directory instead (measured 2026-10-02 — see context/repo-path-trailing-space-bind-mount.md).
       - ${BBOX_REPO_HOST:-/var/lib/bbox}/.dgo/doors:/doors
       # the door's access record (DGO-890): every request another office made, one JSON line each —
       # written here alone, read by the app; the door is its only writer

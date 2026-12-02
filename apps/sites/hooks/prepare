@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #: sites prepare — the renderer comes back with the app
 #
-# prepare — sites' bring-up step. Invoked generically by `bbox run` via run_app_hooks; the CLI does
+# prepare — sites' bring-up step. Invoked generically by `dgo run` via run_app_hooks; the CLI does
 # not know this app exists, and this hook does not need it to.
 #
 # WHY IT EXISTS. `sites-render` is the app's Chromium: the beauty check and `renderSite` go through

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """remote-ui-capture.py — prove the REMOTE mark on every surface, at desktop and phone size.
 
-Why this exists and `bbox ui-map` is not enough: the ui map walks the screens the inventory names
+Why this exists and `dgo ui-map` is not enough: the ui map walks the screens the inventory names
 and answers "did this screen render". The subject here is one *state* of a tile — an app that runs
 on a LINKED office — and that state only exists while the peer registry holds a record for it. The
 map has no view for it, so the mark could regress to a plain local tile and every map would stay
@@ -23,7 +23,7 @@ Non-zero exit on the first failed assertion, so it can gate.
 Needs Playwright + a Chromium. In this repo that is the `ui-capture` image (see
 scripts/ui-coverage/Dockerfile), reached on the stack network because the console is a service name:
 
-    docker run --rm --network traefik-network -v "$PWD":/repo -w /repo \
+    docker run --rm --network "$(scripts/shared-network)" -v "$PWD":/repo -w /repo \
       -e UI_OWN_BROWSER=1 -e UI_CHROME_BIN=/usr/bin/chromium ui-capture:latest \
       python3 scripts/remote-ui-capture.py --url http://console:8000
 """

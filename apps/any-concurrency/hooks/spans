@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: spans [hours] [sources] — every span of the window (default 1 h; sources comma-separated):  ./bbox any-concurrency spans 2 n8n,traefik
+#: spans [hours] [sources] — every span of the window (default 1 h; sources comma-separated):  ./dgo any-concurrency spans 2 n8n,traefik
 # Pipes the app's own CLI (apps/any-concurrency/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

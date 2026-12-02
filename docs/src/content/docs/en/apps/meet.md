@@ -7,11 +7,11 @@ description: "The office's meetings on Jitsi Meet, on its own server: a new meet
 
 «Video meetings» (`meet`) is the office's meeting service: Jitsi Meet running on the office's server, in Hebrew and right to left. It is off in a new install, and is in the «Video meetings» tile in the «Business» group.
 
-Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./bbox run` brings the app up:
+Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./dgo run` brings the app up:
 
 ```bash
-./bbox apps enable meet
-./bbox run
+./dgo apps enable meet
+./dgo run
 ```
 
 ## Room, host and guest
@@ -23,7 +23,7 @@ Turn it on from the apps screen, which goes all the way, or from the command lin
 Open a new meeting from the tile, or from the terminal:
 
 ```bash
-./bbox meet new
+./dgo meet new
 ```
 
 The command returns the room, the host's link and the link for guests.
@@ -52,11 +52,11 @@ When you see names and chat but no video, the problem is on the video's path: th
 
 | Command | What it does |
 |---|---|
-| `./bbox meet new` | A new room, a link for the host and a link for guests |
-| `./bbox meet recordings` | The latest recordings: when, which room, who, and whether they finished |
-| `./bbox meet meetings` | The latest meetings that have a flow page |
-| `./bbox meet flow` | The events: a meeting opened, a recording created |
-| `./bbox meet verify` | Every meetings service answers, and the recorder is ready. `--call` holds a simulated meeting and checks it end to end |
+| `./dgo meet new` | A new room, a link for the host and a link for guests |
+| `./dgo meet recordings` | The latest recordings: when, which room, who, and whether they finished |
+| `./dgo meet meetings` | The latest meetings that have a flow page |
+| `./dgo meet flow` | The events: a meeting opened, a recording created |
+| `./dgo meet verify` | Every meetings service answers, and the recorder is ready. `--call` holds a simulated meeting and checks it end to end |
 
 ## What does not work yet today
 
@@ -64,7 +64,7 @@ When you see names and chat but no video, the problem is on the video's path: th
 - **The transcripts in the office's own Plane.** Until 10 November 2026, the flow found Plane only through a link to another office. The fix is in the code, but has not been measured on a live office yet.
 - **The MEET project is not created by the install.** Open it in Plane by hand.
 - **A meeting's flow page is not built by itself.** Every meeting gets a page, but it stays «first processing». No automatic process writes the flow page. Build it by hand, with the tools in `apps/meet/tools/flow`.
-- **After the XMPP service restarts,** the coordination service may not see the recorder, and the recording does not start. Restart the coordination service too, then `./bbox meet verify`.
+- **After the XMPP service restarts,** the coordination service may not see the recorder, and the recording does not start. Restart the coordination service too, then `./dgo meet verify`.
 - **One recording at a time,** as written above.
 
 ## Going further

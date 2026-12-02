@@ -8,14 +8,14 @@
 # unless given) keeps it inside a small model's window.
 #
 # Named `page`, not `read`: the agent has a `read` tool for files, and gemma4:e2b, given
-# `./bbox b42 read '<url>'`, called that tool on the address (2026-10-22 00:58 UTC).
+# `./dgo b42 read '<url>'`, called that tool on the address (2026-10-22 00:58 UTC).
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 URL="${1:-}"
 MAX="${2:-6000}"
 # 600000 is the most `task read` returns (group-manager.py, task_page_read)
 if [ -z "${URL}" ] || ! [[ "${MAX}" =~ ^[1-9][0-9]{0,5}$ ]] || [ "${MAX}" -gt 600000 ]; then
-  echo "usage: bbox b42 page <url> [max-chars, at most 600000]" >&2
+  echo "usage: dgo b42 page <url> [max-chars, at most 600000]" >&2
   exit 2
 fi
 case "${URL}" in http://*|https://*) ;; *) URL="https://${URL}" ;; esac

@@ -6,8 +6,9 @@ own). It provides two capabilities other apps require, drive and indox among the
 - `object-storage`: `http://supabase-kong:8000/storage/v1` (put, get, list, delete);
 - `data-api`: `http://supabase-kong:8000` (REST).
 
-Studio, the screen for tables and storage, is `supabase-studio`, behind the office's SSO. It ships
-off, and in the herd it belongs on the HP.
+Studio, the screen for tables and storage, is `supabase-studio`, behind the office's SSO. Studio and
+postgres-meta are a PART (app.json `parts`): a new office runs without them — rest, storage and kong
+stay — and `dgo apps enable supabase-studio` takes them back. In the herd it belongs on the HP.
 
 ## Rules
 

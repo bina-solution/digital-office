@@ -10,7 +10,7 @@ description: "The office's agents app: who lives in it, what costs money and wha
 - **«Azaria»** is the default agent, and it acts.
 - **«Raphael»** is the guard, and it only suggests.
 
-People talk to them in the tile. Every other caller (a script, another agent, a linked office) talks to the agent through one interface, `agent.v1`, and from the terminal that is `./bbox agent`. How the agent learns the apps: [Agent](/en/concepts/agent).
+People talk to them in the tile. Every other caller (a script, another agent, a linked office) talks to the agent through one interface, `agent.v1`, and from the terminal that is `./dgo agent`. How the agent learns the apps: [Agent](/en/concepts/agent).
 
 ## What costs money and what is free
 
@@ -31,18 +31,18 @@ People talk to them in the tile. Every other caller (a script, another agent, a 
 
 | Command | What it does |
 |---|---|
-| `./bbox agent list` | The conversations: running or waiting, title and goal |
-| `./bbox agent show <id>` | One conversation. Reading, free |
-| `./bbox agent wait <id>` | Waits for the conversation to finish |
-| `./bbox agent cancel <id>` | Stops the running queue |
-| `./bbox agent new <text>` | A new conversation. Costs money |
+| `./dgo agent list` | The conversations: running or waiting, title and goal |
+| `./dgo agent show <id>` | One conversation. Reading, free |
+| `./dgo agent wait <id>` | Waits for the conversation to finish |
+| `./dgo agent cancel <id>` | Stops the running queue |
+| `./dgo agent new <text>` | A new conversation. Costs money |
 
-In an office where «Bina» is off, `./bbox agent --office <office>` reaches the agent of a linked office.
+In an office where «Bina» is off, `./dgo agent --office <office>` reaches the agent of a linked office.
 
 ## How to check it works
 
 - The «Azaria» tile opens and shows the conversations.
-- `./bbox agent list` returns the list of conversations.
+- `./dgo agent list` returns the list of conversations.
 
 ## Going further
 

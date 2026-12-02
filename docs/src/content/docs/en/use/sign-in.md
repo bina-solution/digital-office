@@ -9,12 +9,12 @@ Every app in the office is behind one sign-in. In a new office, the sign-in serv
 
 ## Before you start
 
-- A new office brought up with `./bbox run`.
+- A new office brought up with `./dgo run`.
 - Access to the terminal of the computer that runs the office.
 
 ## The steps
 
-1. **Find the first-run link.** On the first run, `bbox run` writes a line in the terminal that starts with `[forward-auth] first run: open`. After it comes a link to the `/setup` page with a one-time code.
+1. **Find the first-run link.** On the first run, `dgo run` writes a line in the terminal that starts with `[forward-auth] first run: open`. After it comes a link to the `/setup` page with a one-time code.
 
    The link works until an owner is created, and never after.
 
@@ -25,7 +25,7 @@ Every app in the office is behind one sign-in. In a new office, the sign-in serv
 3. **Invite another person.** From the terminal:
 
    ```bash
-   ./bbox forward-auth invite <user> <email> [display]
+   ./dgo forward-auth invite <user> <email> [display]
    ```
 
    The command prints a one-time link. Send it to the person yourself. The link is valid for 7 days. A new invitation for the same person replaces the previous link.
@@ -43,19 +43,19 @@ An invited person opens the office's apps, except administrators-only apps. An a
 The invitations not used yet:
 
 ```bash
-./bbox forward-auth invite --list
+./dgo forward-auth invite --list
 ```
 
 To cancel an invitation:
 
 ```bash
-./bbox forward-auth invite --revoke <user>
+./dgo forward-auth invite --revoke <user>
 ```
 
 ## How to check it worked
 
 - You signed in to the centre with the name and password you chose.
-- `./bbox forward-auth invite --list` no longer shows whoever signed in.
+- `./dgo forward-auth invite --list` no longer shows whoever signed in.
 
 ## When something does not work
 

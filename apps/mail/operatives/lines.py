@@ -4,7 +4,7 @@
 newest message alone (DGO-948).
 
 The mail recipes pipe into it — `curl -s "http://mailview:8976/api/messages?…" | python3
-apps/mail/operatives/lines.py`, or the same path through `./bbox remote <office> <alias> "…"`, whose first
+apps/mail/operatives/lines.py`, or the same path through `./dgo remote <office> <alias> "…"`, whose first
 line (`HTTP <status>  GET <url>`) it skips. An answer that holds no message (an error, a refusal,
 nothing at all) is printed as it came and exits 1, so nobody is told "no mail" when the mail did not
 answer; an empty list is said as "0 messages".
@@ -25,7 +25,7 @@ HTML_MOST = 2 << 20  # how much of an html body is read at all
 
 
 def parsed(text):
-    """(the status line of `bbox remote`, if any, the document or None, the text)."""
+    """(the status line of `dgo remote`, if any, the document or None, the text)."""
     head = ""
     if text.startswith("HTTP "):
         head, _, text = text.partition("\n")

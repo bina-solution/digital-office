@@ -7,15 +7,15 @@ ONE declarative YAML per demo under apps/indox/blueprint/demo/<name>.yml is the 
   syncs (per-sync demo docs), settings (e.g. demo_inject_count).
 
 Usage:
-  bbox indox demo list                 # list available demo blueprints
-  bbox indox demo run <name> --instance <id> [opts]   # push the blueprint's full context into the live system
+  dgo indox demo list                 # list available demo blueprints
+  dgo indox demo run <name> --instance <id> [opts]   # push the blueprint's full context into the live system
       --instance <id> REQUIRED: which INDOX instance receives the demo — its data lives in the
                      tenant schema indox_<id> (the public fallback was removed at the 2026-08-31
                      cutover, so every write and read here must name its instance).
       --reset        LIGHT reset first: truncate indox_<id>.incoming_documents + clear doc_step locks.
                      Not the full "INDOX Reset + Setup" — this text used to claim that, but the
                      code has always called light_reset(), so no config was ever reseeded here.
-                     For the full clear-to-initial + seed, run `bbox indox reset`.
+                     For the full clear-to-initial + seed, run `dgo indox reset`.
       --wait         after inject, wait for gmail index + scan, poll until rest, print status
       --no-inject    seed companies + ai_cache only (skip doc placement)
 
@@ -39,7 +39,7 @@ except ImportError:
 # was right; the move left it pointing at apps/indox/, so it looked for apps/indox/.env and
 # died before running a single test.
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-# `production/n8n/demo` has not existed since the three-layer refactor, so every `bbox indox demo
+# `production/n8n/demo` has not existed since the three-layer refactor, so every `dgo indox demo
 # run <name>` failed to find its blueprint. The corpus now lives with the app that owns it.
 DEMO_DIR = os.path.join(ROOT, "apps", "indox", "blueprint", "demo")
 BASE = "http://localhost:5678"
@@ -328,7 +328,7 @@ def main():
     if not a or a[0] == "list":
         return cmd_list()
     if a[0] == "run":
-        usage = "usage: bbox indox demo run <name> --instance <id> [--reset] [--wait] [--no-inject]"
+        usage = "usage: dgo indox demo run <name> --instance <id> [--reset] [--wait] [--no-inject]"
         if len(a) < 2 or a[1].startswith("--"):
             sys.exit(usage)
         instance = ""

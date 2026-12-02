@@ -75,7 +75,7 @@ def one_attempt(conns: dict, ev: dict) -> bool:
     """Is this sshd event a NEW attempt on a new connection? (DGO-1597)
 
     sshd writes one failed attempt as two lines, and both name the same socket — `Invalid user x from
-    93.184.216.7 port 51234`, then `Failed password for invalid user x from 93.184.216.7 port 51234 ssh2` (or
+    93.184.216.3 port 51234`, then `Failed password for invalid user x from 93.184.216.3 port 51234 ssh2` (or
     `Connection closed by invalid user … port 51234 [preauth]`). The (address, port) pair IS the
     connection, so a second failure on a connection already counted is the same try: it is dropped,
     and the count, the screen and the jail's evidence all say one. A SUCCESS is never dropped — one
@@ -126,6 +126,58 @@ def _ban_ok(ip: str) -> str | None:
     return str(a) if np.is_public(str(a)) else None
 
 
+CLOSED_NOT_PUBLIC4 = ("{ 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, "
+                      "192.168.0.0/16, 224.0.0.0/3 }")
+CLOSED_NOT_PUBLIC6 = "{ ::1/128, ::ffff:0:0/96, fc00::/7, fe80::/10, ff00::/8 }"
+
+
+def closed_lines(desired: dict, now: float) -> list:
+    """The private posture: a public address that is not on the allow list gets NO answer to anything it
+    starts: not a refusal, not a closed port, not an ICMP echo. Its packets are dropped after conntrack
+    (priority -150: `ct state` is known there, and docker's DNAT at -100 has not yet rewritten the port),
+    so what the office itself opened (a reply, an update, a clone) is `established` and passes.
+    The wish carries its own dead-man: `closed.until`. Past it the rules are not written, so a machine
+    whose app died, or an owner whose address changed, is never shut out for longer than the window the
+    owner confirmed (until = 0 means confirmed for good). The table is rebuilt at least once a minute."""
+    c = desired.get("closed") or {}
+    chain = f"{TABLE} closed_in"
+    lines = [f"add chain {chain} {{ type filter hook prerouting priority -150; policy accept; }}",
+             f"flush chain {chain}"]
+    until = float(c.get("until") or 0)
+    if not c.get("on") or (until and until <= now):
+        return lines
+    v4, v6 = [], []
+    for item in (c.get("allow") or []):
+        try:
+            net = ipaddress.ip_network(str(item).strip(), strict=False)
+        except ValueError:
+            continue
+        (v6 if net.version == 6 else v4).append(str(net))
+    lines += [f"add set {TABLE} allow4 {{ type ipv4_addr; flags interval; }}",
+              f"add set {TABLE} allow6 {{ type ipv6_addr; flags interval; }}",
+              f"flush set {TABLE} allow4", f"flush set {TABLE} allow6"]
+    for fam, items in (("4", v4), ("6", v6)):
+        for i in range(0, len(items), 200):
+            lines.append(f"add element {TABLE} allow{fam} {{ {', '.join(items[i:i + 200])} }}")
+    lines += [f"add rule {chain} ct state established,related accept",
+              # IPv6's neighbour discovery is not tracked by conntrack and may come from a global address:
+              # dropping it breaks IPv6 to the machine itself, on and off (the second reader of v040-102)
+              f"add rule {chain} icmpv6 type {{ nd-router-solicit, nd-router-advert, nd-neighbor-solicit, "
+              f"nd-neighbor-advert, nd-redirect }} accept",
+              f"add rule {chain} ip saddr {CLOSED_NOT_PUBLIC4} accept",
+              f"add rule {chain} ip6 saddr {CLOSED_NOT_PUBLIC6} accept",
+              f"add rule {chain} ip saddr @allow4 accept",
+              f"add rule {chain} ip6 saddr @allow6 accept"]
+    # the ports a stranger still reaches (app.py CLOSED_OPEN_PORTS): 80 is Let's Encrypt's validation, so a
+    # closed office still renews its certificates — in Exampleu's office every renewal failed while closed
+    # (EXU-102). Matched before docker's DNAT (-100), so it is the port the machine publishes.
+    ports = sorted({int(p) for p in (c.get("ports") or []) if str(p).isdigit() and 0 < int(p) < 65536})
+    if ports:
+        lines.append(f"add rule {chain} tcp dport {{ {', '.join(str(p) for p in ports)} }} accept")
+    lines.append(f"add rule {chain} meta nfproto {{ ipv4, ipv6 }} counter drop")
+    return lines
+
+
 def nft_script(desired: dict, now: float) -> str:
     enforce = (desired or {}).get("mode") == "enforce"
     lines = [
@@ -151,6 +203,7 @@ def nft_script(desired: dict, now: float) -> str:
         f"flush set {TABLE} block4",
         f"flush set {TABLE} block6",
     ]
+    lines += closed_lines(desired or {}, now)
     if enforce:
         for key, setname in (("bans", "ban"), ("blocks", "block")):
             v4, v6 = [], []
@@ -339,8 +392,11 @@ class Nft:
         mode = desired.get("mode") or "observe"
         bans = len(desired.get("bans") or []) if mode == "enforce" else 0
         blocks = len(desired.get("blocks") or []) if mode == "enforce" else 0
+        cl = desired.get("closed") or {}
+        closed = bool(cl.get("on")) and not (float(cl.get("until") or 0) and float(cl.get("until") or 0) <= now)
         write_json(os.path.join(SENSOR_DIR, "applied.json"),
-                   {"at": now, "ok": True, "mode": mode, "bans": bans, "blocks": blocks, "counters": self.counters()})
+                   {"at": now, "ok": True, "mode": mode, "bans": bans, "blocks": blocks, "closed": closed,
+                    "counters": self.counters()})
 
     def counters(self) -> dict:
         out = {}

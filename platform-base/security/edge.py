@@ -61,12 +61,13 @@ class Routers:
         for c in containers:
             labels = c.get("Labels") or {}
             svc = labels.get("com.docker.compose.service") or (c.get("Names") or ["?"])[0].lstrip("/")
+            served = labels.get("traefik.enable") == "true"   # Traefik ignores a container's routers without it
             for k, v in labels.items():
-                m = re.match(r"^traefik\.http\.routers\.([^.]+)\.(middlewares|service|rule)$", k)
+                m = re.match(r"^traefik\.http\.routers\.([^.]+)\.(middlewares|service|rule|tls\.certresolver)$", k)
                 if not m:
                     continue
-                r = meta.setdefault(m.group(1), {"service": svc, "middlewares": "", "rule": ""})
-                r[m.group(2)] = v
+                r = meta.setdefault(m.group(1), {"service": svc, "middlewares": "", "rule": "", "served": served})
+                r["certresolver" if m.group(2) == "tls.certresolver" else m.group(2)] = v
         reg = self.registry_dir
         try:
             for f in os.listdir(reg):

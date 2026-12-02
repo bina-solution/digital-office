@@ -117,7 +117,7 @@ const meant = (() => {
   const s = escapedText.indexOf("jsCode: `") + 9;
   return escapedText.slice(s, escapedText.indexOf("`,\n", s)).replace(/\\([`$\\])/g, "$1");
 })();
-const skip = installed ? false : "toolchain not installed (apps/n8n/tooling/node_modules or ~/.cache/bbox-n8n-tooling) — `bbox n8n code validate <any>` installs it";
+const skip = installed ? false : "toolchain not installed (apps/n8n/tooling/node_modules or ~/.cache/bbox-n8n-tooling) — `dgo n8n code validate <any>` installs it";
 
 test("compile refuses the raw fixture at the backtick, and compiles the escaped one to its whole body", { skip }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "literal-"));

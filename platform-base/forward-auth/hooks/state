@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what this app holds, one `<name> <value>` per line:  ./bbox forward-auth state
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo forward-auth state
 #: Who may sign in: the number of accounts in the users file, and whether the first-run `setup` file is there. Never a
 #: name or a hash. The data move (platform/manager/datahome.py, DGO-2019) reads it before it moves data/forward-auth/state
 #: and again after, and sends the store back to its volume when the accounts are gone: an empty users file locks the

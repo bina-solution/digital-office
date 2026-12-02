@@ -67,10 +67,13 @@ from connections_api import bp as connections_bp
 
 # No static folder at all: the op paths live at the root (/search, /labels, …) and n8n owns them —
 # there is no asset route left that could shadow one (the client that needed it was retired, N12).
+# a message sent or filed through this door is told on the office's event stream, as a count (flowtell.py, DGO-1885)
+from flowtell import tell as _tell  # noqa: E402
+
 app = Flask(__name__, static_folder=None)
 app.register_blueprint(connections_bp)
 
-# The engine bootstrap (ai/context/app-engine-pattern.md §6). Every profile apps/mail/app.json
+# The engine bootstrap (context/dgo/app-engine-pattern.md §6). Every profile apps/mail/app.json
 # declares becomes a real dovecot mailbox AND a real vault instance, idempotently, on a fresh or an
 # existing machine. In-process and with direct access to mailboxd — which is what resolves the
 # chicken-and-egg the admin ring would otherwise have (you need an admin credential to create a
@@ -115,7 +118,7 @@ def _explicit_connection_required():
     an n8n workflow's. What the UI keeps is the CONVENIENCE of a selected connection (the account
     bar, `GET /connections` -> `active`) — it just has to pass that id back explicitly on the next
     call rather than have this service infer it, which is the "two separate calls" shape stated
-    above. See `ai/context/...` mail-architecture map for the audit that inventoried every call site
+    above. See `context/...` mail-architecture map for the audit that inventoried every call site
     this closes.
     """
     conns = cc.list_instances()
@@ -367,14 +370,18 @@ def labels_create():
 def append():
     b = _body()
     _cid, be = _backend(b.get("connection_id"), require_explicit=True)
-    return _reply(be.append(b))
+    r = be.append(b)
+    _tell("filed", b, r, type(be).__name__)
+    return _reply(r)
 
 
 @app.post("/send")
 def send():
     b = _body()
     _cid, be = _backend(b.get("connection_id"), require_explicit=True)
-    return _reply(be.send(b))
+    r = be.send(b)
+    _tell("sent", b, r, type(be).__name__)
+    return _reply(r)
 
 
 # ── the connect / setup screens' endpoints (kept for mailview, N12) ──────────────
@@ -496,7 +503,7 @@ def engine_profiles():
 @app.post("/engine/profiles/reconcile")
 def engine_profiles_reconcile():
     """Force a reconcile pass. Idempotent by construction — run it twice and the second answer is an
-    empty `actions` list, which is the property that makes `bbox run` safe on a live company."""
+    empty `actions` list, which is the property that makes `dgo run` safe on a live company."""
     profiles.require_admin((_body() or {}).get("connection_id"))
     r = profiles.run_now()
     return jsonify(r), (200 if r.get("ok") else 503)

@@ -2,6 +2,17 @@
 # post-commit — the files a commit made by root carries go back to the checkout's owner (scripts/checkout-owner.sh,
 # DGO-1324). A MERGE commit (follow.sh finishes a conflicted take with `git commit`) is diffed against its first parent:
 # diff-tree prints nothing for a commit with two parents (the second reader).
+#
+# …and a hook this commit recorded executable stays so in the index (pre-commit gives it the bit): `git commit -- <path>`
+# on a checkout with core.fileMode=false re-adds the path from the disk as 100644 AFTER the commit, which would leave a
+# mode change staged — fresh staged work that holds the follow's take (DGO-2623, C2). Only the bit, only the same blob.
+git diff-tree --no-commit-id -r --root --no-renames --no-abbrev HEAD 2>/dev/null | while IFS=$'\t' read -r meta path; do
+  set -- ${meta}                                       # :<old mode> <new mode> <old oid> <new oid> <status>
+  [ "${2:-}" = 100755 ] || continue
+  case "${path}" in apps/*/hooks/*|platform-base/*/hooks/*) ;; *) continue ;; esac
+  idx="$(git ls-files -s -- "${path}")"
+  [ "${idx%% *}" = 100644 ] && [ "$(cut -d' ' -f2 <<<"${idx}")" = "${4:-}" ] && git update-index --chmod=+x -- "${path}"
+done
 [ "$(id -u)" = 0 ] || exit 0
 if git rev-parse -q --verify HEAD^2 >/dev/null; then
   git diff --name-only --no-renames -z HEAD^1 HEAD 2>/dev/null

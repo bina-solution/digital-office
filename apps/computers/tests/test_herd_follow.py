@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_herd_follow — `bbox computers herd` says whether each office takes dgo-stable by itself (DGO-1838).
+"""test_herd_follow — `dgo computers herd` says whether each office takes dgo-stable by itself (DGO-1838).
 
 The Dell never followed and nobody saw it: it kept link code from before the herd's withholding and served the public
 hub every app it had (issues/an-office-that-does-not-follow-…yaml). Then, when it did run a follow, every cycle was

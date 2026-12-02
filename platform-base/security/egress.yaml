@@ -46,6 +46,7 @@ apps:
     - acme-staging-v02.api.letsencrypt.org
   security:
     - download.db-ip.com                      # the map's location database: static downloads, nothing sent
+    - api.telegram.org                        # the control group's bot, only when its slot holds a token (tgbot.py, v040-103)
   meet-jvb:
     - "*"                                     # meeting media goes to each participant's own address
   browser42-browser:
@@ -110,9 +111,35 @@ apps:
   ollama-engine:                              # the engine pulls the models; the front (`ollama`) never goes out
     - huggingface.co                          # model downloads
     - "*.huggingface.co"
+    - ollama.com                              # the models the office declares (OLLAMA_PULL) — Exampleu's app.json, EXU-48
+    - registry.ollama.ai                      # the registry a pull reads
   git:
     - api.github.com
     - github.com
   examplech-services:
     - fcm.googleapis.com                      # push notifications
     - web.push.apple.com
+  # ── harvested from Exampleu's office (EXU-48: each app.json's own `egress`, measured there), 0.4 v040-104: the
+  #    DECLARATIONS come in as data of this file; Exampleu's egress.py and registry/egress.json do not (the line's
+  #    design is this file and egress.py's Policy, DGO-1561) ──
+  notifications:                              # web push to a subscribed phone or browser (push.py DEFAULT_HOSTS)
+    - fcm.googleapis.com                      # Chrome, Android
+    - "*.fcm.googleapis.com"
+    - android.googleapis.com                  # older Chrome endpoints
+    - "*.android.googleapis.com"
+    - updates.push.services.mozilla.com       # Firefox
+    - "*.updates.push.services.mozilla.com"
+    - push.services.mozilla.com
+    - "*.push.services.mozilla.com"
+    - web.push.apple.com                      # Safari, an iPhone home-screen app
+    - "*.web.push.apple.com"
+    - notify.windows.com                      # Edge on Windows: its endpoints are subdomains
+    - "*.notify.windows.com"
+  console:
+    - "*.digital-office.co.il"                # the linked offices' doors (DGO link), for their tiles and status
+  apitools-asr:
+    - huggingface.co                          # the transcriber fetches its pinned model once, then never again
+    - "*.hf.co"                               # Hugging Face's file CDN behind that download
+  drive-google:
+    - www.googleapis.com                      # Google Drive's API, for the office's connected Drive account
+    - oauth2.googleapis.com                   # that account's sign-in token

@@ -3,7 +3,7 @@
 # Run by the office after a command that recreated or restarted this copy (lib.sh compose_when_idle_up, which names in
 # DGO_RECREATE_SERVICES the services whose container changed). Only a new DESKTOP cuts anything: the adapter's restart
 # leaves the sessions running. It waits for the app to be up and signed in (its adapter's /v1/health), then sends each
-# session before-recreate found at work one message through the office's own door (`bbox agent`), once, and says whom
+# session before-recreate found at work one message through the office's own door (`dgo agent`), once, and says whom
 # it reached. A copy that comes back signed out cannot be resumed: that is said, with the backup of the moment before
 # (DGO-2016). The list is in the copy's own home (/config/.dgo-recreate/at-work), so the new container reads it.
 set -uo pipefail
@@ -41,7 +41,7 @@ while IFS= read -r id; do
   [ -n "${id}" ] || continue
   # once, never again: a send that timed out has still delivered (the office's own memory: agent-send-timeout). A
   # minute each, so a dozen sessions fit in the office's cap on this hook (lib.sh: 30 minutes).
-  if printf '%s' "${msg}" | timeout -k 5 60 bash "${REPO_ROOT}/bbox" agent --app "${APP}" send "${id}" - >/dev/null 2>&1; then
+  if printf '%s' "${msg}" | timeout -k 5 60 bash "${REPO_ROOT}/dgo" agent --app "${APP}" send "${id}" - >/dev/null 2>&1; then
     ok=$((ok + 1))
   else
     bad="${bad}${bad:+ }${id}"

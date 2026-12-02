@@ -356,7 +356,8 @@ class H(BaseHTTPRequestHandler):
             name, _, secret = base64.b64decode(h[6:]).decode().partition(":")
         except (ValueError, UnicodeDecodeError):
             raise PermissionError("bad credentials")
-        n = prov.node_by_secret(secret)
+        # a node of ours, or an office the herd runs that was granted its own challenge (DGO-2614)
+        n = prov.node_by_secret(secret) or prov.office_by_secret(secret)
         if not n or n["name"] != name:
             raise PermissionError("bad credentials")
         return n

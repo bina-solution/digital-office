@@ -40,7 +40,7 @@ Starting a service that fell also has a ceiling: four attempts in six hours, the
 
 ## How to check it works
 
-- `./bbox logs autoheal` shows its latest look: what it checked, what it started and what it refused.
+- `./dgo logs autoheal` shows its latest look: what it checked, what it started and what it refused.
 - Every restart and every refusal appear in [Notifications](/en/apps/notifications).
 
 ## Going further

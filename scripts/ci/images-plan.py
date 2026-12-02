@@ -4,7 +4,7 @@
     python3 scripts/ci/images-plan.py plan   # «BUILD <id> <dir>» / «KEEP <id> <dir>», one per line; why not, on stderr
     python3 scripts/ci/images-plan.py json   # images.json, from the KEEPs (env KEEP) and stdin's «<id> <digest> <dir>»
 
-scripts/ci/push-images.sh asks it; the design is research_notes/CICD 2026-11/images.md. Standard library only: the
+scripts/ci/push-images.sh asks it; the design is context/private/research/CICD 2026-11/images.md. Standard library only: the
 runner's image has no PyYAML.
 
 WHICH. images.yml's set — an app directory with an app.json and a Dockerfile, minus SKIP — and of those only an image an

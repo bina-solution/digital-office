@@ -16,7 +16,7 @@
 # reader). `render` writes only <id>.workflow.ts files and reads none from its output, so an empty output box
 # gives the same files the host run writes.
 #
-# Needs from the hook: N8N_DIR, WRAP, N8N_CONTAINER, and lib.sh's bbox_node.
+# Needs from the hook: N8N_DIR, WRAP, N8N_CONTAINER, and lib.sh's dgo_node.
 
 wrap_in_engine() {
   local verb="$1" src="$2" out="$3" box="/tmp/bbox-wrap-$$" rc=0
@@ -38,8 +38,8 @@ wrap_in_engine() {
 
 wrap_run() {
   local _n
-  # bbox_node dies when there is no node here: inside `if` that is the else branch, not the hook's end
-  if _n="$(bbox_node 2>/dev/null)"; then
+  # dgo_node dies when there is no node here: inside `if` that is the else branch, not the hook's end
+  if _n="$(dgo_node 2>/dev/null)"; then
     "${_n}" "${WRAP}" "$@"
   else
     wrap_in_engine "$@"

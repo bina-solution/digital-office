@@ -94,7 +94,7 @@ def main() -> int:
           "the real template with one minted key filled is an office's own file")
     check(run(converge.TEMPLATE_CHECK, filled(real, empty), template=real,
               generator=gen_src)[0].get("TEMPLATE") == "0",
-          "a .env whose every minted key is filled (ci-env.sh, `bbox run`) is never taken for the template")
+          "a .env whose every minted key is filled (ci-env.sh, `dgo run`) is never taken for the template")
     pasted = [k for k in gen.EXTERNAL if re.search(rf"^{k}=[ \t]*$", real, re.M)][:1]
     check(pasted and run(converge.TEMPLATE_CHECK, filled(real, pasted), template=real,
                          generator=gen_src)[0].get("TEMPLATE") == "0",

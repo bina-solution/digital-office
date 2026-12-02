@@ -255,7 +255,7 @@ def one_hop_only():
 def another_office_name_never_falls_to_an_own_app():
     """`drive.macbook` with no share behind it — revoked, unlinked, or a tile left on the consuming
     side — is no-app at vps1's door, never vps1's OWN Drive under vps1's mapping; vps1's Drive still
-    answers under the names that are its own: its authority, and `drive.vps1` (`bbox remote`)."""
+    answers under the names that are its own: its authority, and `drive.vps1` (`dgo remote`)."""
     d = _vps1_door({"*": {}})
     p = []
     try:

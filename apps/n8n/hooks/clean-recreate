@@ -16,7 +16,7 @@ export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 #               (n8n's import:workflow does not reliably recreate tag entities on an empty DB, so we
 #                own this step rather than depend on CLI behaviour.)
 #
-# Usage: ./bbox n8n clean-recreate --yes      (the --yes/-y flag is REQUIRED — it wipes data)
+# Usage: ./dgo n8n clean-recreate --yes      (the --yes/-y flag is REQUIRED — it wipes data)
 #        N8N_CONTAINER=... PG_CONTAINER=...       (override derived container names)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,7 +26,8 @@ N8N_DIR="${REPO_ROOT}/apps/n8n"
 WF_DIR="${N8N_DIR}/blueprint/n8n"
 PGUSER="$(read_env POSTGRES_USER)"; PGDB="$(read_env POSTGRES_DB)"; PGPW="$(read_env POSTGRES_PASSWORD)"
 log() { echo "[n8n-clean-recreate] $*"; }
-psql_n8n() { docker exec -e PGPASSWORD="${PGPW}" -i "${PG_CONTAINER}" psql -U "${PGUSER}" -d "${PGDB}" -v ON_ERROR_STOP=1 "$@"; }
+# -h 127.0.0.1: n8n's own Postgres or, on a new office, the platform's sql (lib.sh PG_CONTAINER, DGO-2542)
+psql_n8n() { docker exec -e PGPASSWORD="${PGPW}" -i "${PG_CONTAINER}" psql -h 127.0.0.1 -U "${PGUSER}" -d "${PGDB}" -v ON_ERROR_STOP=1 "$@"; }
 
 FORCE="${1:-}"
 if [ "${FORCE}" != "--yes" ] && [ "${FORCE}" != "-y" ]; then

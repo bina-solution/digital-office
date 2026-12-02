@@ -40,8 +40,12 @@ def env(k, d=""):
 # PG_CONTAINER, pg-maintenance.sh, highload-inject.py all derive it the same way), so this does too,
 # with PG_CONTAINER kept as the override those scripts already honour.
 DN = os.environ.get("DEPLOYMENT_NAME") or env("DEPLOYMENT_NAME", "bina-deployment")
-PG = ["docker", "exec", os.environ.get("PG_CONTAINER") or "n8n-postgres-%s" % DN,
-      "psql", "-U", os.environ.get("POSTGRES_USER") or env("POSTGRES_USER", "example"),
+# n8n's database: its own Postgres, or on a new office the platform's sql (scripts/n8n_db.py, DGO-2542) — over
+# 127.0.0.1, which both servers trust
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import n8n_db  # noqa: E402
+PG = ["docker", "exec", os.environ.get("PG_CONTAINER") or n8n_db.container(DN),
+      "psql", *n8n_db.HOST, "-U", os.environ.get("POSTGRES_USER") or env("POSTGRES_USER", "example"),
       "-d", os.environ.get("POSTGRES_DB") or env("POSTGRES_DB", "n8n"), "-t", "-A"]
 
 # The estate under the 85% bar: sync + state machine. Extractor/utility workflows are listed

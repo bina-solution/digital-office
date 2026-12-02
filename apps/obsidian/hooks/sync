@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #: sync — carry the compiled vault into the office's one Obsidian vault folder (DGO-1642)
-# sync — `./bbox obsidian sync [--no-render]`
+# sync — `./dgo obsidian sync [--no-render]`
 #
 # The compiler renders `.generated/vault/` from `apps/obsidian/vault.yaml`; this puts it in the vault
 # an Obsidian (and an agent) actually opens. The rules that matter are in `apps/obsidian/vault-sync.sh`
@@ -41,7 +41,7 @@ PY
 HOST_FOLDER="$(read_env OBSIDIAN_VAULT_HOST || true)"
 
 if [ "${enabled}" != "1" ]; then
-  say "obsidian: not enabled on this office — nothing to sync (./bbox apps enable obsidian)"
+  say "obsidian: not enabled on this office — nothing to sync (./dgo apps enable obsidian)"
   exit 0
 fi
 

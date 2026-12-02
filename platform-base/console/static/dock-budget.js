@@ -1,13 +1,13 @@
 /* dock-budget.js — how many tiles the desktop's dock may draw, as ONE pure function.
  *
- * WHY THIS EXISTS (ai/context/console-dock-capacity-design.md, and
+ * WHY THIS EXISTS (context/private/docs/console-dock-capacity-design.md, and
  * `issues/console-desktop-dock-overflows-its-pill-and-hides-17-apps.yaml`): the dock drew one 46px
  * tile per (app × machine) in an uncapped flat row, so its WIDTH was a function of how many apps
  * exist — 2189px of content against a pill capped at `100vw - 40px`, and `.dk{overflow:hidden}`
  * clipped whatever did not fit. At the owner's own width 17 of 40 tiles were unreachable by pointer,
  * and in desktop mode the rail is hidden, so ⌘K was the only way to reach them.
  *
- * The answer is the one `ai/context/platform-navigation-design.md` §3.14 already chose for the
+ * The answer is the one `context/private/docs/platform-navigation-design.md` §3.14 already chose for the
  * rail: the number of visible destinations is a function of the VIEWPORT, never of the estate. This
  * file is that decision and nothing else — no DOM, no globals beyond one namespace — so it can be
  * read, tested (`platform-base/console/test_dock_budget.mjs`) and reasoned about on its own.

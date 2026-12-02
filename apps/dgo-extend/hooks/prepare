@@ -12,11 +12,11 @@ bash "${REPO_ROOT}/apps/dgo-extend/hooks/migrate"
 # still an office.
 
 # 1. AN IDENTITY. Pairing needs the office's two keys, minted on the machine and kept in the app's
-#    own volume; the screen answered "run `bbox dgo identity mint`". Minting never replaces an
+#    own volume; the screen answered "run `dgo link identity mint`". Minting never replaces an
 #    identity that exists (identity.py refuses without --force) — a new key is a new office to
 #    every peer. The label is the machine's name: it is where the office's default id comes from.
 bash "${REPO_ROOT}/apps/dgo-extend/hooks/identity" mint >/dev/null 2>&1 \
-  || echo "[dgo] note: this office's identity could not be minted now — pairing will say so (bbox dgo identity mint)"
+  || echo "[dgo] note: this office's identity could not be minted now — pairing will say so (dgo link identity mint)"
 
 # 2. AN ADDRESS ANOTHER OFFICE CAN DIAL. A tunnel needs ONE side that listens, and an office that
 #    declared nothing only dials — so two fresh offices refused each other ("neither office
@@ -28,7 +28,7 @@ bash "${REPO_ROOT}/apps/dgo-extend/hooks/identity" mint >/dev/null 2>&1 \
 #        nothing else), not WSL in NAT mode (only `mirrored` shares the machine's ports);
 #      · only when nothing was declared (both the address and the port empty or absent), and never
 #        when DGO_WG_AUTO=0 says "this office only dials".
-#    On Windows the firewall half is `bbox.cmd run`'s (scripts/windows/firewall-converge.ps1 — one
+#    On Windows the firewall half is `dgo.cmd run`'s (scripts/windows/firewall-converge.ps1 — one
 #    consent prompt). A lease that moved is corrected on the next run, for an address this hook wrote.
 #
 #    AND WHERE NO PACKET CAN ARRIVE, THE OFFICE SAYS WHY. "Declares nothing" used to be the whole
@@ -42,7 +42,7 @@ bash "${REPO_ROOT}/apps/dgo-extend/hooks/identity" mint >/dev/null 2>&1 \
 #    be able to take a working office off the network.
 #
 #    THE macOS ENGINE'S GUEST sees neither its Mac's LAN address nor whether anything is forwarded
-#    to it, so the engine says both or neither (ai/context/dgo-pairing-contract.md, "the engine's
+#    to it, so the engine says both or neither (context/dgo/dgo-pairing-contract.md, "the engine's
 #    half"): BBOX_HOST_LAN_ADDR and BBOX_HOST_UDP_PORT in the guest's environment mean "a UDP packet
 #    sent to that address and port on the Mac arrives here on the same port". With both, the guest
 #    is a machine that can receive; without, it is `engine-guest`, as it has always been.
@@ -55,7 +55,7 @@ guest_forward() {
 }
 cannot_listen() {
   # prints WHY a packet cannot arrive here, or nothing when one can
-  if [ -n "${BBOX_IN_GUEST:-}" ]; then                                     # the macOS engine's guest
+  if [ -n "${DGO_IN_GUEST:-${BBOX_IN_GUEST:-}}" ]; then                                     # the macOS engine's guest
     guest_forward || echo "engine-guest"
     return 0
   fi
@@ -65,13 +65,13 @@ cannot_listen() {
   return 0
 }
 lan_address() {
-  if [ -n "${BBOX_IN_GUEST:-}" ]; then printf '%s\n' "${BBOX_HOST_LAN_ADDR:-}"; return 0; fi
+  if [ -n "${DGO_IN_GUEST:-${BBOX_IN_GUEST:-}}" ]; then printf '%s\n' "${BBOX_HOST_LAN_ADDR:-}"; return 0; fi
   # the address this machine uses to reach its own network — a fact of the routing table, not a guess
   ip -4 route get 192.0.2.1 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "src") {print $(i + 1); exit}}'
 }
 #
 #    FROM INSIDE A CONTAINER NONE OF THIS CAN BE MEASURED, so nothing is decided there. The office's
-#    own agent runs `bbox run` from its harness container (scripts/lib.sh knows the case by the same
+#    own agent runs `dgo run` from its harness container (scripts/lib.sh knows the case by the same
 #    file). In there `ip route` answers the CONTAINER's address on a docker bridge, WSL's networking
 #    mode cannot be asked, and BBOX_IN_GUEST is not set — measured 2026-10-05: on a Windows machine
 #    that IS mirrored this hook, run from a container, recorded DGO_WG_DIAL_ONLY=wsl-nat; on the
@@ -82,7 +82,7 @@ if [ -f "${ENV_FILE}" ] && [ ! -f /.dockerenv ]; then
   WHY="$(cannot_listen)"
   ADDR=""
   [ -n "${WHY}" ] || ADDR="$(lan_address || true)"
-  if [ -n "${BBOX_IN_GUEST:-}" ] && [ -z "${WHY}" ]; then PORT="${BBOX_HOST_UDP_PORT}"; fi
+  if [ -n "${DGO_IN_GUEST:-${BBOX_IN_GUEST:-}}" ] && [ -z "${WHY}" ]; then PORT="${BBOX_HOST_UDP_PORT}"; fi
   if [ -n "${WHY}" ] || [ -n "${ADDR}" ]; then
     # `cd` first and hand python a RELATIVE path: the shell knows its own spelling of the checkout,
     # a native python does not always (gate G10 — the same reason apps/indox/hooks/sync does it).
@@ -136,8 +136,8 @@ if reason != value("DGO_WG_DIAL_ONLY") and (reason or "DGO_WG_DIAL_ONLY" in text
     if reason == "wsl-nat":
         print("[dgo] this office can only DIAL other offices: WSL runs in NAT networking, so nothing on your "
               "network can reach it.")
-        print("[dgo]   to make it dialable: run `bbox.cmd dialable` (it asks first, then sets WSL's mirrored "
-              "networking and restarts WSL), then `bbox.cmd run`. Windows 11 22H2 or later.")
+        print("[dgo]   to make it dialable: run `dgo.cmd dialable` (it asks first, then sets WSL's mirrored "
+              "networking and restarts WSL), then `dgo.cmd run`. Windows 11 22H2 or later.")
     elif reason == "engine-guest":
         print("[dgo] this office can only DIAL other offices: the macOS engine lets no packet in from the "
               "network. It pairs with any office that can be dialed (Windows, Linux, a server).")
@@ -262,7 +262,7 @@ fi
 #    DGO_CARRY_PUBLISH_PORT=<that loopback port> while the door is open, both emptied when a later
 #    hand-off says it is closed (BBOX_LAN_DOOR=0). It owns those two lines only while it wrote them
 #    (DGO_CARRY_AUTO=1): an owner's own value stands, as DGO_WG_AUTO's rule has it.
-if [ -f "${ENV_FILE}" ] && [ -n "${BBOX_IN_GUEST:-}" ]; then
+if [ -f "${ENV_FILE}" ] && [ -n "${DGO_IN_GUEST:-${BBOX_IN_GUEST:-}}" ]; then
   (
     cd "${REPO_ROOT}" && python3 - .env "${BBOX_HOST_CARRY_PORT:-}" "${BBOX_HOST_CARRY_TO:-}" <<'PY'
 import re
@@ -383,7 +383,7 @@ PY
   ) || true
 fi
 
-# 3. WHAT LINKED OFFICES GIVE is part of this office's desired state, and `bbox run` is what
+# 3. WHAT LINKED OFFICES GIVE is part of this office's desired state, and `dgo run` is what
 #    converges it: asked HERE, before the compiler runs, so an app a peer published since the last
 #    run becomes a route and a tile in THIS run — on a machine with no door to itself as well (see
 #    hooks/project). Never fatal: a peer that is asleep, or an app that is not up yet, must not stop

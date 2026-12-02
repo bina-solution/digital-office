@@ -24,7 +24,7 @@ GET  /api/ps          # what is loaded now
 POST /api/generate | /api/chat | /api/embeddings   # use a model
 ```
 
-From the shell, two reads: `./bbox ollama models` (what it holds) and `loaded` (what is in memory
+From the shell, two reads: `./dgo ollama models` (what it holds) and `loaded` (what is in memory
 now); and to use a model, `generate`/`chat "<text>" -m <model>` (thinking off unless `--think`), `embed`, `show
 <model>`, `unload <model>` — each with `--office <office>` for a linked office's Ollama (apps/ollama/llm.py). The
 models it keeps are the list in `OLLAMA_PULL` (`.env`). At start it pulls any that are missing,
@@ -34,7 +34,7 @@ and a failed pull is retried at the next start.
 
 - Using a model is free of money but not of the machine: a large one takes the host's memory and
   CPU. Check load before a long run.
-- **Add a model by adding it to `OLLAMA_PULL`**, with the owner's go-ahead, because a pull is
+- **Add a model by adding it to `OLLAMA_PULL`**, after checking the disk, because a pull is
   gigabytes. Don't call `/api/pull` or `/api/delete` yourself.
 - Any container on the office network can reach it, with no key: keep it on the internal network.
 

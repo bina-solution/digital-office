@@ -15,7 +15,7 @@ check: 'how many are healthy, each one that is degraded, needs action or is miss
 ---
 1. Every connection, each probed live now:
    - here: `curl -s http://connections:8990/api/connections`
-   - linked: `./bbox remote <office> connections /api/connections`
+   - linked: `./dgo remote <office> connections /api/connections`
    It answers `{connections: [...], summary: {total, by_status, install_blockers}}`. Read only `id`, `title_he`, `status`, `detail` and `required` from each row. NEVER repeat `masked`, `clear` or any value: those are the office's secrets and settings.
 2. A named connection: `curl -s -X POST http://connections:8990/api/conn/<id>/test` re-probes that one now and answers `{status, detail, ok}`.
 3. Answer: the totals from `summary.by_status`, then one line for each row that is `degraded`, `needs_action` or `missing`, with its `detail`, and the ids in `summary.install_blockers` (required and not working). `unset` is a row nobody here uses: count it, do not list it.

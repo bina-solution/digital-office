@@ -7,7 +7,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${HERE}/../../.." && pwd)"
 . "${REPO_ROOT}/scripts/lib.sh"
 CODE="$(cat "${HERE}/cli.py" 2>/dev/null)" && [ -n "${CODE}" ] || { echo "element: tools/cli.py could not be read" >&2; exit 3; }
-running "element-${DN}" || { echo "element is not running here (./bbox apps enable element && ./bbox run)" >&2; exit 3; }
+running "element-${DN}" || { echo "element is not running here (./dgo apps enable element && ./dgo run)" >&2; exit 3; }
 # A secret comes on stdin, and inside the container stdin is always a pipe — so the terminal is asked HERE:
 # typed at a prompt, a password would echo on the screen while the verb waited without a word.
 case " $* " in

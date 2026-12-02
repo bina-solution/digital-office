@@ -1,7 +1,7 @@
 # V2 side-by-side composer: for each flow present in BOTH the mock manifest and a real manifest,
 # stack the two webm videos horizontally (real | mock) with ffmpeg, and build a checkpoint
 # diff contact-sheet. Until the real platform is captured, this runs mock-only (labels the
-# real side "pending stack") so the harness is ready the moment `bbox run` is healthy.
+# real side "pending stack") so the harness is ready the moment `dgo run` is healthy.
 import os, json, pathlib, subprocess
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FLOWS = ROOT / 'verify/out/flows'
@@ -40,7 +40,7 @@ def compose():
     json.dump({'composed': made, 'has_real': bool(real)}, open(OUT / 'index.json', 'w'), indent=1)
     print(f'\n{len(made)} composed. Real side present: {bool(real)}')
     if not real:
-        print('Real side pending: run `bbox run` → `python3 verify/flow_real.py` to capture the real platform, then re-run this.')
+        print('Real side pending: run `dgo run` → `python3 verify/flow_real.py` to capture the real platform, then re-run this.')
 
 if __name__ == '__main__':
     compose()

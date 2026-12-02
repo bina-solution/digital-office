@@ -2,7 +2,7 @@
 # its ./traefik bind became ./config (the dir moved into the app).
 services:
   traefik-deployment:
-    image: traefik:v3.3
+    image: traefik:v3.3@sha256:2cd5cc75530c8d07ae0587c743d23eb30cae2436d07017a5ff78498b1a43d09f
     deploy:
       resources:
         limits:
@@ -15,10 +15,29 @@ services:
     restart: unless-stopped
     container_name: traefik-${DEPLOYMENT_NAME:-bina-deployment}
     # The door first: traefik's provider retries a refused connection, so this is not a
-    # correctness requirement — it is why a fresh `bbox run` has no window of "zero routers"
+    # correctness requirement — it is why a fresh `dgo run` has no window of "zero routers"
     # (the state the edge came up in for ~12s on 2026-10-10, while the door was still starting).
     depends_on:
       - docker-socket-proxy
+    # EXU-159 (2026-11-28): traefik SKIPS its ACME resolver when acme.json is readable beyond its owner («permissions
+    # 660 for /etc/traefik/acme.json are too open»), and every https host then serves its self-signed default
+    # certificate. hooks/prepare sets 600, but only on `dgo run`: a `dc up`, the apps screen, a restart and a reboot
+    # start the edge without it, and a host ACL on the checkout (DGO-2608) widened the mode under a running edge — the
+    # next recreate served the default certificate for 2¼ minutes. So the edge enforces the mode itself on every start,
+    # then runs the image's own entrypoint with the same command line. It never stops the edge from starting.
+    entrypoint:
+    - /bin/sh
+    - -c
+    - |
+      f=/etc/traefik/acme.json
+      [ -e "$$f" ] || install -m 600 /dev/null "$$f"
+      m="$$(stat -L -c %a "$$f" 2>/dev/null)"
+      if [ -f "$$f" ] && [ "$$m" != 600 ]; then
+        chmod 600 "$$f"
+        echo "edge: acme.json was $${m:-unreadable}, now $$(stat -L -c %a "$$f" 2>/dev/null) (600 needed, else the ACME resolver is skipped)" >&2
+      fi
+      exec /entrypoint.sh "$$@"
+    - edge
     command:
     - --providers.docker=true
     - --api.dashboard=${TRAEFIK_API_DASHBOARD:-false}
@@ -41,13 +60,33 @@ services:
     - --entrypoints.web.transport.respondingTimeouts.readTimeout=600s
     - --entrypoints.web.transport.respondingTimeouts.writeTimeout=600s
     - --entrypoints.web.transport.respondingTimeouts.idleTimeout=600s
+    # TRUSTED INTERMEDIARIES (0.4 v040-113): from a peer in EDGE_TRUSTED_PROXIES the edge keeps the X-Forwarded-For it
+    # sent and appends the peer; from any other peer the header is replaced by the peer (a forged hop never passes).
+    # forward-auth's gate and the security app walk it the same way: the right-most hop no trusted one vouches for.
+    # Empty — the default — is `forwardedHeaders: {}`, exactly as with no flag (measured on traefik:v3.3, 2026-11-25).
+    # Only an HTTP proxy that APPENDS its peer belongs in it (never docker's userland proxy, a VM's NAT or a link
+    # that passes the header on unchanged). The access log then names the client as the header that peer sent —
+    # security's netparse reads it (edge_client).
+    - --entrypoints.web.forwardedHeaders.trustedIPs=${EDGE_TRUSTED_PROXIES:-}
+    - --entrypoints.websecure.forwardedHeaders.trustedIPs=${EDGE_TRUSTED_PROXIES:-}
     - --serversTransport.forwardingTimeouts.dialTimeout=30s
     - --serversTransport.forwardingTimeouts.responseHeaderTimeout=600s
     - --serversTransport.forwardingTimeouts.idleConnTimeout=600s
     - --certificatesresolvers.myresolver.acme.httpchallenge=true
     - --certificatesresolvers.myresolver.acme.httpchallenge.entrypoint=web
-    - --certificatesresolvers.myresolver.acme.email=${TRAEFIK_ACME_EMAIL:-person95.x@example.com}
+    - --certificatesresolvers.myresolver.acme.email=${TRAEFIK_ACME_EMAIL:-person69.x@example.com}
     - --certificatesresolvers.myresolver.acme.storage=/etc/traefik/acme.json
+    # ONE CERTIFICATE FOR THE WHOLE OFFICE (DGO-2614). `myresolver` orders a certificate per app address over HTTP-01,
+    # so Let's Encrypt must reach port 80 from abroad — which an office closed to abroad never lets in (Exampleu,
+    # 2026-11-26: every app added after it closed served traefik's self-signed default). `wild` orders `<domain>` +
+    # `*.<domain>` ONCE by DNS-01, through lego's httpreq endpoint the office declares (TRAEFIK_WILDCARD_*): nothing
+    # has to reach the office. Only the router reconcile writes into config/zz-wildcard.yaml uses it, and only where
+    # the endpoint is declared; unused, it starts and orders nothing (measured on v3.3). With the wildcard stored,
+    # `myresolver` orders nothing for a name it covers, so a new app's address is served the moment it appears.
+    - --certificatesresolvers.wild.acme.dnschallenge=true
+    - --certificatesresolvers.wild.acme.dnschallenge.provider=httpreq
+    - --certificatesresolvers.wild.acme.email=${TRAEFIK_ACME_EMAIL:-person69.x@example.com}
+    - --certificatesresolvers.wild.acme.storage=/etc/traefik/acme.json
     - --providers.docker.exposedbydefault=false
     # WHICH ADDRESS of an app the edge dials: the one on the network the edge itself is on (below, its
     # only network), for every container, not one picked at random. A routed container on two networks
@@ -78,6 +117,11 @@ services:
     # the console's own name, by the expression its labels use: the floor under its route names exactly it
     # (config/console-floor.yaml)
     - CONSOLE_BASE_URL=${CONSOLE_BASE_URL:-console.${DEPLOYMENT_DOMAIN:-localhost}}
+    # the `wild` resolver's DNS-01 endpoint and its credential (DGO-2614): lego's httpreq posts {fqdn, value} to
+    # <endpoint>/present and /cleanup with basic auth. Empty — the default — means the office has no wildcard.
+    - HTTPREQ_ENDPOINT=${TRAEFIK_WILDCARD_ENDPOINT:-}
+    - HTTPREQ_USERNAME=${TRAEFIK_WILDCARD_USER:-}
+    - HTTPREQ_PASSWORD=${TRAEFIK_WILDCARD_SECRET:-}
     logging:
       driver: json-file
       options:
@@ -88,7 +132,7 @@ services:
     # TRAEFIK_HTTP_PUBLISH=127.0.0.1:80 and TRAEFIK_HTTPS_PUBLISH=127.0.0.1:443 in its .env — because Docker's NAT
     # runs before the host's firewall: on the dell, UFW allowed 80/443 from the LAN alone and Docker's own chain
     # accepted them from any interface, so on any Wi-Fi the laptop joined its sign-in could answer, and :80 in
-    # clear text (S31, ai/context/dgo-security.md §3.10). Its own browser keeps the loopback; a phone on the same
+    # clear text (S31, context/private/docs/dgo-security.md §3.10). Its own browser keeps the loopback; a phone on the same
     # Wi-Fi uses the LAN entry below and its host door (apps/lan-console), never these two.
     - ${TRAEFIK_HTTP_PUBLISH:-80}:80
     - ${TRAEFIK_HTTPS_PUBLISH:-443}:443

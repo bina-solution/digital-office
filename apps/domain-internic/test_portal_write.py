@@ -19,8 +19,8 @@ import browser_session as bs  # noqa: E402
 import portal  # noqa: E402
 
 DOMAIN = "digital-office.co.il"
-ZONE = [{"name": "digital-office.co.il.", "type": "A", "content": "93.184.216.5", "ttl": "86400"},
-        {"name": "mail.digital-office.co.il.", "type": "A", "content": "93.184.216.5", "ttl": "86400"},
+ZONE = [{"name": "digital-office.co.il.", "type": "A", "content": "93.184.216.1", "ttl": "86400"},
+        {"name": "mail.digital-office.co.il.", "type": "A", "content": "93.184.216.1", "ttl": "86400"},
         {"name": "www.digital-office.co.il.", "type": "CNAME", "content": "digital-office.co.il.", "ttl": "3600"}]
 
 
@@ -171,7 +171,7 @@ class InternicWriteTests(unittest.TestCase):
         self.addCleanup(setattr, portal, "VERIFIED_FILE", original_file)
 
     def write(self, allow=True, **record):
-        params = {"domain": DOMAIN, "type": "A", "name": "exf", "value": "93.184.216.11", **record}
+        params = {"domain": DOMAIN, "type": "A", "name": "exf", "value": "93.184.216.5", **record}
         return portal.run_write("internic", "create", params, None, allow)
 
     def test_a_record_lands_in_a_new_row_and_every_other_record_is_untouched(self):
@@ -202,7 +202,7 @@ class InternicWriteTests(unittest.TestCase):
         self.assertEqual(res["state"], "assert_failed")
 
     def test_a_record_already_there_writes_nothing(self):
-        res = self.write(name="mail", value="93.184.216.5")
+        res = self.write(name="mail", value="93.184.216.1")
         self.assertTrue(res["ok"] and res.get("unchanged"), res)
         self.assertNotIn("add", self.panel.clicks)
 
@@ -215,10 +215,10 @@ class InternicWriteTests(unittest.TestCase):
         # delete is still not scripted; update is (EXX-29, 2026-11-12) — and a record the zone does not hold is
         # refused by name, nothing clicked
         res = portal.run_write("internic", "delete", {"domain": DOMAIN, "type": "A", "name": "exf",
-                                                     "value": "93.184.216.11"}, None, True)
+                                                     "value": "93.184.216.5"}, None, True)
         self.assertEqual(res["state"], "not_scripted", res)
         res = portal.run_write("internic", "update", {"domain": DOMAIN, "type": "A", "name": "exf",
-                                                     "value": "93.184.216.11"}, None, True)
+                                                     "value": "93.184.216.5"}, None, True)
         self.assertFalse(res["ok"], res)
         self.assertIn("לא נכתב דבר", res["error"])
         self.assertEqual(self.panel.clicks, [])
@@ -229,15 +229,15 @@ class InternicWriteTests(unittest.TestCase):
         # the second reader of EXX-29: after one approved update, «update» was the office's own, and any container
         # could re-point any domain's apex with no name and no `from`
         upd = lambda allow=True, **r: portal.run_write("internic", "update", {"domain": DOMAIN, "type": "A",
-                                                                             "value": "93.184.216.15", **r}, None, allow)
+                                                                             "value": "93.184.216.9", **r}, None, allow)
         portal.mark_verified("internic", "update", "owner@office", {"name": "@"})
-        res = upd(allow=False, name="@", **{"from": "93.184.216.5"})
+        res = upd(allow=False, name="@", **{"from": "93.184.216.1"})
         self.assertEqual(res["state"], "needs_consent", res)
-        self.assertEqual(upd(name="", **{"from": "93.184.216.5"})["state"], "invalid")
+        self.assertEqual(upd(name="", **{"from": "93.184.216.1"})["state"], "invalid")
         self.assertEqual(upd(name="@")["state"], "invalid")                     # no `from`
         # a new value another record of that name and type already holds would make the read-back prove nothing
-        self.panel.saved.append({"name": "digital-office.co.il.", "type": "A", "content": "93.184.216.15", "ttl": "86400"})
-        res = upd(name="@", **{"from": "93.184.216.5"})
+        self.panel.saved.append({"name": "digital-office.co.il.", "type": "A", "content": "93.184.216.9", "ttl": "86400"})
+        res = upd(name="@", **{"from": "93.184.216.1"})
         self.assertEqual(res["state"], "conflict", res)
         self.assertEqual(self.panel.clicks, [])
 
@@ -269,8 +269,8 @@ class InternicWriteTests(unittest.TestCase):
                              r["name"].startswith("app.")), 1, "a retry wrote the record again")
 
     def test_a_name_the_panel_shows_short_is_the_same_record(self):
-        self.panel.saved.append({"name": "exg", "type": "A", "content": "93.184.216.11", "ttl": "3600"})
-        res = self.write(name="exg.digital-office.co.il.", value="93.184.216.11")
+        self.panel.saved.append({"name": "exg", "type": "A", "content": "93.184.216.5", "ttl": "3600"})
+        res = self.write(name="exg.digital-office.co.il.", value="93.184.216.5")
         self.assertTrue(res.get("unchanged"), res)
         self.assertNotIn("add", self.panel.clicks)
 
@@ -361,7 +361,7 @@ class InternicWriteTests(unittest.TestCase):
     def test_a_cname_is_never_written_beside_other_records_nor_another_beside_a_cname(self):
         res = self.write(type="CNAME", name="mail", value="elsewhere.example.com")
         self.assertEqual(res["state"], "conflict")
-        res = self.write(type="A", name="www", value="93.184.216.7")
+        res = self.write(type="A", name="www", value="93.184.216.3")
         self.assertEqual(res["state"], "conflict")
         self.assertEqual(self.panel.clicks, [])
 
@@ -428,12 +428,12 @@ class RoundFourTests(InternicWriteTests.__bases__[0]):
         self.assertEqual(self.panel.saved[-1]["ttl"], "0")
 
     def test_an_unchanged_record_reports_the_zones_ttl(self):
-        res = self.write(name="mail", value="93.184.216.5", ttl=300)
+        res = self.write(name="mail", value="93.184.216.1", ttl=300)
         self.assertTrue(res.get("unchanged"), res)
         self.assertEqual(res["record"]["ttl"], "86400")
 
     def test_a_value_the_type_cannot_hold_is_refused_before_anything(self):
-        for rtype, value in (("A", "not-an-address"), ("A", "2001:db8::1"), ("AAAA", "93.184.216.7"),
+        for rtype, value in (("A", "not-an-address"), ("A", "2001:db8::1"), ("AAAA", "93.184.216.3"),
                              ("CNAME", "two words")):
             self.assertEqual(self.write(type=rtype, value=value)["state"], "invalid", (rtype, value))
         self.assertEqual(self.panel.clicks, [])
@@ -725,7 +725,7 @@ class WatchedOnceTests(unittest.TestCase):
         self.assertTrue(state["enabled"], state)
         self.assertIn("מחיקת רשומה", state["missing"])
         res = portal.run_write("internic", "create", {"domain": DOMAIN, "type": "A", "name": "a2",
-                                                      "value": "93.184.216.15"})
+                                                      "value": "93.184.216.9"})
         self.assertTrue(res["ok"], res)
         kept = json.loads(portal.VERIFIED_FILE.read_text(encoding="utf-8"))["internic"]["create"]
         self.assertEqual(kept["by"], "owner@office")

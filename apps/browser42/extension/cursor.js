@@ -70,6 +70,12 @@
     });
   }
 
-  setInterval(tick, 200);
+  // Drawn when a cursor_* key changes (DGO-2225): it read the WHOLE extension storage every 200 ms in every tab and
+  // frame, hidden ones too — five reads a second per frame, on the office browser's own CPU, whether or not an agent
+  // moved. A tab shown again draws once.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && !document.hidden && Object.keys(changes).some((k) => k.startsWith('cursor_'))) tick();
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
   tick();
 })();

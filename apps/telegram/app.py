@@ -3,7 +3,7 @@
 WHAT THIS IS. The office's one door to Telegram as a PERSON uses it: the owner connects his own account here
 (scan a QR, or phone + code), chooses which chats the office listens to, and every new message there becomes an
 event on the office's event stream — `dgo:flow:telegram` (flow.v1) — where agents and automations listen
-(`./bbox telegram flow`). It can also write into a chat, and ask a bot (BotFather) for something on his behalf.
+(`./dgo telegram flow`). It can also write into a chat, and ask a bot (BotFather) for something on his behalf.
 
 WHY A USER ACCOUNT. A bot sees only what is sent to it; the owner asked for HIS Telegram — his groups, his
 BotFather. So this is an MTProto user client (Telethon), like telegram-tv's, and it uses the SAME account
@@ -55,7 +55,7 @@ API_ID = int(os.environ.get("TG_DEFAULT_API_ID", "0"))
 API_HASH = os.environ.get("TG_DEFAULT_API_HASH", "00000000000000000000000000000000")
 WATCH_DEFAULT = [t.strip() for t in os.environ.get("TELEGRAM_WATCH_DEFAULT", "").split("|") if t.strip()]
 
-# The event stream (flow.v1, ai/context/build-your-first-app.md): capped, and its TTL renewed with every event.
+# The event stream (flow.v1, context/dgo/build-your-first-app.md): capped, and its TTL renewed with every event.
 STREAM = "dgo:flow:telegram"
 # written through the office's ONE publisher (DGO-1402): it caps the stream at ~1000 and renews 30 days itself
 import sys as _sys
@@ -194,7 +194,9 @@ class Account:
     async def lost(self, title: str, data: dict) -> None:
         if not self._lost_said:
             self._lost_said = True
-            await FLOW.publish("account.lost", title, data)
+            # the notice carries the screen that fixes it (owner rule 9, C9): the console's telegram module, where
+            # «התחברות בסריקת QR» is one tap — measured from the public console at 375 px on 2026-11-28
+            await FLOW.publish("account.lost", title, data, link="/#/m/telegram")
 
     @property
     def ok(self) -> bool:
@@ -358,7 +360,10 @@ async def on_message(event) -> None:
     title = f"«{w['title']}» · {who}: {line[:160]}" if who else f"«{w['title']}»: {line[:160]}"
     await FLOW.publish("message.new", title, {
         "chat_id": event.chat_id, "chat": w["title"], "message_id": msg.id, "sender": who,
-        "sender_id": getattr(sender, "id", None), "out": bool(msg.out), "text": text[:TEXT_MAX],
+        # the MARKED id (negative for a group or a channel that speaks: an anonymous admin, a post «as» a channel), as
+        # the history below says it — the entity's bare id made a chat look like a person, and azaria-group lets a
+        # person it names by id command the group (DGO-2504, azg-401; the second reader)
+        "sender_id": msg.sender_id, "out": bool(msg.out), "text": text[:TEXT_MAX],
         "media": media,
         "reply_to": getattr(msg.reply_to, "reply_to_msg_id", None) if msg.reply_to else None})
 
@@ -393,7 +398,7 @@ async def on_edit(event) -> None:
     title = f"«{w['title']}» · {who} · נערכה: {line[:160]}" if who else f"«{w['title']}» · נערכה: {line[:160]}"
     await FLOW.publish("message.edited", title, {
         "chat_id": event.chat_id, "chat": w["title"], "message_id": msg.id, "sender": who,
-        "sender_id": getattr(sender, "id", None), "out": bool(msg.out), "text": text[:TEXT_MAX],
+        "sender_id": msg.sender_id, "out": bool(msg.out), "text": text[:TEXT_MAX],     # marked: see on_message
         "media": media_of(msg)})
 
 
@@ -539,6 +544,10 @@ async def on_migrate(update) -> None:
                        {"chat_id": new, "migrated_from": old})
 
 
+def have_pair(api_id: int, api_hash: str) -> bool:
+    return bool(api_id) and bool(api_hash.strip("0"))
+
+
 # ── the login wizard (QR or phone) ───────────────────────────────────────────────────────────
 class Login:
     """One login at a time. Nothing reaches the vault until Telegram says the login succeeded."""
@@ -549,15 +558,31 @@ class Login:
         self.state = dict(self.IDLE)
         self.client: TelegramClient | None = None
         self.task: asyncio.Task | None = None
+        self.pair: tuple[int, str] = (API_ID, API_HASH)
 
-    async def start(self, mode: str, phone: str = "") -> dict:
+    async def start(self, mode: str, phone: str = "", api_id: str = "", api_hash: str = "") -> dict:
         if self.state["step"] in ("starting", "qr", "code", "password"):
             return {**self.state, "error": "התחברות כבר פעילה — בטלו אותה כדי להתחיל מחדש"}
         await self.reset()
         self.state = {**self.IDLE, "step": "starting", "phone": phone}
-        self.client = TelegramClient(StringSession(), API_ID, API_HASH, device_model="Bina office",
-                                     system_version="Linux", app_version="telegram 0.1", lang_code="he")
+        # The owner's own pair from my.telegram.org, typed in the screen, wins over the office default; it is kept
+        # only in this process and then in the vault beside the session — never echoed back in the state.
+        api_id, api_hash = (api_id or "").strip(), (api_hash or "").strip()
+        if api_id or api_hash:
+            if not re.fullmatch(r"\d{3,12}", api_id) or not re.fullmatch(r"[0-9a-fA-F]{32}", api_hash):
+                self.state.update(step="failed", error="api_id הוא מספר ו-api_hash הוא 32 תווים — כפי שמופיעים ב-my.telegram.org")
+                return self.state
+            self.pair = (int(api_id), api_hash.lower())
+        else:
+            self.pair = (API_ID, API_HASH)
+        if not have_pair(*self.pair):
+            # Without an api pair Telethon refuses to build a client; say so instead of leaving the wizard stuck
+            # on "starting" (which then refuses every new attempt as "already active").
+            self.state.update(step="failed", error="חסר מפתח API של טלגרם — מזינים api_id ו-api_hash מ-my.telegram.org")
+            return self.state
         try:
+            self.client = TelegramClient(StringSession(), *self.pair, device_model="Bina office",
+                                         system_version="Linux", app_version="telegram 0.1", lang_code="he")
             await self.client.connect()
             if mode == "qr":
                 qr = await self.client.qr_login()
@@ -566,8 +591,15 @@ class Login:
             else:
                 if not re.fullmatch(r"\+?\d{8,15}", phone or ""):
                     raise ValueError("מספר הטלפון אינו תקין — עם קידומת מדינה, למשל +972…")
-                await self.client.send_code_request(phone)
-                self.state.update(step="code", hint="הקוד נשלח לטלגרם שלך. מזינים אותו כאן.")
+                sent = await self.client.send_code_request(phone)
+                # WHERE Telegram sent it, as Telegram said (group msg 2247: «לא שולח קוד»). The screen said «נשלח
+                # לטלגרם שלך» whatever came back, and a code that went to the «Telegram» chat of the app he already
+                # uses reads like no code when an SMS is awaited; one Telegram did not send at all reads the same.
+                kind, nxt = getattr(sent, "type", None), getattr(sent, "next_type", None)
+                how = type(kind).__name__ if kind is not None else type(sent).__name__
+                log.info("login: code sent via %s (next %s, timeout %s)", how,
+                         type(nxt).__name__ if nxt is not None else "-", getattr(sent, "timeout", None))
+                self.state.update(step="code", sent_via=how, hint=SENT_VIA.get(how, f"טלגרם אומר שהקוד נשלח ({how}). מזינים אותו כאן."))
         except Exception as e:                               # noqa: BLE001
             self.state.update(step="failed", error=login_error(e))
         return self.state
@@ -634,7 +666,7 @@ class Login:
         hint = self.state.get("phone") or (f"@{me.username}" if me.username else "")
         out, code = await vault("POST", "/api/instances", {
             "protocol": PROTOCOL, "label": name or hint or "טלגרם", "account_hint": hint,
-            "secret": {"api_id": str(API_ID), "api_hash": API_HASH, "session": c.session.save(),
+            "secret": {"api_id": str(self.pair[0]), "api_hash": self.pair[1], "session": c.session.save(),
                        "phone": self.state.get("phone") or (me.phone or "")}})
         if code >= 400 or not out.get("id"):
             self.state.update(step="failed", error=out.get("error") or f"שמירת החשבון נכשלה (HTTP {code})")
@@ -661,6 +693,21 @@ class Login:
         await self.reset()
         self.state = dict(self.IDLE)
         return self.state
+
+
+# Where Telegram says the sign-in code went (auth.SentCode's type), in the words the screen shows. A code for a client
+# like this one goes, while the account is signed in elsewhere, to the «Telegram» chat of the app — not to an SMS.
+SENT_VIA = {
+    "SentCodeTypeApp": "הקוד נשלח בתוך אפליקציית טלגרם, לא ב-SMS: בצ'אט «Telegram» (עם הסימן הכחול) בטלפון שלך. מזינים אותו כאן.",
+    "SentCodeTypeSms": "הקוד נשלח ב-SMS למספר. מזינים אותו כאן.",
+    "SentCodeTypeFirebaseSms": "הקוד נשלח ב-SMS למספר. מזינים אותו כאן.",
+    "SentCodeTypeFragmentSms": "הקוד נשלח דרך Fragment, למספר המשויך. מזינים אותו כאן.",
+    "SentCodeTypeCall": "טלגרם מתקשר ומקריא את הקוד. מזינים אותו כאן.",
+    "SentCodeTypeFlashCall": "טלגרם שולח את הקוד בשיחה מהירה: הספרות האחרונות של המספר המתקשר הן הקוד.",
+    "SentCodeTypeMissedCall": "טלגרם שולח את הקוד בשיחה שלא נענית: הספרות האחרונות של המספר המתקשר הן הקוד.",
+    "SentCodeTypeEmailCode": "הקוד נשלח למייל של חשבון הטלגרם. מזינים אותו כאן.",
+    "SentCodeTypeSetUpEmailRequired": "טלגרם דורש קודם להגדיר מייל לחשבון (בטלפון: הגדרות ← פרטיות ← מייל), ורק אז ישלח קוד.",
+}
 
 
 def login_error(e: Exception) -> str:
@@ -730,6 +777,111 @@ async def bot_token_to_vault(bot: str, label: str) -> dict:
     return {"ok": True, "instance": iid, "bot": username, "label": label}
 
 
+# ── a public group, opened from the account ──────────────────────────────────────────────────
+#: Telegram's rule for a public name: a letter first, 5–32 of letters, digits and «_», no «__», no «_» at the end
+USERNAME_RE = re.compile(r"^[A-Za-z](?!.*__)[A-Za-z0-9_]{3,30}[A-Za-z0-9]$")
+_GROUP_LOCK = asyncio.Lock()
+#: what a bot of the office may do in its group: keep it clean (delete, ban, pin), invite, and keep it named
+ADMIN_RIGHTS = {"change_info": True, "delete_messages": True, "ban_users": True, "invite_users": True,
+                "pin_messages": True}
+
+
+def _why(e: Exception) -> str:
+    """Telegram's reason. An error Telethon knows is its class (UsernameOccupiedError — its `.message` is only the
+    category, «BAD_REQUEST»); one it has no class for arrives as a base error whose `.message` is Telegram's own
+    word (USERNAME_PURCHASE_AVAILABLE on an older Telethon). Measured on Telethon 1.45, the telegram image."""
+    generic = type(e).__module__.endswith("rpcbaseerrors")
+    return (getattr(e, "message", "") if generic else "") or type(e).__name__
+
+
+def _name_only(e: Exception) -> bool:
+    """A refusal about THIS name (taken, invalid, for sale on Fragment), not about the account (too many public
+    groups, a flood wait): the next name is still worth asking."""
+    return _why(e).startswith(("USERNAME_", "Username"))
+
+
+async def _make_admins(client, group, admins: list[str]) -> tuple[list[str], list[str]]:
+    """Each bot invited and made an admin; one already in the group is only promoted. A name that is not a user (a
+    channel's: Telethon's TypeError), or one Telegram refuses, is said beside the group — never instead of it."""
+    added, refused = [], []
+    for bot in admins:
+        try:
+            user = await client.get_input_entity(bot)
+            try:
+                await client(functions.channels.InviteToChannelRequest(group, [user]))
+            except RPCError as e:
+                if _why(e) not in ("UserAlreadyParticipantError", "USER_ALREADY_PARTICIPANT"):
+                    raise
+            await client(functions.channels.EditAdminRequest(group, user, types.ChatAdminRights(**ADMIN_RIGHTS),
+                                                             rank=""))
+            added.append(bot)
+        except (ValueError, TypeError, RPCError) as e:
+            refused.append(f"{bot}: {_why(e)}")
+    return added, refused
+
+
+async def create_group(title: str, about: str, usernames: list[str], admins: list[str]) -> dict:
+    """A public group of the office, opened as the connected account (msg 1966: «a public Telegram group for the
+    digital office», DGO-2026's EXW group is the same act): a supergroup with a public @name, so anyone finds and
+    joins it at t.me/<name>. The Bot API creates no chat at all, so this is the account's act or nobody's.
+
+    Asked twice, it is ONE group: if ANY of the names is held by a supergroup this account created, that group
+    answers (`existed`, its missing admins added) — whatever the order. Otherwise the first name Telegram says is
+    free is taken, checked BEFORE the group is opened; should the naming still fail, the new group is deleted, so a
+    nameless group never stands for a retry to miss. `admins` (bots, e.g. Azaria's) are invited and made admins."""
+    client = ACCOUNT.need()
+    async with _GROUP_LOCK:                                  # two calls at once must not open two groups
+        held: dict[str, object] = {}
+        for name in usernames:                               # first: is one of the names our group already?
+            try:
+                held[name] = await client.get_entity(name)
+            except ValueError:                               # nobody holds it
+                continue
+            except RPCError as e:
+                if not _name_only(e):                        # a flood wait: stop, said
+                    return {"ok": False, "detail": f"טלגרם סירב לחפש את השם {name}: {_why(e)}"}
+                held[name] = None                            # an invalid name: never ours, never free
+            ent = held[name]
+            if isinstance(ent, types.Channel) and ent.megagroup and ent.creator:
+                added, refused = await _make_admins(client, ent, admins)
+                return {"ok": True, "existed": True, "id": utils.get_peer_id(ent), "title": ent.title,
+                        "username": name, "link": f"https://t.me/{name}", "admins": added, "admins_refused": refused}
+        free, why = None, [f"{n}: תפוס" for n in held]
+        for name in (n for n in usernames if n not in held):  # then: the first free name, in the order given
+            try:
+                if await client(functions.channels.CheckUsernameRequest(types.InputChannelEmpty(), name)):
+                    free = name
+                    break
+                why.append(f"{name}: תפוס")
+            except RPCError as e:
+                if not _name_only(e):                        # CHANNELS_ADMIN_PUBLIC_TOO_MUCH, a flood wait
+                    return {"ok": False, "detail": f"טלגרם סירב לבדוק את השם {name}: {_why(e)}"}
+                why.append(f"{name}: {_why(e)}")
+        if free is None:
+            return {"ok": False, "detail": f"אף אחד מהשמות אינו פנוי בטלגרם ({'; '.join(why)})"}
+        try:
+            made = await client(functions.channels.CreateChannelRequest(title=title, about=about, megagroup=True))
+        except RPCError as e:                                # CHANNELS_TOO_MUCH, USER_RESTRICTED: nothing was opened
+            return {"ok": False, "detail": f"טלגרם לא פתח את הקבוצה: {_why(e)}"}
+        group = made.chats[0]
+        try:
+            await client(functions.channels.UpdateUsernameRequest(group, free))
+        except Exception as e:                               # noqa: BLE001 - whatever failed, no group stays nameless
+            gid = utils.get_peer_id(group)
+            try:
+                await client(functions.channels.DeleteChannelRequest(group))
+                left = "ונמחקה — אפשר לבקש שוב"
+            except Exception:                                # noqa: BLE001
+                left = f"ונשארה בלי שם, מספרה {gid}"
+            return {"ok": False, "detail": f"הקבוצה נפתחה אבל השם {free} לא ניתן לה ({_why(e)}) {left}"}
+        added, refused = await _make_admins(client, group, admins)
+    gid, link = utils.get_peer_id(group), f"https://t.me/{free}"
+    await FLOW.publish("group.created", f"נפתחה קבוצה ציבורית «{title}»: {link}",
+                       {"id": gid, "username": free, "admins": added}, link)
+    return {"ok": True, "existed": False, "id": gid, "title": title, "username": free, "link": link,
+            "admins": added, "admins_refused": refused}
+
+
 # ── HTTP ─────────────────────────────────────────────────────────────────────────────────────
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -746,8 +898,20 @@ async def lifespan(_app: FastAPI):
     await ACCOUNT.stop()
 
 
+class _FreshStatic(StaticFiles):
+    """The page's own scripts, always REVALIDATED (dgo-extend's _FreshStatic, the same cause). With no Cache-Control a
+    browser kept the old `app.js` beside the new `index.html` for as long as its heuristic cache liked — measured
+    2026-11-28: after the QR fix (msg 2184) was live, a browser that had opened the page before still ran the old
+    script and froze the code. `no-cache` still lets the browser reuse the file when its ETag matches."""
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 app = FastAPI(title="telegram", lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=os.path.join(ROOT, "static")), name="static")
+app.mount("/static", _FreshStatic(directory=os.path.join(ROOT, "static")), name="static")
 
 
 def ok(op: str, data) -> dict:
@@ -781,7 +945,7 @@ async def status_doc() -> dict:
     return {"connected": ACCOUNT.ok, "reason": ACCOUNT.reason, "me": ACCOUNT.me if ACCOUNT.ok else {},
             "instance": (ACCOUNT.instance or {}).get("id"), "watched": list(watched().values()),
             "flow": {"stream": STREAM, "published": FLOW.published, "error": FLOW.error},
-            "login": LOGIN.state}
+            "login": LOGIN.state, "office_api_pair": have_pair(API_ID, API_HASH)}
 
 
 @app.get("/api/status")
@@ -818,7 +982,9 @@ async def login_start(body: dict):
     mode = (body or {}).get("mode") or "qr"
     if mode not in ("qr", "phone"):
         raise HTTPException(status_code=400, detail="mode הוא qr או phone")
-    return await LOGIN.start(mode, ((body or {}).get("phone") or "").replace(" ", ""))
+    b = body or {}
+    return await LOGIN.start(mode, (b.get("phone") or "").replace(" ", ""),
+                             str(b.get("api_id") or ""), str(b.get("api_hash") or ""))
 
 
 @app.get("/api/login/state")
@@ -1012,7 +1178,7 @@ async def api_media(chat_id: int, message_id: int):
     if media["size"] > MEDIA_MAX:
         raise HTTPException(status_code=413, detail=(
             f"הקובץ גדול מ-{MEDIA_MAX // (1024 * 1024)}MB להצגה כאן — שומרים אותו בקבצים: «שמור בקבצים» במסך הטלגרם, "
-            f"./bbox telegram media-save {int(chat_id)} {int(message_id)}, או POST /api/media/save"))
+            f"./dgo telegram media-save {int(chat_id)} {int(message_id)}, או POST /api/media/save"))
     async with MEDIA_SLOT:
         data = await client.download_media(msg, file=bytes)
     if not data:
@@ -1426,6 +1592,34 @@ async def api_bot_token(body: dict):
     if not res.get("ok"):
         raise HTTPException(status_code=422, detail=res.get("detail"))
     return res
+
+
+@app.post("/api/groups")
+async def api_group_new(body: dict):
+    b = body or {}
+    title, about = str(b.get("title") or "").strip(), str(b.get("about") or "").strip()
+
+    def strings(v) -> list[str]:                             # one string or a list of them, whatever their type
+        items = [v] if isinstance(v, (str, int)) else v if isinstance(v, list) else []
+        return [s for s in (str(x).strip() for x in items) if s]
+    names, admins = [n.lstrip("@") for n in strings(b.get("username"))], strings(b.get("admins"))
+    if not title or len(title) > 128:
+        raise HTTPException(status_code=400, detail="צריך title (שם הקבוצה, עד 128 תווים)")
+    if len(about) > 255:
+        raise HTTPException(status_code=400, detail="about עד 255 תווים")
+    bad = [n for n in names if not USERNAME_RE.match(n)]
+    if not names or bad:
+        raise HTTPException(status_code=400, detail="צריך username ציבורי: אות באנגלית ראשונה, 5–32 תווים של "
+                                                    "אותיות, ספרות ו-_" + (f" (לא תקין: {', '.join(bad)})" if bad else ""))
+    res = await create_group(title, about, names, admins)
+    if not res.get("ok"):
+        raise HTTPException(status_code=409, detail=res.get("detail"))
+    return res
+
+
+@app.post("/groupNew")
+async def op_group_new(body: dict):
+    return ok("groupNew", await api_group_new(body))
 
 
 @app.get("/")

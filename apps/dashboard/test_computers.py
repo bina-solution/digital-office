@@ -1,4 +1,4 @@
-"""test_computers.py — `./bbox dashboard computers` (computers.py, DGO-1052) on snapshots shaped like feed.py's.
+"""test_computers.py — `./dgo dashboard computers` (computers.py, DGO-1052) on snapshots shaped like feed.py's.
 
     python3 apps/dashboard/test_computers.py
 

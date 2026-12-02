@@ -17,7 +17,7 @@ The caller never picks the implementation: the account's protocol does. `fixture
 own test network (served at `/fixture/`), used to prove the whole chain without a real account.
 
 ## What you can do from here
-From the shell, two reads that ask no network: `./bbox social-list accounts [platform]` and
+From the shell, two reads that ask no network: `./dgo social-list accounts [platform]` and
 `activity`. A profile or posts are not CLI verbs: a cold or stale cache is re-read from the network,
 which for a browser account drives the office browser.
 
@@ -41,8 +41,10 @@ react, insights, capabilities. `GET /api/activity` is the log of everything done
 
 - **An ok is a READ-BACK, not a click.** A write ends `ok` only when the network shows the new value;
   otherwise `assert_failed` with the evidence. Report exactly that.
-- **`needs_human_login` / `needs_2fa` / `captcha` stop everything.** Tell the owner to log in once in
-  the office browser's live view (`/a/browser42/`). Never retry, never type a password anywhere.
+- **`needs_human_login` / `needs_2fa` / `captcha` stop the run, and it is never retried**: a portal asked
+  again locks the account (context/dgo/browser-session-connection.md §4). The sign-in goes through the office
+  browser's hand-off with its link (browser42 AGENT.md, `handoff` and `await`), and the step is recorded on the
+  item. A password is never typed: `fill` would put it on a command line and in the task's journal.
 - **`needs_verification`** = a browser script that no human has watched succeed yet. Only the owner
   may unlock it (`watch: true` while watching the live view). Never pass `watch` yourself.
 - **`tos`** (ban / risk / low) is what the network's terms say about automating its site — shown to

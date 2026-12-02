@@ -1,8 +1,8 @@
 {
   "id": "connections",
   "title": {
-    "he": "חיבורים ומפתחות",
-    "en": "Connections"
+    "he": "סודות",
+    "en": "Secrets"
   },
   "layer": 1,
   "people": "admins",
@@ -10,8 +10,8 @@
   "version": "1.0.0",
   "system": true,
   "summary": {
-    "he": "מישור האישורים — מפתחות, חיבורים ו-OAuth",
-    "en": "The credential plane — keys, connections, OAuth broker"
+    "he": "הסודות של הלשכה — מפתחות, סיסמאות, חיבורים ו-OAuth, וקישור להדבקת סוד חדש מכל מקום",
+    "en": "The office's secrets — keys, passwords, connections, the OAuth broker, and a link to paste a new secret from anywhere"
   },
   "capabilities": [
     {
@@ -70,8 +70,8 @@
         "embed": true,
         "alias": "connections",
         "id": "connections",
-        "name": "חיבורים ומפתחות",
-        "desc": "ניהול מפתחות גישה וחיבורים",
+        "name": "סודות",
+        "desc": "המפתחות, הסיסמאות והחיבורים של הלשכה — וקישור להדבקת סוד חדש",
         "order": 10
       }
     }

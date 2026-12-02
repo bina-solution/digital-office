@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: screenshot [out.png] — the running device's screen as a PNG (default android-screen.png):  ./bbox android-emulator screenshot
+#: screenshot [out.png] — the running device's screen as a PNG (default android-screen.png):  ./dgo android-emulator screenshot
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"

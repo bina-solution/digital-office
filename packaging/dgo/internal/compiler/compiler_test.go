@@ -27,13 +27,13 @@ func unprovable(t *testing.T, why string) {
 	t.Skip(why)
 }
 
-// repoRoot is the checkout above the test: the directory that holds the compiler and bbox, as
+// repoRoot is the checkout above the test: the directory that holds the compiler and dgo, as
 // main.go's findRoot finds it — not the office's state file, which a fresh clone may lack.
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	d, _ := os.Getwd()
 	for {
-		if isFile(filepath.Join(d, "platform", "manager", "reconcile.py")) && isFile(filepath.Join(d, "bbox")) {
+		if isFile(filepath.Join(d, "platform", "manager", "reconcile.py")) && isFile(filepath.Join(d, "dgo")) {
 			return d
 		}
 		parent := filepath.Dir(d)

@@ -10,8 +10,10 @@ on 127.0.0.1.
     media-save <chat_id> <message_id>    that message's file, any size, into the office's drive («טלגרם/<chat>/…»)
     chat <x> history [N|all]             the same, <x> a chat id or its title (all = the whole thread)
     chat <x> message <y> mark <emoji>    a reaction from the account on message <y> ("" takes it off)
+    group-new <title> --username <name>[,<name>…] [--about <text>] [--admin @bot]…
+                             a PUBLIC group opened as the account (t.me/<name>); asked again, the same group
 
-The live events are `./bbox telegram flow` (the office's event stream, platform-base/redis/flow.py). Connecting
+The live events are `./dgo telegram flow` (the office's event stream, platform-base/redis/flow.py). Connecting
 the account, choosing the chats and writing into one stay on the screen and the API (AGENT.md).
 """
 import json
@@ -137,6 +139,21 @@ def main(argv):
                                                "emoji": args[4]})
         else:
             sys.exit(__doc__)
+    elif verb == "group-new" and args:
+        body = {"title": args[0], "username": [], "admins": []}
+        rest = args[1:]
+        while rest:
+            flag, value = rest[0], (rest[1] if len(rest) > 1 else None)
+            if value is None or flag not in ("--username", "--about", "--admin"):
+                sys.exit(__doc__)
+            if flag == "--username":
+                body["username"] += [n for n in value.split(",") if n.strip()]
+            elif flag == "--about":
+                body["about"] = value
+            else:
+                body["admins"].append(value)
+            rest = rest[2:]
+        data = call("POST", "/api/groups", body, timeout=120)
     else:
         sys.exit(__doc__)
     print(json.dumps(data, ensure_ascii=False, indent=1))

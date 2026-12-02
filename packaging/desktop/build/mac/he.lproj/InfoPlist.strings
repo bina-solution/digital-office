@@ -1,0 +1,5 @@
+/* What macOS shows when it asks the person, in Hebrew (the English is in electron-builder.yml mac.extendInfo). */
+"NSCameraUsageDescription" = "פגישות הלשכה משתמשות במצלמה רק כשאתם מדליקים אותה.";
+"NSMicrophoneUsageDescription" = "פגישות הלשכה משתמשות במיקרופון רק כשאתם מדליקים אותו.";
+"NSAudioCaptureUsageDescription" = "פגישות הלשכה משתפות את הצליל של המחשב רק כשאתם משתפים מסך עם צליל.";
+"NSLocalNetworkUsageDescription" = "רק כדי לפתוח לשכה שנמצאת ברשת המקומית שלכם לפי הכתובת המקומית שלה. לשכה באינטרנט לא צריכה את זה, ואפשר לסרב.";

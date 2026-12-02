@@ -38,6 +38,8 @@ services:
       - SECURITY_EDGE_CONTAINER=traefik-${DEPLOYMENT_NAME:-bina-deployment}
       - DGO_IDENTITY=${DGO_IDENTITY:-authentik}
       - SECURITY_AUTH_CONTAINER=${SECURITY_AUTH_CONTAINER:-}
+      # the office redis, for flowpub only: every event store.py records is told on dgo:flow:security (DGO-1885)
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
       - NOTIFICATIONS_URL=${NOTIFICATIONS_URL:-http://notifications:8977}
       # city (≈145 MB, a dot per city) | country (≈18 MB) | off — DB-IP lite, CC BY 4.0, fetched by the office
       - SECURITY_GEO=${SECURITY_GEO:-city}
@@ -45,17 +47,46 @@ services:
       - SECURITY_REMOTE_CONTROL=${SECURITY_REMOTE_CONTROL:-0}
       # what THIS office sends out on purpose beyond egress.yaml: "app=pattern pattern; app=pattern" (DGO-1561)
       - SECURITY_EGRESS_EXTRA=${SECURITY_EGRESS_EXTRA:-}
+      # the control group's Telegram bot (tgbot.py, harvested from Exampleu's office — v040-103): its token's
+      # home is «חיבורים ומפתחות» (slot security-telegram-bot-token); this is only its seed. A group the bot is
+      # added to becomes the control group only after `/pair <code>` with the code the office shows; set the
+      # chat here only to pin one. No token = no bot: the owner's notices carry what there is to say.
+      - SECURITY_TELEGRAM_TOKEN=${SECURITY_TELEGRAM_TOKEN:-}
+      - SECURITY_TELEGRAM_CHAT=${SECURITY_TELEGRAM_CHAT:-}
+      # while the office is closed to strangers (PUT /api/closed), every address of these countries (ISO
+      # codes, comma separated; from the location database above) still reaches it. EMPTY by default: only
+      # what signed in, the linked offices and what the owner allowed (Exampleu's office sets IL).
+      - SECURITY_CLOSED_COUNTRIES=${SECURITY_CLOSED_COUNTRIES:-}
+      # ports everyone still reaches while closed (empty = none): 80 lets Let's Encrypt renew the certificates,
+      # and is for an office whose port 80 only redirects (https-redirect) — elsewhere it serves the apps
+      - SECURITY_CLOSED_OPEN_PORTS=${SECURITY_CLOSED_OPEN_PORTS:-}
+      # when the day's account of the door is made (digest.py), HH:MM in SECURITY_DIGEST_TZ;
+      # SECURITY_DIGEST_HOUR (a whole hour, Exampleu's setting) wins when set
+      - SECURITY_DIGEST_AT=${SECURITY_DIGEST_AT:-07:30}
+      - SECURITY_DIGEST_HOUR=${SECURITY_DIGEST_HOUR:-}
+      # its clock: SECURITY_DIGEST_TZ, else the office's TZ when that names a place (an office on Dallas hours),
+      # else Asia/Jerusalem — the HP's .env sets TZ=Etc/UTC, an hour its owner does not read (as BINA_CLAUDE_TZ)
+      - SECURITY_DIGEST_TZ=${SECURITY_DIGEST_TZ:-}
+      - SECURITY_OFFICE_TZ=${TZ:-}
+      # the access list forward-auth's address gate reads (access.py, v040-105): written here, read-only there
+      - SECURITY_ACCESS_FILE=/edge/access.json
+      # the intermediaries in front of the edge (v040-113): the screen's guards judge the caller as the gate does
+      - SECURITY_TRUSTED_PROXIES=${EDGE_TRUSTED_PROXIES:-}
       - SENSOR_DIR=/sensor
       - SECURITY_DATA=/data
       - SECURITY_REGISTRY=/registry
     volumes:
       # in the DGO folder's data/security/{data,sensor} (DGO-2019); they were the volumes security_data and
-      # security_sensor, moved once by `bbox run`
+      # security_sensor, moved once by `dgo run`
       - ../../data/security/data:/data
       - ../../data/security/sensor:/sensor
+      # the access list (access.py): forward-auth binds the same folder read-only (v040-106)
+      - ../../data/security/edge:/edge
       - ${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock:ro
       - ../../.generated/registry:/registry:ro
       - /etc/os-release:/host/os-release:ro
+      # the office's ONE flow.v1 publisher, read-only (store.py `event`, DGO-1885)
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
     networks:
       - traefik-network
     read_only: true

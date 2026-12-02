@@ -17,7 +17,7 @@
 #   logins harvest         Chrome -> plane only
 #   logins export <site>   force one named site's Chrome login into its declared catalog row
 #
-# `bbox b42 <verb>` forwards here unchanged. The verb is a thin host-side wrapper because the profile
+# `dgo b42 <verb>` forwards here unchanged. The verb is a thin host-side wrapper because the profile
 # lives inside the browser container (`cloakprofile:/profile`) and nowhere else: the work itself is
 # `apps/browser42/logins.py`, mounted read-only at /logins.py, and this file only decides WHICH
 # container is running and hands the arguments over. Nothing about Chrome's store is interpreted here.
@@ -43,7 +43,7 @@ VOLUME="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/profile"}}{
 
 [ -f "${APP_DIR}/logins.py" ] || die "apps/browser42/logins.py is missing"
 [ -n "${IMAGE}" ] && [ -n "${VOLUME}" ] \
-  || die "this office has no ${BROWSER_NAME} container to read its image and profile from — bbox apps enable browser42"
+  || die "this office has no ${BROWSER_NAME} container to read its image and profile from — dgo apps enable browser42"
 
 run_online() { docker exec "${BROWSER}" python3 /logins.py "$@"; }
 
@@ -150,10 +150,10 @@ case "${1:-}" in
   await)
     # Waiting for a person only means something while the browser is up: the session it waits for is
     # created in THAT browser, and a profile sitting still on disk cannot acquire one.
-    [ -n "${BROWSER}" ] || die "the browser is not running — nothing can sign in until it is (bbox b42 task / bbox apps enable browser42)"
+    [ -n "${BROWSER}" ] || die "the browser is not running — nothing can sign in until it is (dgo b42 task / dgo apps enable browser42)"
     run_online "$@"
     ;;
   *)
-    die "usage: bbox b42 logins {list|sources|sessions|await <service|host> [seconds]|sync|materialize|harvest|export <site>}"
+    die "usage: dgo b42 logins {list|sources|sessions|await <service|host> [seconds]|sync|materialize|harvest|export <site>}"
     ;;
 esac

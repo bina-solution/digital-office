@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: snapshot n8n's own state (database dump + its .n8n store: data/n8n/home, or its volume while the move waits) for `bbox export`
+#: snapshot n8n's own state (database dump + its .n8n store: data/n8n/home, or its volume while the move waits) for `dgo export`
 #
 # backup <outdir> <mode>   — invoked by scripts/deployment-archive.py, never by hand.
 #
@@ -32,8 +32,6 @@ PGU="$(read_env POSTGRES_USER)"; PGD="$(read_env POSTGRES_DB)"; PGP="$(read_env 
 
 running "${PG_CONTAINER}" || { echo "[n8n/backup] ${PG_CONTAINER} is not running — cannot dump" >&2; exit 1; }
 
-q() { docker exec -e PGPASSWORD="${PGP}" "${PG_CONTAINER}" psql -U "${PGU}" -d "${PGD}" -tAc "$1" 2>/dev/null | tr -d '\r' | tr -d ' '; }
-
 # ── 1. the database ─────────────────────────────────────────────────────────────────────────────
 # Custom format (-Fc): compressed, and pg_restore can then reorder/parallelise and skip objects.
 # --no-owner/--no-acl: the restore target's role names are its own business; a dump that insists on
@@ -52,7 +50,7 @@ if [ "${MODE}" = "config" ]; then
   done
 fi
 docker exec -e PGPASSWORD="${PGP}" "${PG_CONTAINER}" \
-  pg_dump -U "${PGU}" -d "${PGD}" -Fc --no-owner --no-acl "${EXCL[@]}" > "${OUT}/n8n.dump.part" \
+  pg_dump -h 127.0.0.1 -U "${PGU}" -d "${PGD}" -Fc --no-owner --no-acl "${EXCL[@]}" > "${OUT}/n8n.dump.part" \
   || { echo "[n8n/backup] pg_dump failed" >&2; rm -f "${OUT}/n8n.dump.part"; exit 1; }
 mv "${OUT}/n8n.dump.part" "${OUT}/n8n.dump"
 echo "ARTIFACT n8n.dump"
@@ -70,45 +68,34 @@ echo "SKIPVOL postgres_storage"
 # it WINS over nothing but exists anyway. Carrying it keeps the restored instance's two copies in
 # agreement; carrying it without .env would still leave credentials undecryptable, which is why the
 # driver copies .env first.
-PROJ="$(archive_project)"
-VOLEX=()
-[ "${MODE}" = "config" ] && VOLEX=(--exclude ./storage --exclude "./n8nEventLog*")
-# Where n8n keeps it: the DGO folder's data/n8n/home since DGO-2019, or its volume while that move waits — the n8n
-# container of this office says (stopped: a quiesced export stops it), else the engine's record (archive_store). Never
-# the old volume by name alone: the move leaves it as it was, and this hook claims the store (SKIPVOL), so the archive
-# carries nothing else of it (data-home.md).
-HOME_SRC="$(archive_store n8n /home/node/.n8n n8n data/n8n/home n8n_storage)" || exit 1
-# …and it is there: `-v` of a name or a path that is not would make an empty one, and an empty home be the backup
-case "${HOME_SRC}" in
-  /*) [ -d "${HOME_SRC}" ] ;;
-  *)  docker volume inspect "${HOME_SRC}" >/dev/null 2>&1 ;;
-esac || { echo "[n8n/backup] n8n's home ${HOME_SRC} is not there — nothing to carry, and nothing is made" >&2; exit 1; }
-docker run --rm -v "${HOME_SRC}:/v:ro" -v "${OUT}:/out" alpine \
-  tar czf /out/n8n_storage.tar.gz.part "${VOLEX[@]}" -C /v . \
-  || { echo "[n8n/backup] volume tar failed" >&2; exit 1; }
-mv "${OUT}/n8n_storage.tar.gz.part" "${OUT}/n8n_storage.tar.gz"
-echo "ARTIFACT n8n_storage.tar.gz"
-echo "SKIPVOL n8n_storage"
+if [ "${ARCHIVE_FILES_IN_PLACE:-}" = 1 ]; then
+  # The nightly restic backup (the archiver's FILES IN PLACE): the home is files at rest — execution binary data
+  # written whole, the community nodes, n8n's config — so it is left to the archiver, which records its folder (or its
+  # volume while the move waits) for restic to read where it lies, night over night only what changed. Nothing is
+  # tarred or claimed here; hooks/restore then finds no n8n_storage.tar.gz, and the archiver has put the home back.
+  echo "[n8n/backup] the .n8n home is read in place by the backup (ARCHIVE_FILES_IN_PLACE): not tarred here"
+else
+  PROJ="$(archive_project)"
+  VOLEX=()
+  [ "${MODE}" = "config" ] && VOLEX=(--exclude ./storage --exclude "./n8nEventLog*")
+  # Where n8n keeps it: the DGO folder's data/n8n/home since DGO-2019, or its volume while that move waits — the n8n
+  # container of this office says (stopped: a quiesced export stops it), else the engine's record (archive_store).
+  # Never the old volume by name alone: the move leaves it as it was, and this hook claims the store (SKIPVOL), so the
+  # archive carries nothing else of it (data-home.md).
+  HOME_SRC="$(archive_store n8n /home/node/.n8n n8n data/n8n/home n8n_storage)" || exit 1
+  # …and it is there: `-v` of a name or a path that is not would make an empty one, and an empty home be the backup
+  case "${HOME_SRC}" in
+    /*) [ -d "${HOME_SRC}" ] ;;
+    *)  docker volume inspect "${HOME_SRC}" >/dev/null 2>&1 ;;
+  esac || { echo "[n8n/backup] n8n's home ${HOME_SRC} is not there — nothing to carry, and nothing is made" >&2; exit 1; }
+  docker run --rm -v "${HOME_SRC}:/v:ro" -v "${OUT}:/out" alpine \
+    tar czf /out/n8n_storage.tar.gz.part "${VOLEX[@]}" -C /v . \
+    || { echo "[n8n/backup] volume tar failed" >&2; exit 1; }
+  mv "${OUT}/n8n_storage.tar.gz.part" "${OUT}/n8n_storage.tar.gz"
+  echo "ARTIFACT n8n_storage.tar.gz"
+  echo "SKIPVOL n8n_storage"
+fi
 
-# ── 3. the facts a restore must reproduce ───────────────────────────────────────────────────────
-factq workflows "$(q 'select count(*) from workflow_entity;')"
-factq workflows_active "$(q 'select count(*) from workflow_entity where active;')"
-factq credentials "$(q 'select count(*) from credentials_entity;')"
-factq webhooks "$(q 'select count(*) from webhook_entity;')"
-factq tags "$(q 'select count(*) from tag_entity;')"
-# `user` is a reserved word, so the identifier must reach psql double-quoted. Written with a bash
-# double-quoted string because inside SINGLE quotes the backslashes survive literally and psql gets
-# `\"user\"` — which it rejects, and `q` swallows stderr, so the FACT silently came out EMPTY. An
-# empty fact compares equal to nothing and would have made the owner-account check vacuous.
-factq users "$(q "select count(*) from \"user\";")"
-factq settings "$(q 'select count(*) from settings;')"
-[ "${MODE}" = "full" ] && factq executions "$(q 'select count(*) from execution_entity;')"
-# A checksum over every credential's ciphertext. Row counts prove the rows arrived; this proves the
-# SECRETS arrived byte-identical, which is the half that a dump/restore across encryption keys
-# silently loses.
-factq credential_blob_sha "$(q "select coalesce(md5(string_agg(data, '' order by id)), 'empty') from credentials_entity;")"
-# 16-char sha256 prefix of the live key — the same fingerprint form hooks/push already compares
-# against blueprint.yml, so operators see one spelling of "the keys match", not two.
-KEY="$(docker exec "${N8N_CONTAINER}" printenv N8N_ENCRYPTION_KEY 2>/dev/null | tr -d '\r' || true)"
-[ -n "${KEY}" ] && factq encryption_key_fp "$(printf '%s' "${KEY}" | sha256sum | cut -c1-16)"
+# ── 3. the facts a restore must reproduce: hooks/facts, the one list (`dgo export --verify` reads the same) ──────
+bash "${SCRIPT_DIR}/facts" "${MODE}" || { echo "[n8n/backup] the facts could not be read" >&2; exit 1; }
 exit 0

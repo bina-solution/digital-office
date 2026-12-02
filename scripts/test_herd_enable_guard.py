@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""test_herd_enable_guard.py — `bbox apps enable` does not start an app the herd runs on another office (DGO-579).
+"""test_herd_enable_guard.py — `dgo apps enable` does not start an app the herd runs on another office (DGO-579).
 
     python3 scripts/test_herd_enable_guard.py       (G72 runs it; no PyYAML needed)
 
-On 2026-10-14 an agent ran `bbox apps enable browser42` on vps1 while the herd's ONE browser was the HP's. This
+On 2026-10-14 an agent ran `dgo apps enable browser42` on vps1 while the herd's ONE browser was the HP's. This
 holds, on a temp checkout with a herd file and a state file:
   * the guard refuses an app the herd places on another office, naming it; lets through its home office (by key
     or alias, any case, and a placement written by an alias), an app the herd does not place, an app already
     enabled here, a client's office (not the herd's), an office with no id, an office that declares ANOTHER
     herd whatever it is called, and `--anyway`; an office that declares the herd's own name is the herd's;
   * the office comes from the environment: a `--office` in the arguments is an unknown option;
-  * bbox's own `apps enable` block (lifted out of bbox as it is, with lib.sh's read_env_value) asks the guard
+  * bbox's own `apps enable` block (lifted out of dgo as it is, with lib.sh's read_env_value) asks the guard
     with the office's id and herd as `.env` gives them, quoted and commented, writes nothing when it refuses —
     `--office hp-laptop` typed after the app id included — writes when it passes, and drops `--anyway`;
   * an unknown option is refused by bbox's name, not the helper's.
-On the code before DGO-579 there is no guard: bbox writes browser42's state on vps1.
+On the code before DGO-579 there is no guard: dgo writes browser42's state on vps1.
 """
 from __future__ import annotations
 
@@ -83,10 +83,10 @@ def lifted(path: Path, pattern: str) -> str:
 def bbox_enable(root: Path, office_raw: str, *argv: str, herd_raw: str = "") -> tuple[int, str]:
     """bbox's `enable|disable)` block, lifted as it is, with set-state stubbed to log what it would write. `.env`'s
     raw values come through read_env; lib.sh's own read_env_value (lifted too) takes their quotes and comments off."""
-    block = lifted(REPO / "bbox", r"^      enable\|disable\)\n.*?;;\n")
+    block = lifted(REPO / "dgo", r"^      enable\|disable\)\n.*?;;\n")
     value = lifted(REPO / "scripts" / "lib.sh", r"^read_env_value\(\) \{\n.*?^\}\n")
     if not block or not value:
-        return 99, "bbox has no `enable|disable)` block, or lib.sh no read_env_value"
+        return 99, "dgo has no `enable|disable)` block, or lib.sh no read_env_value"
     script = f"""set -euo pipefail
 REPO_ROOT='{root}'; cy=''; c0=''; LOG='{root}/log'
 die() {{ echo "DIE $*" >> "$LOG"; exit 1; }}
@@ -154,23 +154,23 @@ def main() -> int:
         herd_file.write_text(HERD)
 
         rc, log = bbox_enable(root, '"vps1"   # the VPS', "enable", "browser42")
-        check("bbox apps enable browser42 on vps1 (.env quoted and commented): refused, and nothing is written",
+        check("dgo apps enable browser42 on vps1 (.env quoted and commented): refused, and nothing is written",
               rc != 0 and "DIE browser42: the herd runs browser42 on hp-laptop" in log and "WRITE" not in log, f"rc={rc} {log!r}")
         rc, log = bbox_enable(root, "vps1", "enable", "browser42", "--office", "hp-laptop")
-        check("bbox apps enable browser42 --office hp-laptop on vps1: refused, and nothing is written",
+        check("dgo apps enable browser42 --office hp-laptop on vps1: refused, and nothing is written",
               rc != 0 and "unknown option --office" in log and "WRITE" not in log, f"rc={rc} {log!r}")
         rc, log = bbox_enable(root, "vps1", "enable", "browser42", herd_raw="'Acme'")
-        check("bbox on an office called vps1 whose .env declares herd 'Acme': written", rc == 0 and "WRITE" in log,
+        check("dgo on an office called vps1 whose .env declares herd 'Acme': written", rc == 0 and "WRITE" in log,
               f"rc={rc} {log!r}")
         rc, log = bbox_enable(root, "vps1", "enable", "--anyway", "browser42")
-        check("bbox apps enable --anyway browser42: written, without the --anyway word",
+        check("dgo apps enable --anyway browser42: written, without the --anyway word",
               rc == 0 and "set-state --app browser42 --state enabled" in log and "--anyway" not in log, f"rc={rc} {log!r}")
         rc, log = bbox_enable(root, "hp-laptop", "enable", "browser42", "computers")
         check("on its home office: both written", rc == 0 and log.count("WRITE") == 2, f"rc={rc} {log!r}")
         rc, log = bbox_enable(root, "vps1", "disable", "browser42")
         check("disable is never the guard's business", rc == 0 and "--state disabled" in log, f"rc={rc} {log!r}")
         rc, log = bbox_enable(root, "vps1", "enable", "--foo", "x")
-        check("an unknown option is refused in bbox's words", rc != 0 and "DIE bbox apps enable: unknown option --foo" in log,
+        check("an unknown option is refused in bbox's words", rc != 0 and "DIE dgo apps enable: unknown option --foo" in log,
               f"rc={rc} {log!r}")
     finally:
         shutil.rmtree(root, ignore_errors=True)

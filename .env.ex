@@ -3,7 +3,7 @@
 # ══════════════════════════════════════════════════════════════════════════════════════════════
 #
 # Set BUSINESS_NAME. That is the whole of onboarding a company, plus FIVE DNS records: one for the
-# web surface (below) and four for mail (ai/context/mail-multi-tenant.md). Adding PEOPLE to the
+# web surface (below) and four for mail (context/private/docs/mail-multi-tenant.md). Adding PEOPLE to the
 # company afterwards needs none at all — see LOCALMAIL_USER further down.
 #
 #   BUSINESS_NAME="My Office"          (quoted: a name with a space, in a file some installers `.` into a shell)
@@ -15,7 +15,7 @@
 #        │  └─ address       = person1@example.com
 #        └─ MAIL_DKIM_SELECTOR = my-office
 #
-# NO DOMAIN AT ALL? Do not copy this file: `git clone` + `./bbox run` with no .env makes a LOCAL office by itself
+# NO DOMAIN AT ALL? Do not copy this file: `git clone` + `./dgo run` with no .env makes a LOCAL office by itself
 # (every app at <name>.localhost — the console at http://console.localhost, or :8080 on a Mac).
 #
 # ── THE DNS RECORD THAT PUTS THE WEB SURFACE ONLINE ───────────────────────────────────────────
@@ -33,7 +33,7 @@
 #
 # MAIL needs records of its own (MX / SPF / DKIM / DMARC on <slug>.digital-office.co.il, plus a
 # PTR set at the VPS provider — the one record no registrar access can produce). They are NOT
-# listed here: ai/context/mail-multi-tenant.md is the single authoritative place for the mail
+# listed here: context/private/docs/mail-multi-tenant.md is the single authoritative place for the mail
 # identity and its DNS. The MAIL_* block further down derives from the SAME slug, so a company's
 # web host and its mail domain cannot drift apart.
 # ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -43,13 +43,13 @@
 # hostname and the mail address. The ledger business profile (name/ID/VAT) is set separately in
 # the onboarding wizard.
 # EMPTY ON PURPOSE (DGO-1802): this is the one line a new office with a domain must write. An unedited copy
-# used to carry a real office's name and claim its addresses; now `bbox run` refuses an empty name with one
-# line. No domain at all? Do not copy this file: with no .env, `bbox run` makes a local office by itself.
+# used to carry a real office's name and claim its addresses; now `dgo run` refuses an empty name with one
+# line. No domain at all? Do not copy this file: with no .env, `dgo run` makes a local office by itself.
 BUSINESS_NAME=
 
 # DERIVED — DO NOT HAND-EDIT the two values below. Compose cannot lowercase a string or replace
 # characters, so the slug is computed at RENDER time: `platform/manager/reconcile.py :: sync_identity`
-# runs on every render (and `bbox run` renders before it brings anything up, via ensure_rendered),
+# runs on every render (and `dgo run` renders before it brings anything up, via ensure_rendered),
 # rewrites the assignment that follows each `#@derived slug` marker, and writes it back here.
 # A fresh clone therefore needs no manual step — nothing in this stack starts before a render.
 #
@@ -120,12 +120,31 @@ TRAEFIK_API_INSECURE=false # change to false in production
 #
 # example.com, example.org, example.net, .invalid, .test and .localhost are all refused the same way.
 TRAEFIK_ACME_EMAIL=admin@${DEPLOYMENT_DOMAIN}
-# The resolver every TLS route asks for its certificate. Left unset ON PURPOSE: bbox decides it per
+# Trusted intermediaries in front of the edge (0.4 v040-113): addresses or CIDRs of an HTTP proxy or a CDN that
+# forwards visitors here AND APPENDS ITS PEER to X-Forwarded-For, comma-separated with no spaces (the edge reads the
+# list as written). Empty — the default — trusts none: every visitor is the address the edge sees. Never docker's
+# userland proxy, a VM's NAT or a link that passes the header on unchanged: they write no hop, and trusting them
+# lets any visitor name its own address. The edge (traefik), forward-auth's gate and the security app all read it;
+# the last two refuse a range wider than /8 (IPv6 /16), and the security app says when one is refused. The edge's
+# log names a client by the FIRST X-Forwarded-For line only: an intermediary must append to that line (nginx's
+# $proxy_add_x_forwarded_for does; HAProxy's `option forwardfor` adds a line of its own). While the list is set,
+# the edge's lines feed no ban (a ban is on the kernel's peer: the intermediary); failed sign-ins still do.
+EDGE_TRUSTED_PROXIES=
+# The resolver every TLS route asks for its certificate. Left unset ON PURPOSE: dgo decides it per
 # office (scripts/lib.sh export_cert_resolver) — Let's Encrypt (`myresolver`) where DEPLOYMENT_DOMAIN
 # is a public name, NONE where it has no dot (`localhost`), because no authority issues for
 # `<app>.localhost` and that office's edge asked Let's Encrypt again on every reload (DGO-901).
 # Uncomment only to force it either way on this office.
 # TRAEFIK_CERTRESOLVER=myresolver
+# ONE certificate for the whole office (DGO-2614): `<domain>` + `*.<domain>`, issued and renewed by DNS-01, so
+# nothing has to reach the office (an office closed to abroad cannot pass HTTP-01) and a new app's address is
+# served the moment it appears, with no order of its own. The endpoint is lego's httpreq (it posts {fqdn, value}
+# to <endpoint>/present and /cleanup, basic auth USER:SECRET). Under digital-office.co.il the herd's acme zone
+# answers it, once `_acme-challenge.<office>` is a CNAME into that zone. Empty — the default — means no wildcard:
+# every app keeps its own HTTP-01 certificate.
+TRAEFIK_WILDCARD_ENDPOINT=
+TRAEFIK_WILDCARD_USER=
+TRAEFIK_WILDCARD_SECRET=
 
 
 # Portainer configuration
@@ -154,7 +173,7 @@ N8N_ENCRYPTION_KEY=
 # Generate with: openssl rand -hex 32
 # minted per office by scripts/env-secrets.py: 64 random hex characters
 N8N_USER_MANAGEMENT_JWT_SECRET=
-# Owner account for a FRESH instance. n8n has no native owner env var, so the push hook (bbox n8n push all)
+# Owner account for a FRESH instance. n8n has no native owner env var, so the push hook (dgo n8n push all)
 # bootstraps it via the REST setup endpoint when no owner exists yet (idempotent: skipped if one
 # already exists, e.g. after `n8n-push --full`). Password rules: 8-64 chars, >=1 number, >=1 capital.
 N8N_OWNER_EMAIL=person2@example.com
@@ -295,20 +314,20 @@ CI_RUNNER_BASE_URL=ci-runner.${DEPLOYMENT_DOMAIN}
 # ── The office's own git branch (AGENTS.md rule 6) ─────────────────────────────────────────────
 # On the DGO line every office commits and pushes on ITS OWN branch, cut from `dgo`: mac-dgo,
 # hp-dgo, vps1-dgo, dell-dgo, claude-dgo — and takes the others' work only by merging dgo-stable.
-# The branch is declared here, per office. The guard `.claude/hooks/office-branch.py` (a Claude Code
+# The branch is declared here, per office. The guard `scripts/claude-hooks/office-branch.py` (a Claude Code
 # hook on every `git` command) refuses a commit, a push or a branch switch that would break it, and
 # only WARNS while this stays empty. Set it on every office; never copy it between offices.
 DGO_BRANCH=
-# Stage 2 of the rule for everyone who is not a Claude session (DGO-850). With 1, `bbox run` and `bbox baseline`
+# Stage 2 of the rule for everyone who is not a Claude session (DGO-850). With 1, `dgo run` and `dgo baseline`
 # refuse to start from another named branch. A detached checkout, as a converge makes, is only said. Left empty,
 # they say it and start. Set it once every office has declared its DGO_BRANCH.
 DGO_BRANCH_ENFORCE=
 # Root on this host through its own docker engine (scripts/as-host-root.sh, DGO-1848), for the verbs that SAY they
-# change the host (`bbox apparmor install`, `bbox host-power install`) when there is no passwordless sudo. 1 on the
+# change the host (`dgo apparmor install`, `dgo host-power install`) when there is no passwordless sudo. 1 on the
 # company's own machines (the owner's standing word, DGO-1822); EMPTY on a client's server, where the verb then asks
 # for sudo and a person answers. The docker group is root on its host either way: this only removes the human gate.
 DGO_HOST_ROOT_VIA_DOCKER=
-# The branch this office FOLLOWS by itself (r030-201, scripts/follow.sh): a host timer that `bbox run`
+# The branch this office FOLLOWS by itself (r030-201, scripts/follow.sh): a host timer that `dgo run`
 # installs merges its newest commit whose gates are green into DGO_BRANCH every 30 minutes, keeps it only
 # if every service stays healthy (else rolls back), and tells the owner only what failed. dgo-stable on
 # every office that serves the herd (vps1, the HP, the Dell); EMPTY on the MacBook, where live sessions
@@ -317,26 +336,38 @@ DGO_HOST_ROOT_VIA_DOCKER=
 # public commit (a version) is taken, run and checked the same way, and nothing is pushed back.
 DGO_FOLLOW=
 DGO_FOLLOW_GATES=gates-hosted.yml
-# A client office's OWN apps (scripts/client-apps.sh, `bbox client-apps pull`): the public release holds a client's
+# A HOLD (DGO-2126): while declared, no follow cycle fetches, merges, takes or rebuilds anything; the heal goes on, and
+# `dgo follow status` names it. The value is the reason, in words, and ` until <UTC ISO time>` ends it by itself;
+# without one it lasts until it is released. Written by `dgo follow hold "<reason>" [--until 2026-11-29T18:00Z]`,
+# removed by `dgo follow release`. Empty: no hold.
+DGO_FOLLOW_HOLD=
+# A client office's OWN apps (scripts/client-apps.sh, `dgo client-apps pull`): the public release holds a client's
 # apps back, so they come from the client's private repository — its apps/<id>/ trees, placed at apps/<id>/ and
 # named in this checkout's own .git/info/exclude. Empty: this office has no apps of its own. REF: its branch or tag;
 # KEYFILE: the PATH of a read-only deploy key on the host, when the URL is ssh (a path, not the key).
 DGO_CLIENT_APPS_REPO=
 DGO_CLIENT_APPS_REF=main
 DGO_CLIENT_APPS_KEYFILE=
-# An office whose bbox runs only inside containers (its agent's `./bbox run`; the HP) gets no host timer: it enables
-# the `follow-runner` app (`bbox apps enable follow-runner`), which starts each cycle in a container of its own
+# An office whose dgo runs only inside containers (its agent's `./dgo run`; the HP) gets no host timer: it enables
+# the `follow-runner` app (`dgo apps enable follow-runner`), which starts each cycle in a container of its own
 # (r030-205). Its git credential is whatever the checkout's config carries; or this file ON THE HOST, in git's `store`
 # format, mounted read-only into the cycle alone. FOLLOW_EVERY: seconds between cycles (plus up to five minutes of
 # jitter).
 DGO_FOLLOW_GIT_CREDENTIALS=
 FOLLOW_EVERY=1800
-# A cycle is put off while the 1-minute load is above this (a number; empty = the CPU count). An office that runs
-# its agents' sessions all day sits above its CPU count while it works: the HP declares 24 (DGO-1299).
-DGO_FOLLOW_MAX_LOAD=
+# Seconds a cycle waits for the heavy-job slot (a build, a recreate) before it is put off: 0 = not at all. An office
+# whose agents hold the slot a few minutes at a time, all day, declares a wait: the HP declares 900 (DGO-1887).
+DGO_FOLLOW_SLOT_WAIT=
+# Seconds a take waits for the writer of staged changes (a session's `git add`, its commit not yet made) before it is
+# refused on them (1–99999; empty or anything else = 900). The load never puts a cycle off: only the disk floor
+# (BBOX_DISK_MIN_GB) and, for a build, the heavy slot's memory floor (BBOX_HEAVY_MIN_MB) do (C2).
+DGO_FOLLOW_WRITER_WAIT_S=
+# Seconds after which a git lock in the checkout (index.lock, HEAD.lock, logs/HEAD.lock, packed-refs.lock, refs/**/*.lock)
+# is a dead writer's: each cycle removes it and says so (1–99999; empty or anything else = 3600). git never does.
+DGO_FOLLOW_STALE_LOCK_S=
 # An office with no GitHub credential of its own follows THROUGH a linked office's git app: DGO_FOLLOW_VIA names
 # that office (the HP: macbook), DGO_FOLLOW_VIA_PATH its proxy path for the repository
-# (/git/gh/<account>/<owner>/<repo>.git). Each cycle resolves the address with `bbox remote`, fetches and pushes
+# (/git/gh/<account>/<owner>/<repo>.git). Each cycle resolves the address with `dgo remote`, fetches and pushes
 # there, and — where GitHub's API cannot be read — takes the gates from refs/green/<DGO_FOLLOW>, which gates-hosted
 # moves forward on every green run. Several offices, in order (`macbook,vps1`, or quoted with spaces: a shell that
 # sources this file would run an unquoted second word): the first whose git app ANSWERS this cycle is used. Each git app
@@ -360,7 +391,7 @@ DGO_RELAY=
 DGO_RELAY_FOR=
 # ── The agents this office lets a linked office drive (DGO-1127) ───────────────────────────────────
 # A linked office that is given an agent app (`bina-ds`, …) takes that agent's action token over the
-# link, so `bbox agent --office <this office>` works from there. It is handed over only for an agent
+# link, so `dgo agent --office <this office>` works from there. It is handed over only for an agent
 # this office NAMES: in its `serve:` map by hand, or here — app ids or aliases, comma-separated, e.g.
 # `bina-ds`. Sharing everything (`*`) shares the agent's screen, never its token. Set it on the office
 # that SERVES the agent (the HP, for the MacBook to reach Azaria); empty = no agent token goes anywhere.
@@ -398,6 +429,10 @@ OBSIDIAN_VAULT_HOST=
 SITES_BASE_URL=sites.${DEPLOYMENT_DOMAIN}
 SOCIAL_LIST_BASE_URL=social-list.${DEPLOYMENT_DOMAIN}
 TELEGRAM_TV_BASE_URL=telegram-tv.${DEPLOYMENT_DOMAIN}
+# The office's Telegram group is CHOSEN in azaria-group (its screen «הגדרה», or `./dgo azaria-group set
+# group.chat_id=…`): the relay listens there and `say` writes there. This title is only a fallback for an office that
+# chose nothing there. Empty = no fallback: no group is written in the code (DGO-2504, azg-203).
+TELEGRAM_GROUP=
 # The mail UI (mailview) host. Until 2026-09-17 the mail app declared no base_url_env, so its
 # authentik provider was compiled with a hard "http://mail.localhost" on EVERY deployment — and a
 # deployment whose edge is not on :80 (the macOS engine, :8080) could not reach it at all.
@@ -454,14 +489,14 @@ CONNECTIONS_ROOT_KEY=
 # and hand-typed into the VPS's .env. That is exactly the un-recreatable state this file exists to
 # prevent. The DEFAULTS BELOW ARE THE LAPTOP-SAFE ONES and are safe to ship; the comment on each
 # says what a PUBLIC deployment must set instead. A public deployment also needs DNS —
-# ai/context/mail-multi-tenant.md §DNS has the five records, and GO-LIVE.md §8 has the exact block
+# context/private/docs/mail-multi-tenant.md §DNS has the five records, and GO-LIVE.md §8 has the exact block
 # used by the bina-devops staging deployment.
 #
 # The domain this server IS — the deployment's OWN subdomain, the same one the web is served on.
 # MX is a per-DOMAIN record: companies that share a base domain must also share one inbound host,
 # and every message for every client would pass through one relay. A per-company subdomain gives
 # each company an MX pointing at its own machine, which is the premise of one VPS per company.
-# Rationale and the full record set: ai/context/mail-multi-tenant.md.
+# Rationale and the full record set: context/private/docs/mail-multi-tenant.md.
 # Anything ending .test/.local/.localhost puts mailsetup in local-only mode (it then reports ready
 # with no DNS at all) — the right answer on a laptop, not on a VPS.
 MAIL_DOMAIN=${DEPLOYMENT_DOMAIN}
@@ -586,7 +621,7 @@ GMAIL_IMAP_MODE=local
 DRIVE_BACKEND=
 GMAIL_BACKEND=
 # app-password IMAP (no OAuth/Gmail-API quota) — only used when GMAIL_IMAP_MODE=gmail.
-# Capture the app password per ai/context/gmail-onboardin-imap-stmp.md; HOST/PORT default to
+# Capture the app password per context/private/docs/gmail-onboardin-imap-stmp.md; HOST/PORT default to
 # imap.gmail.com:993.
 GMAIL_IMAP_USER=person3@example.com
 GMAIL_IMAP_APP_PW=
@@ -623,9 +658,12 @@ OLLAMA_KEEP_ALIVE=10m
 OLLAMA_DEDICATED=
 # The Ollama release this office BUILDS (apps/ollama/Dockerfile): empty = the Dockerfile's one default. An office
 # whose model needs a newer release says it here, and keeps it across every take — never a hand edit of the file.
-# It takes effect when the image is built: `bbox run` builds (`up --build`); with BBOX_PREBUILT it starts the image
+# It takes effect when the image is built: `dgo run` builds (`up --build`); with BBOX_PREBUILT it starts the image
 # already there, whatever its version — `docker exec ollama-engine-<office> ollama --version` says which.
 OLLAMA_VERSION=
+# Its caps (default 1.5 cores, 6G). Ollama takes OLLAMA_MEMORY for the memory of the machine and loads whatever fits
+# it, so the number must stay BELOW what the host really has available beside the office's other work (`free -m`),
+# and is read again when the office grows: a cap above that starves the whole host, not the container (DGO-2198).
 # A machine that is there for its models: every core, most of its memory, a disk of its own.
 # OLLAMA_CPUS=4.0
 # OLLAMA_MEMORY=11G
@@ -653,9 +691,6 @@ SEARXNG_INSTANCE_URL=http://searxng-bina-deployment:8080
 FIRECRAWL_API_URL=http://firecrawl-api-bina-deployment:3002
 FIRECRAWL_VERSION=v1
 
-# Jina AI Reranker (for web search result ranking)
-JINA_API_KEY=
-
 # General configuration
 # TZ=Asia/Jerusalem   # optional: default is the HOST machine timezone
 
@@ -663,11 +698,13 @@ JINA_API_KEY=
 BS_WEBHOOK_USER=admin
 # minted per office by scripts/env-secrets.py: 48 random hex characters
 BS_WEBHOOK_PASS=
-# 93.184.216.1: Production svm IP
-# 93.184.216.2 : a home
-# 93.184.216.3 : random coffee shop
-# http://93.184.216.1/
-DBS_ALLOWED_IPS=93.184.216.4,93.184.216.5,93.184.216.6,93.184.216.1,93.184.216.2,93.184.216.3
+# Who may reach this office's databases (n8n's postgres, redis) through the edge's TCP entrypoints, comma-separated
+# addresses or CIDRs. A fresh office admits NOBODY from outside (0.4 v040-123: the template used to ship six real
+# addresses of ours, so every client office «allowed» them): 127.0.0.1/32 is a valid list that matches NO client at
+# all — an empty one would leave traefik's allow-list invalid — since the edge judges the socket's peer, and a client
+# on this same machine or on its docker network arrives from the bridge gateway (172.x.0.1), not from 127.0.0.1. An
+# office that needs it names those addresses here. Existing offices keep their own value (the merge adds keys only).
+DBS_ALLOWED_IPS=127.0.0.1/32
 
 # ChatBase - Multi-account WhatsApp chat management
 CHATBASE_BASE_URL=chatbase.${DEPLOYMENT_DOMAIN}
@@ -706,7 +743,7 @@ GLITCHTIP_ENABLE_ORG_CREATION=false
 # DETERMINISTIC DSNs are auto-created on bring-up. Set the *_SENTRY_DSN above from the
 # DSNs it prints (they're stable across `down -v` — derived from GLITCHTIP_SECRET_KEY).
 GLITCHTIP_ADMIN_EMAIL=person5@example.com
-# empty on purpose: `bbox glitchtip push` mints one into .env on first provisioning (DGO-980 —
+# empty on purpose: `dgo glitchtip push` mints one into .env on first provisioning (DGO-980 —
 # the literal that stood here was published with this file)
 GLITCHTIP_ADMIN_PASSWORD=
 GLITCHTIP_ORG_NAME=${BUSINESS_NAME}
@@ -791,6 +828,21 @@ SECURITY_ROUTER_HINTS=
 # what THIS office sends out on purpose beyond platform-base/security/egress.yaml (DGO-1561), marked declared:
 #   "app=pattern pattern; app=pattern" — e.g. "@host=api.anthropic.com claude.ai" for a Claude CLI on the host
 SECURITY_EGRESS_EXTRA=
+# Closed to strangers (PUT /api/closed — the kernel fence harvested from Exampleu's office, 0.4 v040-102): while
+# closed, every address of these countries (ISO codes, comma separated) still reaches the office. Empty = only
+# what signed in within 30 days, the linked offices and what the owner allowed. Exampleu's office sets IL.
+SECURITY_CLOSED_COUNTRIES=
+# ports everyone still reaches while closed; empty = none. 80 lets Let's Encrypt renew the certificates — set it
+# only where port 80 does nothing but redirect (a server office with https-redirect): elsewhere it serves the apps
+SECURITY_CLOSED_OPEN_PORTS=
+# the day's account of the door (digest.py): HH:MM in SECURITY_DIGEST_TZ (SECURITY_DIGEST_HOUR=20, a whole hour,
+# is Exampleu's form and wins when set)
+SECURITY_DIGEST_AT=07:30
+# the office's clock for it; empty = TZ when TZ names a place (not UTC), else Asia/Jerusalem
+SECURITY_DIGEST_TZ=
+# the control group's Telegram bot: its token's home is the slot «security-telegram-bot-token» in «חיבורים ומפתחות»
+# (not this file). SECURITY_TELEGRAM_CHAT pins the group; otherwise a group says /pair <code> to bind.
+SECURITY_TELEGRAM_CHAT=
 
 # browser42 — stealth browser + Playwright MCP + live view
 BROWSER42_BASE_URL=browser42.${DEPLOYMENT_DOMAIN}
@@ -798,8 +850,8 @@ BROWSER42_BASE_URL=browser42.${DEPLOYMENT_DOMAIN}
 # create a container whose cpu limit exceeds the engine's core count, and that single refusal
 # aborts the whole app rather than warning — "range of CPUs is from 0.01 to 4.00, as there are
 # only 4 CPUs available" — leaving a successful build and zero containers. 6 is a ceiling, not a
-# reservation: keep it on a big host, and `bbox run`/`bbox up` lowers it to the host's core count
-# via `bbox_clamp_cpus_to_host` (it rewrites `*_CPUS=` keys in .env, which is why this one is a
+# reservation: keep it on a big host, and `dgo run`/`dgo up` lowers it to the host's core count
+# via `dgo_clamp_cpus_to_host` (it rewrites `*_CPUS=` keys in .env, which is why this one is a
 # key and not a literal).
 BROWSER42_CPUS=6
 # How many tabs the shared office browser holds (the anchor page + task tabs). One sign-in tab per
@@ -807,7 +859,7 @@ BROWSER42_CPUS=6
 # (BROWSER42_MEMORY).
 BROWSER42_MAX_TABS=6
 # The same rule for n8n's database, which was the LAST literal CPU ceiling on the platform: as a
-# literal it could not be sized by a profile nor lowered by a host, so `bbox run` aborted the whole
+# literal it could not be sized by a profile nor lowered by a host, so `dgo run` aborted the whole
 # bring-up on a 2-core machine ("range of CPUs is from 0.01 to 2.00") — measured 2026-09-30 when an
 # office was converged onto a 2-core server. 3 is a ceiling, not a reservation.
 N8N_DB_CPUS=3
@@ -821,13 +873,13 @@ BROWSER42_SCREEN_HEIGHT=800
 # Idle sleep: after this many seconds with no agent verb, no /view session, no tab change and no
 # live task, Chrome exits gracefully (session, cookies and logins stay in the profile) and nothing
 # relaunches it until the next use — an idle headed Chromium otherwise holds ~75% of a core and,
-# under load, crash-restarts itself (measured 2026-09-30). The next MCP call, `bbox b42` verb or
+# under load, crash-restarts itself (measured 2026-09-30). The next MCP call, `dgo b42` verb or
 # /view visit wakes it and --restore-last-session brings the tabs back. Runtime override:
-# `bbox b42 sleep after <seconds>` (data/browser42/settings.json). 0 = never sleep.
+# `dgo b42 sleep after <seconds>` (data/browser42/settings.json). 0 = never sleep.
 BROWSER42_IDLE_SLEEP_S=120
 
-# bina-ds agent.v1 adapter (ai/context/agent-contract.md): where the docker host publishes it. Loopback
-# only by default — `bbox agent` reaches it on 127.0.0.1 from Linux, WSL and the macOS engine alike.
+# bina-ds agent.v1 adapter (context/dgo/agent-contract.md): where the docker host publishes it. Loopback
+# only by default — `dgo agent` reaches it on 127.0.0.1 from Linux, WSL and the macOS engine alike.
 BINA_DS_AGENT_BIND=127.0.0.1
 BINA_DS_AGENT_PORT=3081
 # noVNC password — OPTIONAL extra factor. Leave EMPTY (default) to disable VNC auth:
@@ -945,6 +997,10 @@ SUPABASE_STUDIO_BASE_URL=supabase-studio.${DEV_DOMAIN}
 # minutes (exu101: 388 MB for 2:13 h). Both stream, so memory does not grow with it; disk does: a file holds about
 # twice its size while it is stored (the upload's part, then storage's copy).
 SUPABASE_FILE_SIZE_LIMIT=2147483648
+# «קבצי המחשב» (apps/drive-host, DGO-2683): the host's main directory, shown in «קבצים» as «התיקייה הראשית» beside
+# «תיקיית DGO» (this checkout) — the host user's home that holds the DGO folder, as the host sees it (the HP:
+# /mnt/c/Users/<user>). Empty: the home of whoever runs compose ($HOME).
+DRIVE_HOST_ROOT=
 SUPABASE_STORAGE_BUCKET=default
 # The Supabase dashboard (Studio/kong) login password — apps/supabase/app.json declares it, and its
 # compose defaults it to CHANGE_ME. Generate with: openssl rand -hex 24
@@ -1018,9 +1074,9 @@ OPENHANDS_GEMINI_API_KEY=
 # OpenAI for the Google Workspace agent's image and audio tools (gDriveMcpAgent01). Empty = those tools answer
 # «off» and no file leaves the office: the agent asks the connections service whether THIS key is set before any
 # OpenAI node (DGO-1814). Its own line on purpose — the office's OPENAI_API_KEY is not a yes for this agent. Fill
-# it only on the owner's word, HERE (n8n's credential is seeded from this file at `bbox n8n push`; a key typed on
+# it only on the owner's word, HERE (n8n's credential is seeded from this file at `dgo n8n push`; a key typed on
 # the connections screen opens the gate but never reaches it). Emptying it turns the agent off once connections is
-# recreated (`./bbox up connections`): the gate reads that container's environment.
+# recreated (`./dgo up connections`): the gate reads that container's environment.
 GOOGLE_WORKSPACE_AGENT_OPENAI_API_KEY=
 
 # ── Development Projects ────────────────────────────────────────────────
@@ -1071,7 +1127,7 @@ PRIORITY_TEST_PASS=
 DOCUMENT_AI_SA_EMAIL=
 DOCUMENT_AI_SA_PRIVATE_KEY=
 
-# --- aligned with .env (bbox verify dependencies parity) ---
+# --- aligned with .env (dgo verify dependencies parity) ---
 GOOGLE_VISION_API_KEY=
 SETTINGS_AUTH_USER=settings
 # minted per office by scripts/env-secrets.py: 48 random hex characters
@@ -1139,18 +1195,18 @@ PLANE_S3_SECRET_KEY=
 # The OWNER's login for this Plane. Plane ships no bootstrap: without these, a fresh instance
 # refuses every sign-in until somebody fills in the instance-admin form under /god-mode/ and then
 # creates a workspace by hand. apps/project-pln/hooks/onboard applies bootstrap.yaml instead
-# (declarative, idempotent, and it runs on every `bbox run`), and signs the owner in with these.
+# (declarative, idempotent, and it runs on every `dgo run`), and signs the owner in with these.
 #
 # The email defaults to N8N_OWNER_EMAIL — the same human everywhere in this office. The PASSWORD is
 # deliberately NOT inherited from n8n (that would copy a secret into a second product's database for
 # no gain): leave it empty and the hook mints one INTO THIS FILE on first use, never printing it.
-# Set it by hand only while the instance is still empty, and then run ./bbox run.
+# Set it by hand only while the instance is still empty, and then run ./dgo run.
 PLANE_OWNER_EMAIL=
 PLANE_OWNER_PASSWORD=
 PLANE_OWNER_FIRSTNAME=
 PLANE_OWNER_LASTNAME=
 # One-off hand-over, for an instance that already has an administrator and should belong to someone
-# else: name that person in PLANE_OWNER_EMAIL, set this to 1, and run ./bbox project-pln onboard.
+# else: name that person in PLANE_OWNER_EMAIL, set this to 1, and run ./dgo project-pln onboard.
 # Without it the hook refuses to add or replace an owner — releasing an administrator is not a
 # decision a bring-up may reach on its own. The old admin row is soft-deleted (running again with
 # its address puts it back) and the hand-over is named in the hook's output.
@@ -1215,7 +1271,7 @@ BINA_DS_TRUSTED_HOSTS=
 # handshaking with no error anywhere. Set it when the path blackholes the one flow sourced from
 # 51820 while every other flow from the same machine crosses — measured 2026-10-04 on the macbook,
 # where 51830 handshook in 10 seconds and the link had been dead for 15 hours. See
-# ai/context/connection-status-standard.md §1.
+# context/dgo/connection-status-standard.md §1.
 DGO_WG_PORT=
 # A LISTENING office (one that another office dials after a screen pairing) declares where it is
 # reached: DGO_WG_ENDPOINT is the host/IP the other side dials, DGO_WG_PUBLISH_PORT the UDP port
@@ -1227,7 +1283,7 @@ DGO_WG_ENDPOINT=
 DGO_WG_PUBLISH_PORT=
 DGO_WG_PUBLISH_BIND=
 # A LOCAL office (DEPLOYMENT_DOMAIN empty or localhost) does this for itself: on a machine that can
-# receive a packet, `bbox run` (apps/dgo-extend/hooks/prepare) fills the three keys above with the
+# receive a packet, `dgo run` (apps/dgo-extend/hooks/prepare) fills the three keys above with the
 # machine's LAN address and port 51830 and marks them DGO_WG_AUTO=1 — an address it wrote, which it
 # also follows when the lease moves. DGO_WG_AUTO=0 is yours to write: "this office only dials".
 # An address YOU declared (no DGO_WG_AUTO=1 beside it) is never rewritten, and a public server is

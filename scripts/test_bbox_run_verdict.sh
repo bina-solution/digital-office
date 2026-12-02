@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# test_bbox_run_verdict.sh — how `bbox run` ends (DGO-995): «up.», «up, with problems» (soft, exit 0), «NOT up» (a
+# test_bbox_run_verdict.sh — how `dgo run` ends (DGO-995): «up.», «up, with problems» (soft, exit 0), «NOT up» (a
 # fatal problem, exit 3); the old contract for a caller that asks for it (BBOX_RUN_FATAL_EXIT=0: follow's take,
 # dgo-extend's converge) and for the Android office unit (the only one setting BBOX_ASSUME_DNS_OK); a targeted run;
-# and the item's four call sites pinned. The functions are read out of bbox itself: the test holds the code that runs.
+# and the item's four call sites pinned. The functions are read out of dgo itself: the test holds the code that runs.
 #     bash scripts/test_bbox_run_verdict.sh        (bash only; no docker, no office; scripts/test_bbox_run_contract.py runs it)
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-BBOX="${HERE}/bbox"
+BBOX="${HERE}/dgo"   # the command's file (bbox is its alias since cli-102)
 fns="$(awk '/^run_problem\(\) \{/,/^\}/ {print} /^run_verdict\(\) \{/,/^\}/ {print} /^run_whole_kind\(\)/ {print}' "${BBOX}")"
 [ "$(grep -c '^run_problem() {\|^run_verdict() {\|^run_whole_kind()' <<<"${fns}")" = 3 ] \
-  || { echo "FAIL  bbox no longer defines run_problem, run_verdict and run_whole_kind"; exit 1; }
+  || { echo "FAIL  dgo no longer defines run_problem, run_verdict and run_whole_kind"; exit 1; }
 bad=0
 # case_ <name> <want rc> <want text> <setup…>   (env: FATAL_EXIT, ASSUME, TARGETED)
 case_() {
@@ -55,7 +55,7 @@ case_ "a whole-stack run: the same step is fatal" 3 "NOT up:" \
 TARGETED=1 case_ "…and a targeted run's own build failing is fatal" 3 "NOT up:" 'run_problem fatal "some first-party builds failed (above)"'
 
 # every call site names its kind, and the item's four are fatal (on a whole-stack run)
-pin() { if grep -qE -- "$2" "${BBOX}"; then echo "PASS  $1"; else echo "FAIL  $1 — no line in bbox matches: $2"; bad=1; fi; }
+pin() { if grep -qE -- "$2" "${BBOX}"; then echo "PASS  $1"; else echo "FAIL  $1 — no line in dgo matches: $2"; bad=1; fi; }
 untyped="$(grep -nE 'run_problem +"[^$]' "${BBOX}" || true)"
 [ -z "${untyped}" ] && echo "PASS  every run_problem names its kind" || { echo "FAIL  run_problem without a kind:"; echo "${untyped}"; bad=1; }
 [ "$(grep -cE 'run_problem fatal "some first-party builds failed' "${BBOX}")" = 2 ] && echo "PASS  a failed build is fatal (both build paths)" \

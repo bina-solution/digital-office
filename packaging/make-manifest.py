@@ -22,8 +22,10 @@ WHY THE IMAGE DIGESTS LIVE HERE
 `docker save`/`load` transfers RepoTags but NOT RepoDigests (moby#43570), so a digest cannot be
 carried in the compose file the customer runs — an `image: foo@sha256:...` reference finds no local
 match after `docker load` and reaches for a registry, which is the exact failure an offline bundle
-exists to prevent. Pin digests in the build, ship tags, and attest the digests HERE. This file is
-the only place a digest survives the trip.
+exists to prevent. The repo's compose files pin every third-party image by digest (`name:tag@sha256:…`,
+gate G15, DGO-2540); build-bundle.sh saves each under its tag, make-runtime-compose.py ships the tag,
+and the digest is attested HERE: each `ref` is the image as declared, digest and all, beside the Id of
+what was saved. This file is the only place a digest survives the trip.
 
 Sign with:
     cosign sign-blob --key cosign.key --bundle manifest.sigstore.json \
@@ -72,7 +74,7 @@ def parse_segment(spec):
 
 
 def read_images(path):
-    """Read build-bundle.sh's `<tag>\\t<digest>` output. Comment lines start with #."""
+    """Read build-bundle.sh's `<reference as declared>\\t<image Id>` output. Comment lines start with #."""
     out = []
     for line in pathlib.Path(path).read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -89,7 +91,7 @@ def main() -> int:
     ap.add_argument("--artifact", required=True, type=pathlib.Path)
     ap.add_argument("--segment", action="append", default=[], type=parse_segment)
     ap.add_argument("--images", type=pathlib.Path,
-                    help="the .images.txt written by build-bundle.sh (tag<TAB>digest)")
+                    help="the .images.txt written by build-bundle.sh (reference as declared<TAB>image Id)")
     ap.add_argument("--built-at", default="", help="ISO-8601; the caller stamps it (scripts cannot)")
     ap.add_argument("--out", required=True, type=pathlib.Path)
     args = ap.parse_args()

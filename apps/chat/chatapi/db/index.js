@@ -35,7 +35,7 @@ const SCHEMA = safeSchema(process.env.CHAT_DB_SCHEMA || 'public');
 // There is NO process-wide identity any more. `CHAT_SELF_USER` used to seed one here and every
 // backend defaulted to it, which made "who am I" a property of the container rather than of the
 // request. Identities are now rows in chat_profiles, declared in app.json and reconciled at start by
-// chatapi/engine/bootstrap.js, and each carries a credential. See ai/context/app-engine-pattern.md §2.
+// chatapi/engine/bootstrap.js, and each carries a credential. See context/dgo/app-engine-pattern.md §2.
 
 /**
  * The connection string.

@@ -15,13 +15,13 @@ description: "traefik, the office's door: which ports are open and to whom, TLS 
 |---|---|
 | A Linux server | On every interface, to the whole world |
 | macOS | On the Mac itself only: `localhost:8080` and `localhost:8443`. A phone on the same Wi-Fi network reaches the centre through the Mac's address on port 8080 |
-| Windows | On Windows itself through `localhost`. On the network only in WSL's mirrored network mode, after `bbox.cmd dialable` |
+| Windows | On Windows itself through `localhost`. On the network only in WSL's mirrored network mode, after `dgo.cmd dialable` |
 
 Three more ports are bound to the local address only: 8081, to which the Mac's door hands a phone's connection (the phone itself dials the Mac's address on port 8080); and 5432 and 6379, which pass to the database of [Automations](/en/apps/n8n) and to [Redis](/en/apps/redis), only over an encrypted connection, by name, and from addresses in the `DBS_ALLOWED_IPS` list. A port published on every interface bypasses the computer's firewall, which is why they are bound to the local address.
 
 ## Certificates
 
-- **An office with a public domain** (a name with a dot in `DEPLOYMENT_DOMAIN`): the certificates come from Let's Encrypt, verified through port 80. A request over HTTP is redirected to HTTPS only when [HTTPS redirect](/en/apps/https-redirect) is on. `./bbox onboarding` turns it on on a server with a public address. Without onboarding, or behind NAT, it is off, and every app also answers over HTTP, without encryption. The contact address is `TRAEFIK_ACME_EMAIL`, by default `admin@` at the domain. When the office moves to another domain, this address moves too.
+- **An office with a public domain** (a name with a dot in `DEPLOYMENT_DOMAIN`): the certificates come from Let's Encrypt, verified through port 80. A request over HTTP is redirected to HTTPS only when [HTTPS redirect](/en/apps/https-redirect) is on. `./dgo onboarding` turns it on on a server with a public address. Without onboarding, or behind NAT, it is off, and every app also answers over HTTP, without encryption. The contact address is `TRAEFIK_ACME_EMAIL`, by default `admin@` at the domain. When the office moves to another domain, this address moves too.
 - **A local office** (`localhost`): there are no certificates, because no authority issues a certificate for such a name. The office answers over HTTP.
 
 ## How an app gets an address

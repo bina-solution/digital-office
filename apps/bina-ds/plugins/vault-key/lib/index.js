@@ -71,8 +71,24 @@ export default class VaultCredentialProvider extends LocalCredentialProvider {
       service: config.service,
       cacheSeconds: config.cacheSeconds,
       timeoutMs: config.timeoutMs,
-      log: (message) => ctx.logger.warn(message),
+      // …and on stderr: the harness's warnings do not reach the container log, so the broker's 500 at
+      // 15:38:41Z (DGO-2758) left no line beside the turn it failed
+      log: (message) => { ctx.logger.warn(message); process.stderr.write(`vault-key: ${message}\n`) },
     })
+  }
+
+  /**
+   * Store one reference. Binding it — again — to a connection is how the key sheet says the value behind
+   * that connection was just replaced (adapter/ui.mjs setKey writes the vault, then this): the kept lease
+   * goes, so the next request carries the new key, not the one renewed before it.
+   * @param ref - the credential reference.
+   * @param value - its new stored value.
+   */
+  async set(ref, value) {
+    const result = await super.set(ref, value)
+    const connection = vaultConnectionOf(value)
+    if (connection !== undefined) this.vault.forget(connection)
+    return result
   }
 
   /**

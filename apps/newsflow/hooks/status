@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: status [--json] — the store and the last collection pass:  ./bbox newsflow status
+#: status [--json] — the store and the last collection pass:  ./dgo newsflow status
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 out="$("${SCRIPT_DIR}/_call" GET /api/status)" || exit $?

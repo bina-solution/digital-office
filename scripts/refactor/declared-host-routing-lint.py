@@ -18,8 +18,8 @@ the second half is missing nothing complains until a human opens a browser. This
 whether they agree, at a point where the answer is cheap.
 
 WHO ASKS IT. Only a running stack can answer - the routers are the labels of the containers that
-are up - so no static lane runs this. `bbox run` asks at the end of a whole-stack bring-up (--quiet:
-it speaks only when a host is unrouted) and `bbox baseline` scores it in P3 with the other live
+are up - so no static lane runs this. `dgo run` asks at the end of a whole-stack bring-up (--quiet:
+it speaks only when a host is unrouted) and `dgo baseline` scores it in P3 with the other live
 gates. For six weeks its only caller was `run-gates.py --live`, which nothing invoked: a gate that
 is never asked is not a gate.
 
@@ -237,7 +237,7 @@ def main(argv=None):
         print("  FORWARD_AUTH_EXTERNAL_URL; authentik's follows AUTHENTIK_BASE_URL plus the fixed")
         print("  auth.localhost - so AUTH_EXTERNAL_URL has to name one of those. When it does, the")
         print("  container that carries the router is not running, or is older than the .env it")
-        print("  should follow: `bbox status`, then `bbox run`.")
+        print("  should follow: `dgo status`, then `dgo run`.")
         return 1
     if not a.quiet:
         print("[declared-host-routing-lint] PASS - every declared hostname has a router")

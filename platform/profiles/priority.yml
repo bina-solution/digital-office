@@ -1,0 +1,27 @@
+# Who goes first when the cores are contended — the office's resource priority, in the owner's order (2026-11-27,
+# DGO-2622): «העדיפות העליונה היא הליבה, אחר כך המשתמש בקצה אם הוא משתמש בלשכה, אחר כך זה התקדמות — 4 ערוצים במקביל
+# שפנויים לעבוד ללא הפרעה — ואחר כך זה הדברים המתוזמנים והאוטומציות».
+#
+# Told to the kernel as a CPU WEIGHT (`docker update --cpu-shares`) after every `up`, beside the CPU budget's caps
+# (gate G65, scripts/refactor/cpu-budget-lint.py --apply). A weight never slows anything on an idle machine: it only
+# decides who waits while the cores are full. So a newsflow pass or an n8n worker still runs at once on a quiet HP,
+# and waits behind the core, the person and the lanes on a busy one — scheduled work moves to the quiet minutes by
+# itself, with no clock to keep.
+#
+# A service not named here is `user`. A name is the compose SERVICE (`docker ps --format
+# '{{.Label "com.docker.compose.service"}}'`), the same key the CPU plan uses.
+weights: {core: 4096, user: 2048, progress: 2048, background: 128}
+default: user
+tiers:
+  # what every other part needs to exist: the edge, sign-in, routes, the console, the databases, the links
+  core: [traefik-deployment, https-redirect, forward-auth, office-routes, console, connections, connections-docker-proxy,
+         docker-socket-proxy, redis, machine, security, security-sensor, autoheal, app-management, data-management,
+         computers, notifications, dgo-carry, dgo-extend, dgo-link, dgo-net, db, plane-db, plane-redis, project-pln,
+         n8n-postgres]
+  # the four lanes and whatever carries them
+  progress: [bina-claude, bina-claude-desktop, bina-ds, bina-ds-llm-routes, azaria-group, azaria-group-relay, terminal]
+  # scheduled and automated: runs whenever the cores are free, waits when they are not
+  background: [newsflow, n8n, n8n-webhook, n8n-task-runners, n8n-worker-1, n8n-worker-1-runners, n8n-worker-2,
+               n8n-worker-2-runners, browser42-browser, browser42-task-runner, browser42-task-watchdog, browser42-reaper,
+               follow-runner, dashboard-feed, documents, archify, apitools-asr, telegram, bina-claude-2,
+               bina-claude-2-desktop, studio, meta]

@@ -20,8 +20,8 @@ Two containers on one volume (`bina_claude_home`), four channels on ONE sign-in:
 | Channel | What | Where |
 |---|---|---|
 | UI | **the official Claude Desktop app for Linux** (apt `claude-desktop`), streamed by Selkies | the console tile «קלוד דסקטופ», `/a/bina-claude/` (service `bina-claude-desktop`) |
-| CLI | `./bbox agent --app bina-claude list\|new\|send\|follow\|log\|cancel …`, `./bbox bina-claude status\|signed-in\|ask\|sessions\|show` | any shell of the office, any agent; another office's with `--office` |
-| API | agent.v1 ([agent-contract.md](../../ai/context/agent-contract.md)) over **the desktop app's own sessions** (DGO-1298) | `http://bina-claude:3091` in the office network; `127.0.0.1:3091` on the docker host (service `bina-claude`, the adapter alone) |
+| CLI | `./dgo agent --app bina-claude list\|new\|send\|follow\|log\|cancel …`, `./dgo bina-claude status\|signed-in\|ask\|sessions\|show` | any shell of the office, any agent; another office's with `--office` |
+| API | agent.v1 ([agent-contract.md](../../context/dgo/agent-contract.md)) over **the desktop app's own sessions** (DGO-1298) | `http://bina-claude:3091` in the office network; `127.0.0.1:3091` on the docker host (service `bina-claude`, the adapter alone) |
 | Flow | the office timeline's lane `bina_claude` (`adapter/spans.mjs`, `SPAN_SOURCE_BINA_CLAUDE`) | «כל מקביל» (any-concurrency) |
 
 ## The desktop app, natively (Selkies)
@@ -32,7 +32,7 @@ for Linux containered and served like I serve browser 42 … I'm not sure if VNC
 The app is installed exactly as Anthropic's Linux docs say (their apt repository, key fingerprint
 checked in the build) on linuxserver.io's `baseimage-selkies` (Debian trixie, X11 mode), and runs as the
 image's user `abc` with HOME `/config` = the volume's `desktop` folder, so its Claude Code sessions are
-office data (`./bbox bina-claude sessions`). Its sign-in is kept in a GNOME keyring unlocked at every
+office data (`./dgo bina-claude sessions`). Its sign-in is kept in a GNOME keyring unlocked at every
 start (`desktop/autostart`), so it survives restarts and recreates (measured on Exampleu, 2026-11-09).
 
 Why Selkies over VNC (research on DGO-1074): H.264 decoded by the browser (WebCodecs) over ONE websocket —
@@ -74,7 +74,7 @@ from the checkout, so a fix lands at the container's next restart without a rebu
 - **`bina-claude-open-url`** — the http/https handler (`desktop/bina-claude-browser.desktop`, declared
   into the desktop user's own mimeapps at start, and the same file named by `$BROWSER`, which is what
   this image's generic `xdg-open` falls back to). A sign-in URL opens in **browser42** as a HAND-OFF
-  (`bbox b42 open bina-claude -`, the address on stdin) in a standing tab of the group `claude-signin`
+  (`dgo b42 open bina-claude -`, the address on stdin) in a standing tab of the group `claude-signin`
   — the browser the owner is already signed in to Google in. The hand-off is a record every console
   that shows the office browser reads: the person looking at the Claude tile is switched to the
   browser tile while it is `needed`, and back when it is `done` (DGO-1336; the owner, 2026-11-04: «זה
@@ -90,14 +90,14 @@ from the checkout, so a fix lands at the container's next restart without a rebu
   running app, through its single-instance socket). `claude://` itself therefore stays the app's own
   handler: the answer has to land in the app, and the app is what knows what to do with it.
 
-How it ends: once the app holds a session made AFTER the code was handed to it (`./bbox bina-claude
+How it ends: once the app holds a session made AFTER the code was handed to it (`./dgo bina-claude
 signed-in` exits 0 and the app's claude.ai session cookie is a new one — «sent» is not «signed in»,
 and leftover bytes of an old session are not this sign-in), the hand-off turns `done` and the console
 takes the person back to the app. Otherwise it turns `failed` with a sentence that says which — no
 answer in 25 minutes, the app gone from its display, a code the app did not sign in with, or the
 watcher failing on the way — on the screen the person is looking at. Either way the sign-in's tab is
 closed (its address holds the spent code or Google's state). Every end names its episode — minted by
-the opener for each press and given to `bbox b42 open` — so a watcher that outlived its attempt can
+the opener for each press and given to `dgo b42 open` — so a watcher that outlived its attempt can
 never end a newer one, nor close its tab.
 
 What is never done for him: the Google password, the account choice and the consent are typed and
@@ -113,9 +113,9 @@ place by dots of its own length — no byte moves, nothing else is touched — o
 opened and at every end of it (`bina-claude-open-url --scrub`, which the hop runs). What builds before
 DGO-1336 wrote into the opener's own log is rewritten bare at each press.
 
-If a sign-in does not complete: `./bbox b42 handoff --list` says where it stands, and `docker exec -u abc
+If a sign-in does not complete: `./dgo b42 handoff --list` says where it stands, and `docker exec -u abc
 bina-claude-desktop-hp tail -5 /config/.claude-open-url.log` says whether the URL was opened in the
-browser, and whether the browser answered. `./bbox b42 close claude-signin` closes the sign-in tab.
+browser, and whether the browser answered. `./dgo b42 close claude-signin` closes the sign-in tab.
 
 ### The office, in every desktop session (DGO-1275)
 
@@ -126,7 +126,7 @@ bina-ds». The app's Code sessions get the office with nothing chosen by hand:
   (the launcher keeps the link; `/workspace` is the desktop user's in the image); the app is started there;
 - its `~/.claude/CLAUDE.md` is the office brief, written by `entrypoint.sh` into the desktop's home
   (`/data/desktop`): it is inside the DGO, the office is `/workspace/office`, read `AGENTS.md`, and
-  `./bbox` and `./scripts/dc` run in the app itself — it has the office's docker (DGO-1323);
+  `./dgo` and `./scripts/dc` run in the app itself — it has the office's docker (DGO-1323);
 - its `~/.claude/settings.json` has `/workspace/office` in `permissions.additionalDirectories` and
   `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`, MERGED into whatever the app and its owner keep there:
   every session reaches the office and loads its own CLAUDE.md/AGENTS.md, whatever folder it opened in.
@@ -145,7 +145,7 @@ be that user's: the image gives it to 1000.)
 asks «Trust this workspace?» the first time a folder is chosen — and for every folder a `claude://` link hands
 it, trusted or not, so the driver never sends one. Once `/workspace/office` was chosen and trusted on the New
 page (Exampleu, 2026-11-09, «Saved workspace trust for /workspace/office»), every new session — from the screen
-or from `bbox agent … new` — opens in the office, and the picker shows it as «office». A session elsewhere
+or from `dgo agent … new` — opens in the office, and the picker shows it as «office». A session elsewhere
 still sees the office through the brief and the additional directory.
 
 ## Opened from another office (the HP's Claude on vps1)
@@ -190,7 +190,7 @@ The sign-in is kept in the desktop's GNOME keyring on the same volume, unlocked 
 DGO-1335). Measured on Exampleu (2026-11-09): the app's cookie key («Claude Safe Storage», made at its first
 start) and a probe secret stored the same way were unchanged after a restart, a recreate and a new image.
 
-`./bbox bina-claude signed-in` says whether it is signed in and why not, from its cookie and its own log
+`./dgo bina-claude signed-in` says whether it is signed in and why not, from its cookie and its own log
 (when it last started, whether it was signed in then, a renewal claude.ai refused, the last sign-in
 attempt and how it ended). The cookie leaving the disk while the app runs is NOT a sign-out: the app's own
 start record decides (DGO-1684). Exit 0 = signed in, 3 = signed out, 1 = not running or unknown. A lost
@@ -207,7 +207,7 @@ but `depends_on: service_started` waits for the container, not its entrypoint. T
 A Claude that has lost its account is not idle, it is stuck. On 2026-11-04 07:29 UTC the desktop app lost
 its claude.ai session and stayed signed out for 48 hours: the manager and the group bot that run in it
 stood still, and nothing in the office said a word. The alarm is the adapter's, and it is generic — it
-asks the same `login()` that `bbox bina-claude status` asks (DGO-1347: whether the claude.ai session
+asks the same `login()` that `dgo bina-claude status` asks (DGO-1347: whether the claude.ai session
 cookie is in the app's own store, never a value).
 
 - Every 60 s the adapter reads `login()`. `logged_in === false` **without a break** for
@@ -273,7 +273,7 @@ said in; empty = Asia/Jerusalem, never the container's `TZ`).
 A Claude that has lost its account is not idle, it is stuck. On 2026-11-04 07:29 UTC the desktop app lost
 its claude.ai session and stayed signed out for 48 hours: the manager and the group bot that run in it
 stood still, and nothing in the office said a word. The alarm is the adapter's, and it is generic — it
-asks the same `login()` that `bbox bina-claude status` asks (DGO-1347: whether the claude.ai session
+asks the same `login()` that `dgo bina-claude status` asks (DGO-1347: whether the claude.ai session
 cookie is in the app's own store, never a value).
 
 - Every 60 s the adapter reads `login()`. `logged_in === false` **without a break** for
@@ -344,7 +344,7 @@ turns run in the app, on the owner's account. The adapter runs no Claude of its 
 
 - **Read** — the app's files on the shared volume (`/data/desktop` is the app's HOME): its record of each
   session (`.config/Claude/claude-code-sessions/*/*/local_*.json`), the Claude Code transcript
-  (`.claude/projects/*/<cliSessionId>.jsonl`, translated into the contract's events, so `bbox agent
+  (`.claude/projects/*/<cliSessionId>.jsonl`, translated into the contract's events, so `dgo agent
   follow|log` renders Claude's tool calls and text exactly as it renders Azaria's), and live
   busy/waiting/idle (`.claude/sessions/<pid>.json`; a file older than the running app's `SingletonLock`
   was left by a process that died with an earlier run of the app, and is not live).
@@ -365,29 +365,36 @@ What that means for a caller:
   brief and the additional directory). A `folder=` from outside makes the app ask "Trust this workspace?",
   and that click is the owner's, so the CLI never asks for one.
 - While a call runs the app's screen switches to that session: that IS the proof it is the app's.
-- `bbox agent new` first creates a session and then sends its text; the app has no blank session, so the
+- `dgo agent new` first creates a session and then sends its text; the app has no blank session, so the
   first answer is a `pending-…` id and the first message answers with the app's id.
 - `send` goes only to a session that is idle (or has no Claude Code process). One that is mid-turn is
   refused with 409 `busy`. One whose live status is `waiting` is refused with 409 `waiting`: a question or
   an approval is open on the owner's screen, where the composer's click and Return would land on its
   buttons. A waiting session lists as running, with `waiting_for`, and its turn is not closed while he
-  answers. `bbox agent wait`, then send. Likewise when the composer holds a draft of the owner's
+  answers. `dgo agent wait`, then send. Likewise when the composer holds a draft of the owner's
   (`not-sent`): nothing of his is sent or erased.
 - `cancel` presses Esc only into a running turn: never into a session waiting on the owner (Esc would
   answer him), never while another session runs (Esc goes to the page on screen).
-- A retry of `bbox agent new`'s first message on the same `pending-…` id starts a session again only
+- A retry of `dgo agent new`'s first message on the same `pending-…` id starts a session again only
   when the first try pressed nothing. After `not-confirmed` or `unknown`, it gets the same answer.
-- Not over agent.v1 yet (501, do it on the screen): steer, files, rename, model, fork. Goals, subagents
+- The composer's menus and «add files» (DGO-2575, [COMPOSER-MAP.md](COMPOSER-MAP.md)): `GET /v1/models` is the
+  app's live model catalog, its five run modes and what a new session starts with; `POST …/model {model?, effort?}`
+  and `POST …/mode {mode}` set a going, idle session's menus (`drive model|mode`: the composer's own keys) and answer
+  with what the app's record then says; `POST …/upload?name=` keeps a file beside the app (`.claude/uploads/bina-door/`)
+  and a message's `files` (those receipts) are attached with the app's Ctrl+U before Return. A new session's `mode`
+  goes with its promise and is set on the New page before its first Return (Ctrl+Shift+M); its model and effort stay
+  the app's until that page's Tab order is measured — switched from the first message on.
+- Not over agent.v1 yet (501, do it on the screen): steer, rename, fork, fast mode, Ultracode. Goals, subagents
   and the command list answer empty.
 
 The capability is named `claude-agent`, not `office-agent`: the office agent is whichever app declares
 `office-agent`, picked first by path — and `apps/bina-claude` sorts before `apps/bina-ds`, so the same
-name would have moved every plain `bbox agent` call from Azaria to Claude. It is reached by id instead:
+name would have moved every plain `dgo agent` call from Azaria to Claude. It is reached by id instead:
 `--app bina-claude`.
 
 ## Both ways
 
-- Azaria → Claude: `./bbox agent --app bina-claude new -F "…"` from bina-ds's shell (inside a container
+- Azaria → Claude: `./dgo agent --app bina-claude new -F "…"` from bina-ds's shell (inside a container
   the door is the service, `http://bina-claude:3091`).
-- Claude → Azaria: `./bbox agent list|new|send …` from a desktop session — it has the checkout and the
+- Claude → Azaria: `./dgo agent list|new|send …` from a desktop session — it has the checkout and the
   engine's socket, like bina-ds.

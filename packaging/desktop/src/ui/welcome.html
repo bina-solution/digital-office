@@ -8,38 +8,89 @@
 <link rel="stylesheet" href="shell.css"/>
 </head>
 <body>
-<!-- THE FIRST RUN (DGO-1972): the two ways the app reaches an office. «Connect» takes an address and opens that
-     office's console in this window; «this computer» opens, starts or installs the office that runs here. It is
-     shown again by «another office» (the tray, the rail's +, Ctrl+Shift+N). -->
-<button class="btn back" id="back" hidden></button>
-<main class="welcome">
-  <header class="hello">
-    <div class="logo"><!-- @bina-brand:start --><svg viewBox="53.57 53.57 892.86 892.86" aria-hidden="true" focusable="false"><rect class="t" x="53.57" y="53.57" width="892.86" height="892.86" rx="196.43"/><rect x="267.32" y="276.79" width="71.25" height="71.25" rx="19.24" class="a"/><rect x="267.32" y="419.29" width="71.25" height="285" rx="19.24" class="m"/><path d="M429.06 276.79H675.59A19.24 19.24 0 0 1 694.82 296.02V685.05A19.24 19.24 0 0 1 675.59 704.29H429.06A19.24 19.24 0 0 1 409.82 685.05V296.02A19.24 19.24 0 0 1 429.06 276.79ZM500.31 348.04A19.24 19.24 0 0 0 481.07 367.27V613.8A19.24 19.24 0 0 0 500.31 633.04H604.34A19.24 19.24 0 0 0 623.57 613.8V367.27A19.24 19.24 0 0 0 604.34 348.04Z" class="m"/><rect x="516.7" y="419.29" width="71.25" height="142.5" rx="19.24" class="a"/></svg><!-- @bina-brand:end --></div>
-    <h1 id="title"></h1>
-    <p id="tagline"></p>
-  </header>
-  <section class="choices">
-    <article class="choice">
-      <h2 id="connectTitle"></h2>
-      <p id="connectText"></p>
-      <form id="connectForm" novalidate>
-        <label for="addr" id="addrLabel"></label>
-        <div class="field">
-          <input id="addr" dir="ltr" placeholder="console.example.co.il" autocomplete="url" spellcheck="false" autofocus/>
-          <button class="btn primary" id="connect" type="submit"></button>
+<!-- THE FIRST RUN IS AN INSTALLER (DGO-2510, the owner: «זה פשוט אמור להעביר אותי מסך התקנה רגיל להתקין מקומית על
+     המחשב ורק בסוף להציע גם להתחבר ללשכה מרוחקת זה לא או או»; and on the first draft: «זה נראה מאוד קלודי»). Laid out
+     as an installer is: the brand's column with the steps at the start side, the work in hand beside it, and one bar of
+     buttons at the bottom. Three steps — check, install, ready — and only on «ready», under a hairline, the optional
+     connection to an office that runs elsewhere. «Another office» (tray, rail +, Ctrl+Shift+N) opens that alone. -->
+<div class="setup">
+  <aside class="brand">
+    <div class="mark">
+      <span class="logo"><!-- @bina-brand:start --><svg viewBox="53.57 53.57 892.86 892.86" aria-hidden="true" focusable="false"><rect class="t" x="53.57" y="53.57" width="892.86" height="892.86" rx="196.43"/><rect x="267.32" y="276.79" width="71.25" height="71.25" rx="19.24" class="a"/><rect x="267.32" y="419.29" width="71.25" height="285" rx="19.24" class="m"/><path d="M429.06 276.79H675.59A19.24 19.24 0 0 1 694.82 296.02V685.05A19.24 19.24 0 0 1 675.59 704.29H429.06A19.24 19.24 0 0 1 409.82 685.05V296.02A19.24 19.24 0 0 1 429.06 276.79ZM500.31 348.04A19.24 19.24 0 0 0 481.07 367.27V613.8A19.24 19.24 0 0 0 500.31 633.04H604.34A19.24 19.24 0 0 0 623.57 613.8V367.27A19.24 19.24 0 0 0 604.34 348.04Z" class="m"/><rect x="516.7" y="419.29" width="71.25" height="142.5" rx="19.24" class="a"/></svg><!-- @bina-brand:end --></span>
+      <span class="name"><b id="title"></b><small id="subtitle"></small></span>
+    </div>
+    <ol class="steps" id="steps">
+      <li data-step="check"><span class="n">1</span><span><b id="s1"></b><small id="s1d"></small></span></li>
+      <li data-step="install"><span class="n">2</span><span><b id="s2"></b><small id="s2d"></small></span></li>
+      <li data-step="ready"><span class="n">3</span><span><b id="s3"></b><small id="s3d"></small></span></li>
+    </ol>
+    <p class="brandfoot" id="foot"></p>
+  </aside>
+
+  <main class="work">
+    <button class="btn ghost sm back" id="back" type="button" hidden></button>
+    <div class="scroll">
+
+      <!-- 1 · check: what goes where, measured; what the office brings -->
+      <section class="page" id="pInstall" hidden>
+        <header><h1 id="installTitle"></h1><p id="installText"></p></header>
+        <div class="facts" id="facts"></div>
+        <h2 id="appsTitle"></h2>
+        <ul class="apps" id="apps">
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><span data-w="appMail"></span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg><span data-w="appDocs"></span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span data-w="appFiles"></span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg><span data-w="appMeet"></span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span data-w="appFlows"></span></li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg><span data-w="appAgent"></span></li>
+        </ul>
+        <p class="meta" id="installFine"></p>
+      </section>
+
+      <!-- 2 · installing or starting: the percentage, the bar, each phase with its own minutes, the lines on request -->
+      <section class="page" id="pProgress" hidden>
+        <header><h1 id="progTitle"></h1><p id="progText"></p></header>
+        <div class="run">
+          <div class="bigstat"><b id="pct" dir="ltr"></b><span><span id="progNow"></span><small id="progTime" dir="ltr"></small></span></div>
+          <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="meter"><span id="meterFill"></span></div>
         </div>
-      </form>
-      <p class="said" id="connectSaid" role="status" aria-live="polite"></p>
-    </article>
-    <article class="choice">
-      <h2 id="localTitle"></h2>
-      <p class="state"><span class="dot wait" id="localDot"></span><span id="localState"></span></p>
-      <div><button class="btn primary" id="localBtn" type="button" hidden></button></div>
-      <pre class="lines" id="localLines" hidden></pre>
-    </article>
-  </section>
-  <p class="foot" id="foot"></p>
-</main>
+        <ol class="timeline" id="phases"></ol>
+        <button class="btn ghost sm" id="linesBtn" type="button" aria-expanded="false"></button>
+        <pre class="log" id="localLines" hidden></pre>
+      </section>
+
+      <!-- a stop: where, why, its last lines -->
+      <section class="page" id="pFailed" hidden>
+        <header><h1 id="failTitle"></h1><p id="failText"></p></header>
+        <pre class="log" id="failLines"></pre>
+      </section>
+
+      <!-- 3 · ready: the facts of the install, and — under a hairline, optional — another office -->
+      <section class="page" id="pDone" hidden>
+        <header><h1 id="doneTitle"></h1><p id="doneText"></p></header>
+        <div class="facts" id="doneFacts"></div>
+      </section>
+
+      <section class="page more" id="pConnect" hidden>
+        <header><h2 id="connectTitle"></h2><p id="connectText"></p></header>
+        <form id="connectForm" novalidate>
+          <label for="addr" id="addrLabel"></label>
+          <div class="field">
+            <input id="addr" dir="ltr" placeholder="console.example.co.il" autocomplete="url" spellcheck="false"/>
+            <button class="btn ghost" id="connect" type="submit"></button>
+          </div>
+        </form>
+        <p class="said" id="connectSaid" role="status" aria-live="polite"></p>
+      </section>
+    </div>
+
+    <footer class="bar">
+      <button class="btn primary" id="primaryBtn" type="button"></button>
+      <span class="barnote" id="barNote"></span>
+      <button class="btn ghost" id="secondaryBtn" type="button" hidden></button>
+    </footer>
+  </main>
+</div>
 <script src="i18n.js"></script>
 <script src="welcome.js"></script>
 </body>

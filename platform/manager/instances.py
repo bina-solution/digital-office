@@ -9,7 +9,7 @@
 WHY. The owner, 2026-11-17: «dgo as a operating system supports multi instance of every app so i can runs
 2-3 claude desktops on hp every one with diffrent account and same for other applications».
 
-THE MODEL (the research is on DGO-1920; ai/context/app-instances.md says it in full):
+THE MODEL (the research is on DGO-1920; context/private/docs/app-instances.md says it in full):
   * An app is a TEMPLATE. Its first copy keeps the bare id (`bina-claude`), so nothing that exists moves.
     Every further copy is an INSTANCE with an id of its own: `<app>-<key>` (`bina-claude-2`). The app id and
     the key are kept as two fields (`of`, `key`) and never parsed back out of the id — app ids hold `-`.
@@ -677,7 +677,7 @@ def _sync(check: bool) -> tuple[list[str], list[str]]:
 # ── the state file's block (text surgery, the compiler's way: every comment of the file stays) ─────
 _BLOCK_NOTE = ("# ── app instances («מופעים», DGO-1920): further copies of an app, each with its own containers,\n"
                "# data, address, tile and sign-in. Written by `bbox apps instance add|remove` (and the apps\n"
-               "# screen's «מופע נוסף»); instances/<id>/ is generated from each row. ai/context/app-instances.md.\n")
+               "# screen's «מופע נוסף»); instances/<id>/ is generated from each row. context/private/docs/app-instances.md.\n")
 
 
 @reconcile._under_state_lock

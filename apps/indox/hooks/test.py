@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-indox-test — ONE entrypoint for the INDOX v2 E2E suites (bbox indox test).
+indox-test — ONE entrypoint for the INDOX v2 E2E suites (dgo indox test).
 
 Usage:
-  bbox indox test [all | decide | doc_base | bs | gdoc | pipeline] [--junit <path>]
+  dgo indox test [all | decide | doc_base | bs | gdoc | pipeline] [--junit <path>]
 
 Runs each n8n suite headlessly (REST manual-run from its manual trigger — the proven
 mechanism; the generic start-node regex in indox-trigger-wf misses the '▶ Run …' triggers),
@@ -31,6 +31,8 @@ from xml.sax.saxutils import escape
 # was right; the move left it pointing at apps/indox/, so it looked for apps/indox/.env and
 # died before running a single test.
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import n8n_db  # noqa: E402 — where n8n's database is: its own Postgres, or the platform's sql (DGO-2542)
 # n8n endpoint autodetect — no special env needed anywhere (CI included):
 #   1. INDOX_TEST_BASE/INDOX_TEST_HOST override (escape hatch)
 #   2. http://localhost:5678 (local dev publish)
@@ -63,7 +65,7 @@ def _detect_endpoint():
 # suite key -> (workflow id, expected max runtime seconds)
 SUITES = {
     # [wired in 2026-08-21] indoxV2DecideTest01 has 48 assertions on the decide ladder and
-    # NOTHING RAN IT. It was not in SUITES, so `bbox indox test` could not reach it and CI
+    # NOTHING RAN IT. It was not in SUITES, so `dgo indox test` could not reach it and CI
     # never has. It had been carrying the same broken extract_base_doc seed doc_base died
     # on — asserting a branch it could not reach — and reported nothing, for as long as the
     # seed had been wrong. The cheapest coverage in the estate, unwired.
@@ -105,7 +107,7 @@ SUITES = {
 # label-registry split between public.tag_rules and mailapi /organizer/settings — is a MAIL
 # product defect (issues/mail-label-registry-split.yaml), so the suite now lives with the code
 # that owns the behaviour: blueprint apps/mail/blueprint/n8n/mailOrgTest00001.json, runner
-# `bbox mail test` (apps/mail/hooks/test). What it uniquely proved — labelling of UNLABELLED
+# `dgo mail test` (apps/mail/hooks/test). What it uniquely proved — labelling of UNLABELLED
 # mail — is a mail concern; the INDOX-side half (documents from labelled mail arrive in INDOX)
 # stays covered here by sync_sources' gmail-doc/gmail-bs/gmail-link + proc-gmail-* lanes.
 ORDER = ["decide", "sync_kernel", "sync_sources", "sync_full",
@@ -218,7 +220,7 @@ LEGACY_RETIRED = ("indoxProcessDocument01", "SyncProcGDoc0001", "SyncProcBS00000
 def _max_exec_id():
     """Highest n8n execution id right now — the battery-window fence for the legacy guard."""
     dn = env("DEPLOYMENT_NAME", "owner-laptop")
-    o = subprocess.run(["docker", "exec", f"n8n-postgres-{dn}", "psql", "-U",
+    o = subprocess.run(["docker", "exec", n8n_db.container(dn, ROOT), "psql", *n8n_db.HOST, "-U",
                         env("POSTGRES_USER", "example"), "-d", "n8n", "-t", "-A", "-c",
                         "SELECT coalesce(max(id),0) FROM execution_entity;"],
                        capture_output=True)
@@ -232,7 +234,7 @@ def _legacy_runs_since(start_id):
     """[(workflowId, count)] of retired-processor executions after the fence. Empty = proof."""
     dn = env("DEPLOYMENT_NAME", "owner-laptop")
     wfs = ",".join("'%s'" % w for w in LEGACY_RETIRED)
-    o = subprocess.run(["docker", "exec", f"n8n-postgres-{dn}", "psql", "-U",
+    o = subprocess.run(["docker", "exec", n8n_db.container(dn, ROOT), "psql", *n8n_db.HOST, "-U",
                         env("POSTGRES_USER", "example"), "-d", "n8n", "-t", "-A", "-c",
                         'SELECT "workflowId"||\'|\'||count(*) FROM execution_entity '
                         f'WHERE id>{int(start_id)} AND "workflowId" IN ({wfs}) GROUP BY 1;'],
@@ -248,7 +250,7 @@ def _legacy_runs_since(start_id):
 def fetch_summary(eid):
     """Read the 🏁 Test Summary output (or the failure detail) straight from the n8n DB."""
     dn = env("DEPLOYMENT_NAME", "owner-laptop")
-    o = subprocess.run(["docker", "exec", f"n8n-postgres-{dn}", "psql", "-U",
+    o = subprocess.run(["docker", "exec", n8n_db.container(dn, ROOT), "psql", *n8n_db.HOST, "-U",
                         env("POSTGRES_USER", "example"), "-d", "n8n", "-t", "-A", "-c",
                         f'SELECT data FROM execution_data WHERE "executionId"={int(eid)};'],
                        capture_output=True)
@@ -283,7 +285,7 @@ def dump_state(reason):
     redis queue depth, worker log tail. Works locally and in CI (docker exec; no SSH needed)."""
     dn = env("DEPLOYMENT_NAME", "owner-laptop")
     print(f"[indox-test] ── state dump ({reason}) ──", flush=True)
-    o = subprocess.run(["docker", "exec", f"n8n-postgres-{dn}", "psql", "-U",
+    o = subprocess.run(["docker", "exec", n8n_db.container(dn, ROOT), "psql", *n8n_db.HOST, "-U",
                         env("POSTGRES_USER", "example"), "-d", "n8n", "-t", "-A", "-F", " | ", "-c",
                         'SELECT e.id, w.name, e.status, e."startedAt" FROM execution_entity e '
                         'JOIN workflow_entity w ON w.id=e."workflowId" ORDER BY e.id DESC LIMIT 25;'],
@@ -323,7 +325,7 @@ def bootstrap_localmail():
 
     The retry costs one cheap query per suite and fixes the `all` path, where mail_organizer runs
     second and sync_kernel has already seeded the fixtures. It does NOT fix a single-suite run
-    against a virgin database (`bbox indox test mail_organizer` on a stack that has never run
+    against a virgin database (`dgo indox test mail_organizer` on a stack that has never run
     anything): that suite seeds its own fixtures AFTER this call, so the registry is still empty
     when it appends. Closing that would mean triggering the fixture workflow from here before
     bootstrapping — worth doing if anyone starts running this suite in isolation, and deliberately
@@ -367,7 +369,7 @@ def bootstrap_localmail():
             "print('ok')" % cid)
     import tempfile
     # [tmp-collision 2026-08-24] UNIQUE host temp name, not a fixed /tmp/_lm_labels.json.
-    # bbox.cmd runs this as root (`wsl -u root`), but a file left in /tmp by an earlier
+    # dgo.cmd runs this as root (`wsl -u root`), but a file left in /tmp by an earlier
     # non-root run is owned by that user, and the kernel's fs.protected_regular=1 refuses an
     # O_CREAT open of another user's file in a sticky world-writable dir -- FOR ROOT TOO. The
     # result was an unhandled PermissionError that killed the whole battery in bootstrap,
@@ -407,7 +409,7 @@ def test_mail_connection():
     (`_explicit_connection_required`). Before that guard, a suite mail op with no `connection_id`
     fell through to mailapi's ambient pointer `/data/active.json`, which on this deployment is the
     CLIENT's real Gmail: that is how 148 fixture messages (`sv3s_`/`sv3f_`/`mailorg`, all addressed
-    to @demo.indox) ended up in person52@example.com between 2026-08-05 and 2026-08-09.
+    to @demo.indox) ended up in person27@example.com between 2026-08-05 and 2026-08-09.
 
     So the id is resolved from the LOCAL mail engine's own profiles — the same source
     scripts/ops/e2e-loadtest/provision.py already uses — and anything that is not a
@@ -457,7 +459,7 @@ def wait_for_webhooks():
     dn = env("DEPLOYMENT_NAME", "owner-laptop")
     deadline = time.time() + 300
     while time.time() < deadline:
-        o = subprocess.run(["docker", "exec", f"n8n-postgres-{dn}", "psql", "-U",
+        o = subprocess.run(["docker", "exec", n8n_db.container(dn, ROOT), "psql", *n8n_db.HOST, "-U",
                             env("POSTGRES_USER", "example"), "-d", "n8n", "-t", "-A", "-c",
                             'SELECT "webhookPath" FROM webhook_entity;'], capture_output=True)
         have = set(o.stdout.decode(errors="replace").split())
@@ -568,7 +570,7 @@ def run_suite(ck, key):
         # stall detector: a healthy suite spawns sub-executions constantly. If the max
         # execution id hasn't moved in 120s, the environment is wedged (e.g. task-runner
         # broker not dispatching) — fail LOUDLY now instead of burning the whole budget.
-        o = subprocess.run(["docker", "exec", f"n8n-postgres-{dn}", "psql", "-U",
+        o = subprocess.run(["docker", "exec", n8n_db.container(dn, ROOT), "psql", *n8n_db.HOST, "-U",
                             env("POSTGRES_USER", "example"), "-d", "n8n", "-t", "-A", "-c",
                             "SELECT max(id) FROM execution_entity;"], capture_output=True)
         cur_max = o.stdout.decode(errors="replace").strip()
@@ -583,14 +585,14 @@ def run_suite(ck, key):
             break
         if beats % 3 == 0:  # live heartbeat every ~30s: shows WHERE the run is, so hangs are visible
             # (cur_max vs the previous heartbeat = sub-executions completed since — movement =健)
-            o = subprocess.run(["docker", "exec", f"n8n-postgres-{dn}", "psql", "-U",
+            o = subprocess.run(["docker", "exec", n8n_db.container(dn, ROOT), "psql", *n8n_db.HOST, "-U",
                                 env("POSTGRES_USER", "example"), "-d", "n8n", "-t", "-A", "-F", "|", "-c",
                                 "SELECT status||' '||count(*)||'x '||string_agg(DISTINCT w.name, ',') "
                                 "FROM execution_entity e JOIN workflow_entity w ON w.id=e.\"workflowId\" "
                                 "WHERE e.status IN ('running','new') GROUP BY status;"],
                                capture_output=True)
             act = " ; ".join(x for x in o.stdout.decode(errors="replace").splitlines() if x.strip()) if o.stdout else ""
-            oe = subprocess.run(["docker", "exec", f"n8n-postgres-{dn}", "psql", "-U",
+            oe = subprocess.run(["docker", "exec", n8n_db.container(dn, ROOT), "psql", *n8n_db.HOST, "-U",
                                  env("POSTGRES_USER", "example"), "-d", "n8n", "-t", "-A", "-c",
                                  "SELECT count(*) FROM execution_entity WHERE status='error';"],
                                 capture_output=True)
@@ -796,7 +798,7 @@ def _reset_test_instance():
     deadline = time.time() + 600
     while time.time() < deadline:
         time.sleep(5)
-        o = subprocess.run(["docker", "exec", f"n8n-postgres-{dn}", "psql", "-U",
+        o = subprocess.run(["docker", "exec", n8n_db.container(dn, ROOT), "psql", *n8n_db.HOST, "-U",
                             env("POSTGRES_USER", "example"), "-d", "n8n", "-t", "-A", "-c",
                             f"SELECT status FROM execution_entity WHERE id={eid};"],
                            capture_output=True)
@@ -875,7 +877,7 @@ def _run_battery():
             SUITES[k] = (SUITES[k][0], int(SUITES[k][1] * scale))
         a = a[:i] + a[i + 2:]
     pos = [x for x in a if not x.startswith("--") and x != jpath]
-    # multiple suites allowed: `bbox indox test doc_base pipeline` (was silently running only the first)
+    # multiple suites allowed: `dgo indox test doc_base pipeline` (was silently running only the first)
     keys = ORDER if (not pos or "all" in pos) else pos
     for k in keys:
         if k not in SUITES:

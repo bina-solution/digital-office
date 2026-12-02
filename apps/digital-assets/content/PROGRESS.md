@@ -22,8 +22,8 @@ session's memory.
 | The plan: 343 pieces (35 flagships, 231 project profiles, 77 more), each with its Plane item | [assignments.yaml](assignments.yaml) |
 | The written pieces | `content/<type>/<slug>.he.md` |
 | The writer→editor workflow | [workflow.js](workflow.js) |
-| What is done and what is left | `./bbox digital-assets content-status` (or `python3 content/status.py`) |
-| Into digital assets, as drafts, idempotently | `./bbox digital-assets content [--dry-run] [--activate]` |
+| What is done and what is left | `./dgo digital-assets content-status` (or `python3 content/status.py`) |
+| Into digital assets, as drafts, idempotently | `./dgo digital-assets content [--dry-run] [--activate]` |
 | The types, as blueprints | `blueprints/content-library.yaml`, `content-article`, `-project`, `-tutorial`, `-comparison`, `-directory`, `-news`, `-report`, `-post`, `-glossary` |
 
 **The house style.** The first three pieces were reviewed: `tutorial/install-dgo-with-claude`,
@@ -62,12 +62,12 @@ They write straight into this directory. Progress is committed and pushed to `dg
 1. **Check out** branch `dgo-pair` of `bina-solution/digital-office`, and pull it.
 2. **See what is left:**
    - `python3 apps/digital-assets/content/status.py`. It needs PyYAML (`pip install pyyaml`).
-   - On an office, `./bbox digital-assets content-status` does the same inside the engine.
+   - On an office, `./dgo digital-assets content-status` does the same inside the engine.
 3. **Write the remaining jobs.** In Claude Code there, paste the prompt below.
 4. **Commit and push only `apps/digital-assets/content/`** to `dgo-pair` (pull first if it moved). One
    commit per batch is fine.
 5. **Import on the office that runs digital assets** (today the MacBook):
-   `git pull && ./bbox digital-assets content`. It adds a draft version only for files that changed.
+   `git pull && ./dgo digital-assets content`. It adds a draft version only for files that changed.
    Activate only after review: `--activate`.
 
 The prompt for the cloud session:

@@ -39,7 +39,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 APP_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 FV_DIR="${APP_DIR}/feature-validation"
-[ -f "${REPO_ROOT}/bbox" ] && [ -d "${FV_DIR}" ] || {
+[ -f "${REPO_ROOT}/dgo" ] && [ -d "${FV_DIR}" ] || {
   echo "apitools test: REPO_ROOT does not look like the repo root (${REPO_ROOT})." >&2
   echo "  This hook resolves it as \${SCRIPT_DIR}/../../.. — if the file moved, fix the depth." >&2
   exit 2

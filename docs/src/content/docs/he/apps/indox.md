@@ -49,9 +49,9 @@ description: "INDOX, קליטת המסמכים הכספיים של העסק: מ�
 
 | פקודה | מה היא עושה |
 |---|---|
-| `./bbox indox sync state --instance=<id>` | הסנכרונים של מופע: מה הם מחזיקים |
-| `./bbox indox doc-trace <id>` | הדרך המלאה של מסמך אחד |
-| `./bbox indox test` | הבדיקות, תמיד על המופע `test` |
+| `./dgo indox sync state --instance=<id>` | הסנכרונים של מופע: מה הם מחזיקים |
+| `./dgo indox doc-trace <id>` | הדרך המלאה של מסמך אחד |
+| `./dgo indox test` | הבדיקות, תמיד על המופע `test` |
 
 תמיד נותנים מופע. בלי `--instance`, חלק מהפקודות בוחרות לבד את המופע של הלקוח.
 

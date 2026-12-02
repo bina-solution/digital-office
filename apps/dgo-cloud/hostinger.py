@@ -1,7 +1,7 @@
 """dgo-cloud.hostinger — the compute provider: buy a VPS, set it up with our install script, fence it, let it go.
 
 Every path and field is from Hostinger's own OpenAPI spec (developers.hostinger.com/openapi/openapi.json, read
-2026-11-14; research_notes/DGO cloud 2026-11-15/hostinger-api.md). Bearer token from hPanel → Profile → API; 90
+2026-11-14; context/private/research/DGO cloud 2026-11-15/hostinger-api.md). Bearer token from hPanel → Profile → API; 90
 requests a minute (we make a handful per node).
 
   create(name, script)  POST /api/vps/v1/post-install-scripts   (≤ 48 KB, runs once as /post_install, its output in

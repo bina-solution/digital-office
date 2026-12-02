@@ -71,7 +71,7 @@ except (file, node) pairs named in the registry's `delete_allowlist`:
 
 WHAT THIS GATE DOES NOT COVER — read this before trusting a green.
   * It is STATIC. It reads committed blueprint JSON. It cannot see what a workflow currently
-    active in n8n contains, and `bbox n8n pull` is the only thing that reconciles the two.
+    active in n8n contains, and `dgo n8n pull` is the only thing that reconciles the two.
   * It polices DELETE and UPDATE (UPDATE added 2026-08-07). It does NOT police INSERT — a
     fixture INSERT that writes a row carrying no registered marker is invisible here, and that
     is not hypothetical: the `proc-gdoc`/`proc-bs` lanes write documents into the client table

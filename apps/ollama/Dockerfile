@@ -12,7 +12,7 @@
 # The version's DEFAULT is here and only here, so `bbox` and CI build the same. An office that needs another
 # declares it in its own .env (OLLAMA_VERSION — a model that needs a newer release, DGO-1819): compose passes that, or
 # an empty value, and an empty one means this default — never a second copy of the number in compose.
-FROM ubuntu:24.04 AS fetch
+FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b AS fetch
 ARG OLLAMA_VERSION=
 ARG OLLAMA_DEFAULT=0.40.6
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
@@ -33,7 +33,7 @@ RUN v="${OLLAMA_VERSION:-${OLLAMA_DEFAULT}}" \
  && find /out/lib/ollama -iname '*vulkan*' | grep -q . \
  && du -sh /out/lib/ollama/* | sort -h | tail -5
 
-FROM ubuntu:24.04
+FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libvulkan1 mesa-vulkan-drivers \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=fetch /out/bin/ollama /usr/bin/ollama

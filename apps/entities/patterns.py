@@ -1,4 +1,4 @@
-"""patterns — what an entity is, and the roles («דפוסים») it can hold (DGO-2101, ai/context/business-domains.md).
+"""patterns — what an entity is, and the roles («דפוסים») it can hold (DGO-2101, context/private/docs/business-domains.md).
 
 An ENTITY is a person or an organization the business deals with — everyone but the business itself, which is
 «זהות» (digital-assets, brand.v1). Its own fields are the ones every role needs (a name, how to reach it). A ROLE

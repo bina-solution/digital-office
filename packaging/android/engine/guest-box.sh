@@ -111,7 +111,7 @@ docker info >/dev/null 2>&1 || { echo "guest-box.sh: the box's Docker did not st
 git config --global --add safe.directory '*'   # the checkout is the runner's user's; the box is root
 
 # Every image the office runs, for arm64, with the .env and collection the guest's first boot makes: its
-# own (the ones bbox builds: console, connections, machine…) built here through the handler, and the
+# own (the ones dgo builds: console, connections, machine…) built here through the handler, and the
 # public ones (traefik, the databases…) pulled for arm64 — guest.sh unpacks them all into the guest's
 # image store, so the phone neither builds, pulls nor unpacks one under emulation.
 s=$(date +%s)
@@ -149,8 +149,28 @@ for i in ${all}; do
   a="$(docker image inspect -f '{{.Architecture}}' "${i}" 2>/dev/null || true)"
   [ "${a}" = "${GUEST_ARCH}" ] || { echo "guest-box.sh: ${i} is ${a:-not here}, not ${GUEST_ARCH}" >&2; exit 1; }
 done
+# SAVED BY THE TAG. A public image is pinned `name:tag@sha256:…` (gate G15), and `docker save` of a digest
+# reference writes the image with no name at all (moby#43570: save/load carries tags, never digests). So each
+# pinned image is tagged with its tag and saved by it, and its digest reference — the RepoDigest this box's
+# pull recorded — goes beside the tar with the image's Id: guest.sh gives the guest's store those references,
+# and the office's own compose finds `name:tag@sha256:…` there instead of pulling it again under emulation.
+save=""
+: > "${work}/images.digests"
+for i in ${all}; do
+  case "${i}" in
+    *@sha256:*)
+      r="$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "${i}" | grep -F "@${i##*@}" | head -n 1 || true)"
+      id="$(docker image inspect -f '{{.Id}}' "${i}" 2>/dev/null || true)"
+      [ -n "${r}" ] && [ -n "${id}" ] || { echo "guest-box.sh: ${i} has no digest reference in this box's store" >&2; exit 1; }
+      docker tag "${i}" "${i%@*}"
+      printf '%s\t%s\n' "${r}" "${id}" >> "${work}/images.digests"
+      save="${save} ${i%@*}" ;;
+    *) save="${save} ${i}" ;;
+  esac
+done
+echo "pinned by digest: $(grep -c . "${work}/images.digests" || true) of $(echo ${all} | wc -w)"
 # shellcheck disable=SC2086 — a list of image names
-docker save -o "${work}/images.tar" ${all}
+docker save -o "${work}/images.tar" ${save}
 ls -la "${work}/images.tar"; echo "$(echo ${all} | wc -w) images in $(( $(date +%s) - s )) s"
 # the box's Docker is done. A store in <work> goes (room for the disk and its packing); the kept one stays,
 # and its size is what the next job counts as room it already has — dropped past 15 GB, so it never grows
@@ -175,9 +195,10 @@ cp /etc/resolv.conf /run/systemd/resolve/stub-resolv.conf
 cp /etc/resolv.conf /run/systemd/resolve/resolv.conf
 
 s=$(date +%s)
-DGO_GUEST_IMAGES="${work}/images.tar" bash "${src}/packaging/android/engine/guest.sh" "${work}/dgo-guest-${GUEST_ARCH}.img"
+DGO_GUEST_IMAGES="${work}/images.tar" DGO_GUEST_IMAGE_DIGESTS="${work}/images.digests" \
+  bash "${src}/packaging/android/engine/guest.sh" "${work}/dgo-guest-${GUEST_ARCH}.img"
 echo "made in $(( $(date +%s) - s )) s"
-rm -f "${work}/images.tar"
+rm -f "${work}/images.tar" "${work}/images.digests"
 # xz, the smallest the phone reads (the zstd program beside QEMU reads .xz; Java's framework has no reader
 # for either): the whole office, every image in it, inside one APK under GitHub's 2 GB a file (gzip -6 left
 # 1.13 GB of public images no room: measured from their registries, 2026-11-01). As many threads as the

@@ -26,10 +26,10 @@ Every install of the office installs Docker 28.5.2 and pins it.
 docker version
 ```
 
-`./bbox install debian` checks the version: if a Docker other than 28 is installed, it stops and says so. To replace it (the containers stop, the data is kept):
+`./dgo install debian` checks the version: if a Docker other than 28 is installed, it stops and says so. To replace it (the containers stop, the data is kept):
 
 ```bash
-BBOX_REPLACE_DOCKER=1 ./bbox install debian
+BBOX_REPLACE_DOCKER=1 ./dgo install debian
 ```
 
 ## Memory and disk
@@ -46,21 +46,21 @@ On kernel 7.0.0-42 and later, `postgres` does not start because of AppArmor.
 To check:
 
 ```bash
-./bbox apparmor status
+./dgo apparmor status
 ```
 
 To fix it (this changes the computer's policy, and the computer's owner decides on it):
 
 ```bash
-sudo ./bbox apparmor install
+sudo ./dgo apparmor install
 ```
 
 ## A Linux laptop
 
-A laptop can overheat, sleep or freeze. `./bbox run` says so when it finds a battery. To check:
+A laptop can overheat, sleep or freeze. `./dgo run` says so when it finds a battery. To check:
 
 ```bash
-./bbox host-power status
+./dgo host-power status
 ```
 
 ## See also

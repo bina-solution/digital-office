@@ -2,7 +2,7 @@
   "name": "bina-solutions-nodes",
   "version": "0.1.0",
   "description": "Nodes for operations in Bina Solutions Ecosystem",
-  "license": "MIT",
+  "license": "AGPL-3.0-or-later",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "prepare": "npm run build"

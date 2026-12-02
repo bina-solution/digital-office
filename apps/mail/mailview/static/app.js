@@ -2732,9 +2732,12 @@ function waitOauth(provs, prov, m, before) {
     $("#cwBody").querySelector("[data-back]").onclick = () => stepMethod(provs, prov);
   };
   window.addEventListener("message", CW_MSG);
+  // A failing ask counts too, and the last one falls through to «no approval came» (a lapsed sign-in or a mail
+  // service down used to keep it asking forever, DGO-2229) —
+  // poll: transient — the account's sign-in, about three minutes at most
   CW_TIMER = setInterval(async () => {
     tries++;
-    let d; try { d = await jf("api/connections", { silent: true }); } catch (e) { return; }
+    let d; try { d = await jf("api/connections", { silent: true }); } catch (e) { if (tries <= 60) return; d = {}; }
     const list = d.connections || [];
     const fresh = list.find(c => !before.has(c.id) && c.protocol === m.protocol);
     if (fresh) { cwStop(); CONN.list = list; CONN.active = d.active || CONN.active; renderConnList(); return stepVerify(provs, prov, m, fresh); }

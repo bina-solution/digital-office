@@ -49,7 +49,7 @@ B() { HEAVY_HOLD_PIDFILE="${TMP}/b.pid" bash "${HH}" "$@"; }
 admit() {
   env -u BBOX_HEAVY_HELD -u BBOX_HEAVY_FD BBOX_HEAVY_WAIT=0 bash -c "
     . '${ROOT}/scripts/lib.sh' >/dev/null 2>&1; REPO_ROOT='${TMP}'
-    ( heavy_admit 'a bbox job' 0 ) >/dev/null 2>&1 && echo admitted || ( heavy_admit 'a bbox job' 0 ) 2>&1 | tail -1" 2>/dev/null
+    ( heavy_admit 'a dgo job' 0 ) >/dev/null 2>&1 && echo admitted || ( heavy_admit 'a dgo job' 0 ) 2>&1 | tail -1" 2>/dev/null
 }
 
 # 1. a free slot is taken at once, and the lock and the holder line are made world-writable
@@ -62,7 +62,7 @@ A start "${RUN}-A ci gates-hosted" 30 2>"${TMP}/a.err"; rc=$?
   || no "modes: heavy $(stat -c %a "${HEAVY_LOCKS}/heavy" 2>/dev/null), heavy.holder $(stat -c %a "${HEAVY_LOCKS}/heavy.holder" 2>/dev/null)"
 case "$(A status)" in "${RUN}-A ci gates-hosted | pid "*) ok "status names the holder" ;; *) no "status: $(A status)" ;; esac
 
-# 2. heavy_admit (every bbox heavy job) sees the slot busy, and says who holds it
+# 2. heavy_admit (every dgo heavy job) sees the slot busy, and says who holds it
 case "$(admit)" in *"held by: ${RUN}-A ci gates-hosted"*) ok "heavy_admit finds the slot busy and names the holder" ;;
   *) no "heavy_admit while held: $(admit)" ;; esac
 

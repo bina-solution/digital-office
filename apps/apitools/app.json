@@ -124,6 +124,18 @@
     }
   ],
   "compose": "docker-compose.yml",
+  "parts": [
+    {
+      "id": "apitools-asr",
+      "services": ["apitools-asr"],
+      "title": {"he": "תמלול דיבור", "en": "Speech to text"},
+      "summary": {
+        "he": "מנוע התמלול (Whisper ו-ivrit.ai על torch, יותר מג'יגה). משרד חדש בלעדיו; הוא עולה עם פגישות (meet), שמשתמשות ביכולת speech.",
+        "en": "The transcription engine (Whisper and ivrit.ai on torch, over a gigabyte). A new office runs without it; it comes on with Meet, which uses the speech capability."
+      },
+      "serves": ["speech"]
+    }
+  ],
   "agent": {
     "context": "AGENT.md",
     "order": 36

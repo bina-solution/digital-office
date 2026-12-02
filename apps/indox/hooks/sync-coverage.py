@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sync node-coverage gate (ai/context/archive/indox-pre-2026-09/sync-v3-plan.md §5d).
+"""sync node-coverage gate (context/private/docs/archive/indox-pre-2026-09/sync-v3-plan.md §5d).
 
 100% NODE coverage, enforced mechanically: for each sync workflow, every node in the
 repo blueprint must appear in the executed runData of at least one execution in the window.
@@ -27,6 +27,8 @@ if hasattr(sys.stdout, "reconfigure"):  # windows consoles default to cp125x
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import n8n_db  # noqa: E402 — where n8n's database is: its own Postgres, or the platform's sql (DGO-2542)
 WF_DIR = os.path.join(ROOT, "apps", "indox", "blueprint", "n8n")
 
 #: PROFILES - one gate, two workflow sets. sync-v3 has had node coverage since the plan (5d);
@@ -87,8 +89,11 @@ def env(k, d=""):
 
 def psql(sql):
     dn = env("DEPLOYMENT_NAME", "bina-deployment")
-    cmd = ["docker", "exec", "n8n-postgres-" + dn, "sh", "-c",
-           'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -F "\t" -c ' + json.dumps(sql)]
+    # n8n's database where the office keeps it, with n8n's role from .env (the platform's sql has POSTGRES_* of its
+    # own) — and over 127.0.0.1, which both servers trust (scripts/n8n_db.py, DGO-2542)
+    cmd = ["docker", "exec", "-e", "POSTGRES_USER=" + env("POSTGRES_USER", "example"),
+           "-e", "POSTGRES_DB=" + env("POSTGRES_DB", "n8n"), n8n_db.container(dn, ROOT), "sh", "-c",
+           'psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -F "\t" -c ' + json.dumps(sql)]
     out = subprocess.run(cmd, capture_output=True, timeout=120).stdout
     return (out or b"").decode("utf-8", errors="replace")
 

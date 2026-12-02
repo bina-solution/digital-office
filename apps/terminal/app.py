@@ -102,7 +102,7 @@ def _call(method: str, path: str, body: dict | None = None,
                              headers=headers or None)
     except requests.RequestException as e:
         return 502, {"error": "שירות המחשבים אינו עונה", "detail": str(e),
-                     "action": "בדוק שמחשבים למעלה (מסך «מחשבים» או bbox status)."}
+                     "action": "בדוק שמחשבים למעלה (מסך «מחשבים» או dgo status)."}
     try:
         data = r.json() if r.content else {}
     except ValueError:

@@ -6,14 +6,14 @@
     python3 scripts/refactor/heredoc-substitution-lint.py --files      # list what it reads
     python3 scripts/refactor/heredoc-substitution-lint.py --file PATH  # judge one file (a proof run)
 
-WHY THIS EXISTS. `bbox help` prints its help out of `usage()`, one `cat <<EOF` — UNQUOTED, because the
+WHY THIS EXISTS. `dgo help` prints its help out of `usage()`, one `cat <<EOF` — UNQUOTED, because the
 help text names `${c1}`, `${c0}` and `${DN}` and those have to expand. What an unquoted here-document
 does is not only expand: it RUNS. One line of that help text, written the way a person writes a
 filename inside a sentence — ITSELF declares a `hooks/update` and is handed to that door instead — was
 therefore a COMMAND SUBSTITUTION, executed every time anyone asked bbox for help: `./bbox: line 478:
 hooks/update: No such file or directory` on stderr, and the help line printed with the word missing
 (measured 2026-10-24). `hooks/update` happened not to exist; an app's own `hooks/update` — the very
-thing that sentence is about — WOULD have been run by an unrelated `bbox help`, with whatever
+thing that sentence is about — WOULD have been run by an unrelated `dgo help`, with whatever
 arguments and environment the caller had. Nothing read a help screen for code, because a help screen
 is not code: that is the defect — a heredoc makes it code while looking exactly like text.
 
@@ -30,7 +30,7 @@ silently turns every later line into text that runs.
 SCOPE. `bbox`, every shell file under `scripts/`, `platform-base/` and `apps/` — where "shell file" is
 a `*.sh`, or a file with NO extension whose shebang names a shell (`scripts/dc`, and the 106
 `apps/*/hooks/*` + `platform-base/*/hooks/*` with no suffix, which is exactly where the defect above
-was born: `apps/n8n/hooks/pull` carried two of these bodies). `bbox.cmd` is batch and is not one.
+was born: `apps/n8n/hooks/pull` carried two of these bodies). `dgo.cmd` is batch and is not one.
 **A scan that finds no file FAILS**: green and blind look alike (the lesson of G42's
 re-pointing, which passed on zero files for seven weeks).
 
@@ -140,9 +140,10 @@ def shell_shebang(p: pathlib.Path) -> bool:
 
 
 def shell_files() -> list[pathlib.Path]:
-    """bbox + every shell file of scripts/, platform-base/ and apps/ — the gate's denominator."""
+    """dgo (the command; bbox is its one-line alias) + every shell file of scripts/, platform-base/ and apps/ — the
+    gate's denominator."""
     found: list[pathlib.Path] = []
-    cmd = REPO / "bbox"
+    cmd = REPO / "dgo"
     if cmd.is_file():
         found.append(cmd)
     for tree in ("scripts", "platform-base", "apps"):

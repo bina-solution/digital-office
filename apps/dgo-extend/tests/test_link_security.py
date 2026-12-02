@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """test_link_security — §9 of the pairing contract, as tests (DGO-49).
 
-`ai/context/dgo-pairing-contract.md` §E writes down what a `kind: paired` office may READ and DO in
+`context/dgo/dgo-pairing-contract.md` §E writes down what a `kind: paired` office may READ and DO in
 the office that holds its record, and each of its facts names the test that guards it. Four of those
 claims were carried by prose and by one boundary check (`pair_contract.py`'s §9 block, which is about
 the SERVING office's `serve:` map and nothing else). This file turns the rest into tests — one
@@ -665,8 +665,8 @@ def c_door_with_no_tile_is_narrow():
     if head.get("x-dgo-office") != ["vps1"]:
         problems.append(f"the service is told which office called, got {head.get('x-dgo-office')}")
     # An app keeps the forwarding headers it always had — the change is the door's alone
-    kept = door_mod.Door.rewrite(b"GET / HTTP/1.1\r\nHost: drive\r\nX-Forwarded-For: 93.184.216.7\r\n\r\n", "")
-    if b"X-Forwarded-For: 93.184.216.7" not in kept:
+    kept = door_mod.Door.rewrite(b"GET / HTTP/1.1\r\nHost: drive\r\nX-Forwarded-For: 93.184.216.3\r\n\r\n", "")
+    if b"X-Forwarded-For: 93.184.216.3" not in kept:
         problems.append("an app's route must keep X-Forwarded-For as before")
     # A registry's door (DGO-2123, the image store's, given on `/v2/`): every blob and every pinned manifest is asked
     # by DIGEST, `/v2/<name>/blobs/sha256:<hex>`. A colon inside a path segment is RFC 3986's own pchar, and the
@@ -1768,6 +1768,10 @@ def c_wireguard_udp_is_the_only_public_port():
 #: answered by the door and 404'd at the edge until the rule named it (2026-11-01, ac1fbcc1).
 DOOR_RULE = re.compile(r"^Host\(`\$\{DGO_LINK_HOST:-link\.localhost\}`\) && \(Path\(`/carry`\) \|\| "
                        r"Path\(`/relay`\) \|\| Path\(`/join`\) \|\| PathPrefix\(`/join/`\)\)$")
+#: …and its one twin, the door's FORMER name (DGO-2013): an office that moved keeps serving the SAME four paths at
+#: the name its peers still dial (a websocket relay, which no redirect carries). Closed by default, no resolver.
+DOOR_FORMER_RULE = re.compile(r"^Host\(`\$\{DGO_LINK_HOST_FORMER:-link-former\.invalid\}`\) && \(Path\(`/carry`\) \|\| "
+                              r"Path\(`/relay`\) \|\| Path\(`/join`\) \|\| PathPrefix\(`/join/`\)\)$")
 
 
 @claim("§9 · the link door at the edge answers a carrier, another pair's relay, a join and its state — on TLS, "
@@ -1777,7 +1781,8 @@ def c_the_link_door_is_three_paths():
     its pair through ONE route at that office's edge. It has no sign-in in front of it on purpose — a
     machine with no screen cannot sign in — so what it admits must be what a KEY admits, and nothing it
     answers may be the app's own API. Read from the three places that decide it: the compose labels
-    (one router, the four paths, websecure only, onto the door's unpublished port), the app's public
+    (one router, the four paths, websecure only, onto the door's unpublished port — and since DGO-2013 its one
+    twin at the door's former name, the same paths onto the same service, with no resolver), the app's public
     join router (two routes), and the door's own path switch, which 404s everything else whatever the
     edge's rule says (carrier/ws_test.go: TestTheDoorAnswersItsThreePathsAndNothingElse)."""
     problems = []
@@ -1787,19 +1792,30 @@ def c_the_link_door_is_three_paths():
     routers = {}
     for svc, spec in services.items():
         for label in (spec or {}).get("labels") or []:
-            m = re.match(r"^traefik\.http\.routers\.([a-z0-9-]+)\.(rule|entrypoints|tls|service)=(.*)$", str(label))
+            # any router name, and keys in any case: traefik reads label keys without regard to case, so a third router
+            # named `Evil` or `evil_x`, or a `…tls.certResolver`, must count (the DGO-2013 second reader's probes)
+            m = re.match(r"^traefik\.http\.routers\.([^.=]+)\.(rule|entrypoints|tls|service)=(.*)$", str(label), re.I)
             if m:
-                routers.setdefault((svc, m.group(1)), {})[m.group(2)] = m.group(3)
+                routers.setdefault((svc, m.group(1)), {})[m.group(2).lower()] = m.group(3)
             if str(label).startswith("traefik.") and svc != "dgo-net":
                 problems.append(f"{svc} carries an edge label ({label}) — the link door is dgo-net's alone")
-    if list(routers) != [("dgo-net", "dgo-extend-link-door")]:
-        problems.append(f"the link adds exactly ONE edge router, the door on dgo-net, got {list(routers)}")
+    if list(routers) != [("dgo-net", "dgo-extend-link-door"), ("dgo-net", "dgo-extend-link-door-former")]:
+        problems.append(f"the link adds exactly TWO edge routers, the door on dgo-net and its former name's twin "
+                        f"(DGO-2013), got {list(routers)}")
     door = routers.get(("dgo-net", "dgo-extend-link-door")) or {}
     if not DOOR_RULE.match(door.get("rule") or ""):
         problems.append(f"the door's rule is its host and the four paths, nothing wider: {door.get('rule')!r}")
     if door.get("entrypoints") != "websecure" or door.get("tls") != "true":
         problems.append(f"the door is served on TLS only (websecure), got {door}")
+    twin = routers.get(("dgo-net", "dgo-extend-link-door-former")) or {}
+    if not DOOR_FORMER_RULE.match(twin.get("rule") or ""):
+        problems.append(f"the former name's twin is that name and the same four paths, nothing wider: {twin.get('rule')!r}")
+    if (twin.get("entrypoints"), twin.get("tls"), twin.get("service")) != ("websecure", "true", "dgo-extend-link-door"):
+        problems.append(f"the twin is the SAME door, on TLS only (websecure, service dgo-extend-link-door), got {twin}")
     labels = [str(x) for x in (services.get("dgo-net") or {}).get("labels") or []]
+    if any(x.lower().startswith("traefik.http.routers.dgo-extend-link-door-former.tls.certresolver") for x in labels):
+        problems.append("the twin orders no certificate: the former name's is the stored one (and a closed "
+                        "`link-former.invalid` must never reach Let's Encrypt)")
     if f"traefik.http.services.dgo-extend-link-door.loadbalancer.server.port={door_port}" not in labels:
         problems.append(f"the edge hands the door to its own listener ({net.DOOR_LISTEN}), got {labels}")
     for svc, spec in services.items():

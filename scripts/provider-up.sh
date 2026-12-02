@@ -4,8 +4,8 @@
 #
 #     bash scripts/provider-up.sh <root> <app id> <seconds> <service>…
 #
-# The one implementation of that step for the two doors that bring a provider up without a whole `bbox run`:
-#   * `bbox update <app>` (scripts/app-update.sh) SOURCES this file, for a provider the checkout newly requires
+# The one implementation of that step for the two doors that bring a provider up without a whole `dgo run`:
+#   * `dgo update <app>` (scripts/app-update.sh) SOURCES this file, for a provider the checkout newly requires
 #     (DGO-1583); it builds the images from the checkout it applies;
 #   * the apps screen's enable (platform-base/app-management/app.py, `_provider_up`) RUNS it, for a provider the app it
 #     switches on needs and that has no container (DGO-1496), with PROVIDER_UP_BUILD=missing: it starts what is there.
@@ -73,7 +73,7 @@ bring_up() {   # root aid seconds service… → 0 when its containers are up; t
   fi
   out="$(dc up -d --no-deps "$@" 2>&1 </dev/null)" || { printf '%s\n' "${out}" | tail -5 | sed 's/^/  /'; return 1; }
   # what the engine's own steps did beside it (a container recreated for a mount or a namespace) is said
-  printf '%s\n' "${out}" | grep -F '[bbox]' | sed 's/^/  /' || true
+  printf '%s\n' "${out}" | grep -E '\[(dgo|bbox)\]' | sed 's/^/  /' || true
   wait_up "${limit}" "$@" || return 1
   provider_hook "${root}" "${aid}" onboard || bad=1
 }
@@ -90,7 +90,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   export PYTHONIOENCODING=utf-8
   TIMEOUT="${APP_UPDATE_TIMEOUT:-240}"
   case "${TIMEOUT}" in ''|*[!0-9]*) TIMEOUT=240 ;; esac
-  # the door's choice stays this script's: a hook it runs (one that ran `bbox update`, say) does not inherit it
+  # the door's choice stays this script's: a hook it runs (one that ran `dgo update`, say) does not inherit it
   PROVIDER_UP_BUILD="${PROVIDER_UP_BUILD:-always}"; export -n PROVIDER_UP_BUILD
   POLL="${APP_UPDATE_POLL:-5}"
   bad=0

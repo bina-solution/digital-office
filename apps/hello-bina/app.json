@@ -1,7 +1,7 @@
 {
   "id": "hello-bina",
   "title": {
-    "he": "שלום בינה",
+    "he": "שלום לשכה",
     "en": "Hello Bina"
   },
   "layer": 3,
@@ -31,7 +31,7 @@
         "embed": true,
         "alias": "hello-bina",
         "id": "hello-bina",
-        "name": "שלום בינה",
+        "name": "שלום לשכה",
         "desc": "אפליקציית דוגמה שהותקנה מקטלוג חיצוני",
         "order": 80,
         "url": "http://hello-bina:80",

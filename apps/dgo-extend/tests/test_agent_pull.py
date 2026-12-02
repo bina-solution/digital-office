@@ -5,13 +5,13 @@
 
 The serving office's converge used to PUSH `dgo_link-serve-<office>-<app>-agent` into the peer's vault
 over ssh, so a pairing (no ssh either way) and an office with no sshd (the HP) handed over nothing, and
-`bbox agent --office hp-laptop` was a 401 from every office. Now the peer asks for it on the link
+`dgo agent --office hp-laptop` was a 401 from every office. Now the peer asks for it on the link
 listener (`app.api_link_agent`) and keeps it (`projection.pull_agents`):
 
   · the listener answers only the office its own door names, and only a caller that presents the
     secret this office shares with that office — a container inside the office holds none;
   · only for an app that office is GIVEN with an agent door, read from the catalog it is shown;
-  · the peer writes it under the name `bbox agent` and `bbox remote` look up, asks again an hour later
+  · the peer writes it under the name `dgo agent` and `dgo remote` look up, asks again an hour later
     (a re-minted token), and backs off for ten minutes when the peer did not give it.
 
 Hermetic: the vault, the catalog and the link are replaced; app.py is loaded the way test_app_input
@@ -389,8 +389,8 @@ def test_the_vault_writer_never_replaces_another_offices_credential_and_a_failin
 
 
 def test_the_readers_take_an_agent_credential_only_for_the_office_its_secret_names():
-    # `hp` + `laptop-bina-ds` writes `dgo_link-serve-hp-laptop-bina-ds-agent` first: `bbox agent` and
-    # `bbox remote` asked for hp-laptop must not take hp's token, or its address (the second reader).
+    # `hp` + `laptop-bina-ds` writes `dgo_link-serve-hp-laptop-bina-ds-agent` first: `dgo agent` and
+    # `dgo remote` asked for hp-laptop must not take hp's token, or its address (the second reader).
     sys.path.insert(0, str(ROOT / "scripts"))
     from bbox_agent import client
     import remote
@@ -410,7 +410,7 @@ def test_the_readers_take_an_agent_credential_only_for_the_office_its_secret_nam
     try:
         try:
             remote.vault_token([claimed["id"]], "hp-laptop")
-            raise AssertionError("bbox remote took hp's token for hp-laptop")
+            raise AssertionError("dgo remote took hp's token for hp-laptop")
         except remote.RemoteError as e:
             assert "holds the credential of hp" in e.message, e.message
         assert remote.vault_token([claimed["id"]], "hp")[0] == "h" * 64
@@ -459,7 +459,7 @@ def test_the_host_door_says_when_a_caller_is_not_its_peer_and_still_carries_it_w
 
 
 def test_a_host_off_the_office_network_reaches_the_link_through_a_relay():
-    # The Mac host cannot resolve `bina.hp-laptop` nor route 10.79.5.1 (DGO-1127, measured): `bbox agent
+    # The Mac host cannot resolve `bina.hp-laptop` nor route 10.79.5.1 (DGO-1127, measured): `dgo agent
     # --office` is carried through a process on the office network. Here that process is this python,
     # and the far end is a local HTTP server — the bytes take the relay's real path both ways.
     import http.server

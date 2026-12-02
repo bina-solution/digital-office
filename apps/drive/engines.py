@@ -511,7 +511,8 @@ def accounts(instances):
             got = [dict(annotate(i), status="needs_action", reason=why) for i in rows]
         out += got
     order = {i.get("id"): n for n, i in enumerate(instances)}
-    return sorted(out, key=lambda r: order.get(r.get("id"), 1 << 30))
+    # a row its engine says is `first` (the computer's own folders, drive-host: DGO-2683) leads the list
+    return sorted(out, key=lambda r: (not r.get("first"), order.get(r.get("id"), 1 << 30)))
 
 
 # ── what an engine keeps for itself, handed over verbatim ─────────────────────────

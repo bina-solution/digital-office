@@ -9,7 +9,7 @@
 //   · Azaria — this adapter's own functions (the harness, DeepSeek or a local model);
 //   · Claude — the office's OFFICIAL Claude app (apps/bina-claude, `http://bina-claude:3091`), signed in
 //     once. Its messages run in that app, on that sign-in; this door holds bina-claude's action token
-//     (taken from its container, as `bbox agent --app bina-claude` does) and never hands it to a browser.
+//     (taken from its container, as `dgo agent --app bina-claude` does) and never hands it to a browser.
 //     Anthropic's terms keep a claude.ai sign-in in Anthropic's own flow
 //     (code.claude.com/docs/en/legal-and-compliance), so no Claude sign-in is offered here.
 //
@@ -36,9 +36,12 @@ class UiError extends Error { constructor(status, message, code = null) { super(
 // The identity header is added by the edge after the office's sign-in; on the office network any
 // container could ALSO send it, so the screen answers only connections from the edge (traefik: the
 // standalone host and the console's passthrough) and from the console (its /a/<alias>/ proxy), the
-// same rule bina-claude's front door keeps (apps/bina-claude/adapter/gate.mjs). The names resolve at
-// run time (below); BINA_DS_UI_PEERS overrides them.
-const PEERS = (process.env.BINA_DS_UI_PEERS || `traefik-${process.env.DEPLOYMENT_NAME || "bina-deployment"},console-${process.env.DEPLOYMENT_NAME || "bina-deployment"}`)
+// same rule bina-claude's front door keeps (apps/bina-claude/adapter/gate.mjs). …and the link proxy
+// (`dgo-net`, whose namespace dgo-link runs in): a LINKED office's console frames this screen through it,
+// after that office's own edge signed the person in — the owner opening the HP's Azaria from vps1's public
+// console, refused here with this very message since 11-19 (msg 2104, the gate's own answer f20a9b278). The
+// names resolve at run time (below); BINA_DS_UI_PEERS overrides them.
+const PEERS = (process.env.BINA_DS_UI_PEERS || `traefik-${process.env.DEPLOYMENT_NAME || "bina-deployment"},console-${process.env.DEPLOYMENT_NAME || "bina-deployment"},dgo-net`)
   .split(",").map((s) => s.trim()).filter(Boolean);
 // Re-asked every 10 s (a recreated edge's old address is admitted at most that long). ONE lookup at a
 // time, shared by every request waiting on it, and a stranger can force a fresh one at most every 3 s —
@@ -107,7 +110,7 @@ function claudeAppsIn(office) {
   appsCache.set(office, { at: Date.now(), apps });
   return apps;
 }
-// Each app's action token, read from its own container (as `bbox agent --app <id>` does), never handed to a browser.
+// Each app's action token, read from its own container (as `dgo agent --app <id>` does), never handed to a browser.
 const claudeTokens = new Map(), tokenFailedAt = new Map();
 function readClaudeToken(app) {
   // (no token, no request: nothing left this door — a message is «not sent», never «not known», code no-exec)
@@ -171,10 +174,12 @@ async function claude(app, method, p, body, timeoutMs) {
     const token = await tokenOf(app);
     let r;
     try {
+      // a file's bytes go as they are (an upload, DGO-2575); everything else is JSON
+      const raw = Buffer.isBuffer(body);
       r = await fetch(app.api + p, {
         method,
-        headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
-        body: body ? JSON.stringify(body) : undefined,
+        headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": raw ? "application/octet-stream" : "application/json" } : {}) },
+        body: body ? (raw ? body : JSON.stringify(body)) : undefined,
         // a message is handed to the app by its driver, which may take 150 s and is given 200 s by the
         // door: waiting less here gave up on a call that could still send (and said so in English)
         signal: AbortSignal.timeout(timeoutMs || (method === "GET" ? 15000 : 210000)),
@@ -253,18 +258,31 @@ const claudeFacts = async (apps) => (await Promise.all(apps.map((app) => claudeS
 // A key never crosses this screen. It is kept in the office's secrets (the `connections` app), and the
 // harness reads it from there on every request once the provider's reference points at its connection:
 // the vault-key plugin's `vault:<connection>` value (plugins/vault-key), written through the same
-// `credentials/set` its card in the full interface uses. This table is that plugin's OFFERS — the three
-// connections app.json declares; the broker grants this container nothing else.
+// `credentials/set` its card in the full interface uses. This table is that plugin's OFFERS — the four
+// connections app.json declares; the broker grants this container nothing else. Each id is the route's own (the
+// catalog's group id), so its row reads whether that route can run. GLM (msg 2597, DGO-2753) is Z.ai's two pi-ai
+// routes, `glm` and `glm-coding`, which read one reference, ZAI_API_KEY: one key, one row, named by the first route.
 const OFFERS = {
   deepseek: { ref: "DEEPSEEK_API_KEY", connection: "deepseek-key", name: "DeepSeek" },
   openai: { ref: "OPENAI_API_KEY", connection: "openai-key", name: "OpenAI" },
   anthropic: { ref: "ANTHROPIC_API_KEY", connection: "anthropic-key", name: "Anthropic" },
+  glm: { ref: "ZAI_API_KEY", connection: "zai-key", name: "GLM (Z.ai)" },
 };
 // A local model's route is `dgo-ollama-<office>` (tools/llm-routes.mjs): this office's own Ollama, or a
 // linked office's. A label is what an office calls ITSELF, so it is shown only for an office of our own herd (the
 // compiled herd registry: its ids and their aliases); any other office is named by the id this office paired
 // with, as llm-routes names its route, and marked as outside the herd — a peer can never present itself as one of
 // ours, nor as «המחשב של הלשכה» (second reader, DGO-2036).
+// The office's secrets, where a key pasted on this screen is written (setKey): the connections app's own write for a
+// declared connection's value — the one its screen uses, audited there as an edit. Only the OFFERS are written.
+const VAULT = (process.env.BINA_DS_VAULT_URL || "http://connections:8990").replace(/\/+$/, "");
+const VAULT_POINTER = "vault:", KEY_MAX = 512;
+async function vaultWrite(connection, value) {
+  const r = await fetch(`${VAULT}/api/set/${encodeURIComponent(connection)}`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ value }),
+    signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new UiError(502, "הסודות של הלשכה לא קיבלו את המפתח, ולכן לא שונה דבר. אפשר לנסות שוב.");
+}
 const LOCAL = /^dgo-ollama-([a-z0-9][a-z0-9-]{0,62})$/;
 function computerOf(office, route) {
   const id = (LOCAL.exec(route) || [])[1] || "";
@@ -295,15 +313,35 @@ function azariaRow(s) {
            updated_at: s.updated_at || null, turns: s.turns ?? null, model: s.model || null, model_label: label(s.model), preset: s.preset || null,
            todos: Array.isArray(s.todos) ? s.todos : null, questions: asks, can_retry: !!s.can_retry, queue: s.queue || 0 };
 }
+// How much of its model's context window a Claude conversation uses, as its app's door measured it (DGO-2575: the ring
+// beside the run mode; bina-claude server.mjs contextOf): {used, window} in tokens, or null — a door that says nothing,
+// or anything that is not two counts, is no ring, never a guess.
+const contextOf = (c) => (c && Number.isFinite(c.used) && c.used >= 0 && Number.isFinite(c.window) && c.window > 0
+  ? { used: Math.round(c.used), window: Math.round(c.window) } : null);
 function claudeRow(s, app) {
   return { id: s.id, engine: "claude", app: app.id, app_key: app.key || null, title: s.title || null, running: !!s.running, waiting: s.waiting_for || null,
-           updated_at: s.updated_at || s.created_at || null, turns: s.turns ?? null, model: s.model || null, model_label: label(s.model), preset: "claude-desktop" };
+           updated_at: s.updated_at || s.created_at || null, turns: s.turns ?? null, model: s.model || null, model_label: label(s.model), preset: "claude-desktop",
+           // what the app's composer shows for it (DGO-2575): its effort and run mode — the app's record — and the context
+           // it uses (null unless someone reads or follows it: the door's parser is current only then)
+           effort: s.effort || null, permissions: s.permissions || null, context: contextOf(s.context) };
+}
+// A Claude conversation's settings as the screen sends them, kept to what the official app's menus offer (DGO-2575):
+// a model id of the app's catalog shape, one of its five efforts, one of its five modes.
+const EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
+const MODES = new Set(["default", "acceptEdits", "plan", "auto", "bypassPermissions"]);
+function claudeSettingsOf(b) {
+  const o = {};
+  if (typeof b.model === "string" && /^claude-[a-z0-9-]{1,60}$/.test(b.model)) o.model = b.model;
+  if (EFFORTS.has(b.effort)) o.effort = b.effort;
+  if (MODES.has(b.mode)) o.mode = b.mode;
+  return o;
 }
 const engineOf = (id) => (id.startsWith("local_") || id.startsWith("pending-") ? "claude" : "azaria");
 
 const MAX_UPLOAD = 25 << 20;
 export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshList, office, archived = () => new Set(), setArchived = () => {},
-                           follow = null, upload = null, claudeApps = null, claudeToken = null }) {
+                           follow = null, upload = null, claudeApps = null, claudeToken = null, officeEngine = null,
+                           vaultSet = null }) {
   tokenReader = claudeToken || readClaudeToken;                    // this door's own: nothing kept from another
   claudeTokens.clear(); tokenFailedAt.clear(); appsCache.clear();
   const appsNow = claudeApps || (() => claudeAppsIn(office));
@@ -399,12 +437,14 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     const apps = appsNow();
     const [a, ...cs] = await Promise.allSettled([listSessions(false), ...apps.map((app) => claude(app, "GET", "/v1/sessions", null, 4000))]);
     // a promise whose first message waited in the app's line, and that the line has started: the app's row names the
-    // promise it came from, so it is listed under its own id from now on (bina-claude, DGO-2126)
+    // promise it came from, so it is listed under its own id from now on (bina-claude, DGO-2126) — and so is one whose
+    // start may have been delivered, once the app has adopted the session it made (msg 2177)
     apps.forEach((app, i) => {
       if (cs[i].status !== "fulfilled") return;
       for (const s of cs[i].value?.sessions || []) {
-        const q = typeof s.from === "string" ? sending.get(s.from) : null;
-        if (q && q.queued && !resolvedTo.has(s.from) && ID.test(String(s.id))) { resolve(s.from, s.id, app.id); sending.delete(s.from); }
+        if (typeof s.from !== "string" || resolvedTo.has(s.from) || !ID.test(String(s.id))) continue;
+        const q = sending.get(s.from), lost = failedSend.get(s.from);
+        if ((q && q.queued) || (lost && lost.maybe)) { resolve(s.from, s.id, app.id); sending.delete(s.from); failedSend.delete(s.from); }
       }
     });
     const rows = [];
@@ -440,8 +480,16 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     // a local model's computer, by the name the link gave it: the screen says «Dell», not a route id
     const computers = {};
     for (const g of (Array.isArray(catalog?.groups) ? catalog.groups : [])) if (LOCAL.test(g.id)) computers[g.id] = computerOf(office, g.id).name;
-    const claudes = await claudeFacts(appsNow());
-    return { azaria: catalog, claude: claudes[0], claudes, computers };
+    // each Claude app's own menus (DGO-2575): its live model catalog, its run modes, and what its composer starts a new
+    // conversation with — read from that app's door; one that does not answer leaves the screen its measured list
+    const apps = appsNow(), claudes = await claudeFacts(apps);
+    const menus = await Promise.all(apps.map((app, i) => (claudes[i].installed ? claude(app, "GET", "/v1/models", null, 5000).catch(() => null) : null)));
+    claudes.forEach((c, i) => { const m = menus[i]; if (m && Array.isArray(m.models) && m.models.length) { c.catalog = { models: m.models, modes: m.modes || null }; c.composer = m.composer || null; } });
+    // the office's default engine (engine.mjs, GET/PUT /v1/engine; the owner, msg 1895): what a NEW conversation on
+    // this screen opens with when this device has not chosen one
+    let office_engine = null;
+    try { office_engine = officeEngine ? officeEngine() : null; } catch { office_engine = null; }
+    return { azaria: catalog, claude: claudes[0], claudes, computers, office_engine };
   }
 
   // Every place a conversation can run, and what each one needs: a cloud provider (is its key there, and
@@ -486,6 +534,31 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     return { id, connection: o.connection };
   }
 
+  // A NEW KEY for a provider, pasted on this screen (msg 2577, DGO-2753: «שיהיה פה אפשרות לעדכן את הטוקן»): the
+  // value goes from the field straight into the office's secrets, into the provider's own connection (OFFERS), and
+  // the provider's reference points there from now on — so a key typed earlier into the full interface is REPLACED,
+  // which is what «update» means; DGO-2036's refusal to point over a working key stays for «חיבור מהסודות», which
+  // writes no key. The key is never returned, never logged and never in an address: every failure is said in this
+  // door's own words, and what comes back is where the key lives and whether the harness now sees one.
+  async function setKey(id, body) {
+    const o = Object.hasOwn(OFFERS, id) ? OFFERS[id] : null;
+    if (!o) throw new UiError(404, "אין ספק כזה");
+    const key = body && typeof body.key === "string" ? body.key.trim() : "";
+    // a provider's key is one token: no spaces or line breaks, not a pointer, of a sane length
+    if (key.length < 8 || key.length > KEY_MAX || /\s/.test(key) || key.startsWith(VAULT_POINTER))
+      throw new UiError(400, "זה לא נראה כמו מפתח של ספק: מדביקים את המפתח עצמו, בשורה אחת.");
+    try { await (vaultSet || vaultWrite)(o.connection, key); }
+    catch (e) { throw e instanceof UiError ? e : new UiError(502, "הסודות של הלשכה לא קיבלו את המפתח, ולכן לא שונה דבר. אפשר לנסות שוב."); }
+    try { await rpc("credentials/set", { ref: o.ref, value: `${VAULT_POINTER}${o.connection}` }); }
+    catch { throw new UiError(502, `המפתח נשמר בסודות של הלשכה, אבל ${o.name} עוד לא הופנה אליו. אפשר לנסות שוב.`); }
+    let v = null;
+    try { const d = await rpc("credentials/describe", { refs: [o.ref] }); v = ((d && (d.views || d)) || {})[o.ref] || null; }
+    catch { v = null; }
+    const said = !!v && typeof v.configured === "boolean";
+    return { id, connection: o.connection, configured: said ? v.configured : null,
+             vault: said ? String(v.source || "").startsWith("office-vault:") : null };
+  }
+
   // A window of the last `limit` events (fast, what a poll needs), or the WHOLE conversation (`ALL`): the
   // owner must be able to read a conversation from its first message (EXU-64 07:48). `more` says whether
   // earlier events exist beyond the window.
@@ -517,6 +590,23 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
           if (at > 0) s.place = at;
         }
         if (s) place = s.place || 0;
+      }
+      // A start that may have been delivered (not confirmed, no answer) can still turn out to have made its session: the
+      // app adopts the session that appears with the start's words (bina-claude, msg 2177 — this screen said «לא ידוע אם
+      // נשלח» for hours over a «היי» that had been answered). So such a promise is asked again, at most every 20 s, for
+      // the day the app keeps it; once it names a session, the conversation moves there and the warning goes.
+      if (id.startsWith("pending-") && f && f.maybe && !real && Date.now() - (f.at || 0) < 86400000 &&
+          Date.now() - (f.askedAt || f.at || 0) > (Number(process.env.BINA_DS_LATE_ASK_MS) || 20000)) {   // tests: short
+        f.askedAt = Date.now();
+        let via = null;
+        const said = await viaApp(id, hint, (app) => { via = app; return claude(app, "GET", `/v1/sessions/${encodeURIComponent(id)}`); })
+          .catch(() => null);
+        if (said && typeof said.id === "string" && said.id !== id && ID.test(said.id)) {
+          resolve(id, said.id, (via || appOf(id, hint)).id);
+          real = said.id;
+          failedSend.delete(id);
+          f = undefined;
+        }
       }
       // A promise this door does not know (the door restarted, a deploy) — or one whose first message waits in the
       // app's line — is asked of the app: started (under its id), being started, refused (why), or never asked.
@@ -567,7 +657,10 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
             return { id, engine: "claude", app: app.id, events, more: false, capped: events.length >= 2990 };
           }
           const m = await claude(app, "GET", `/v1/sessions/${encodeURIComponent(read)}/messages?limit=${limit}`);
+          // the context it uses rides with the read (DGO-2575): the door has just refreshed its parser, so the ring is there
+          // the moment the conversation opens. (The whole conversation's read needs none: the list's row carries it.)
           return { id, engine: "claude", app: app.id, events: m?.events || [], more: !!m?.has_more,
+                   ...(m && typeof m === "object" && "context" in m ? { context: contextOf(m.context) } : {}),
                    ...(Array.isArray(m?.line) && m.line.length ? { line: m.line, places: m.line_places } : {}) };
         });
       } catch (e) {
@@ -605,18 +698,21 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   async function create(b) {
     const text = typeof b.text === "string" ? b.text.trim() : "";
     if (b.engine === "claude") {
-      if (!text) throw new UiError(400, "ההודעה ריקה");
+      if (!text && !b.hold) throw new UiError(400, "ההודעה ריקה");
       // the Claude app it runs in: the one chosen (by its id, only one of this office's), else the first
       const apps = appsNow();
       const app = typeof b.app === "string" && b.app ? apps.find((a) => a.id === b.app) : apps[0];
       if (!app) throw new UiError(404, "אפליקציית Claude הזאת לא נמצאה בלשכה.");
       // the conversation opens AT ONCE: the app gives a promise of one (`pending-…`) in milliseconds, and its first
       // message — which drives the app's own screen — starts it in the background, under the same id
-      // (asking for a promise sends nothing: if the app does not answer, it is «not answering», never «not known»)
-      const r = await claude(app, "POST", "/v1/sessions", {}, 15000).catch(() => { throw new UiError(502, CLAUDE_SAYS["no-app"], "no-app"); });
+      // (asking for a promise sends nothing: if the app does not answer, it is «not answering», never «not known»).
+      // The model, effort and mode chosen for it go with the promise: the app's composer is set to them before the
+      // first message goes (DGO-2575). `hold`: the files come first, then the message (send below).
+      const r = await claude(app, "POST", "/v1/sessions", claudeSettingsOf(b), 15000).catch(() => { throw new UiError(502, CLAUDE_SAYS["no-app"], "no-app"); });
       const pid = typeof r?.id === "string" ? r.id : "";
       if (!ID.test(pid)) throw new UiError(502, `אפליקציית Claude לא פתחה שיחה. ${SENT_NOTHING}`);
       owner.set(pid, app.id);
+      if (b.hold) return { id: pid, engine: "claude", app: app.id, held: true };
       inBackground(app, pid, text, () => claude(app, "POST", `/v1/sessions/${encodeURIComponent(pid)}/messages`, { text }));
       return { id: pid, engine: "claude", app: app.id, pending: true };
     }
@@ -637,13 +733,14 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
     const text = typeof b.text === "string" ? b.text.trim() : "";
     const receipts = receiptsOf(b);
     if (engineOf(id) === "claude") {
-      if (receipts.length) throw new UiError(501, "אי אפשר לצרף קבצים לשיחת Claude מכאן — צרפו אותם באפליקציה הרשמית.");
-      if (!text) throw new UiError(400, "ההודעה ריקה");
-      // accepted at once; handed to the app in the background (its read-back says how it went)
+      if (!text && !receipts.length) throw new UiError(400, "ההודעה ריקה");
+      // accepted at once; handed to the app in the background (its read-back says how it went). Its files were taken
+      // by the app's door already (upload below): their receipts go with the text, and the app attaches them with
+      // its own «add files» before Return (DGO-2575)
       const hint = typeof b.app === "string" ? b.app : null, target = realOf(id) || id;
       if (sending.has(id) || sending.has(target)) throw new UiError(409, "ההודעה הקודמת עוד נמסרת ל-Claude. אפשר לשלוח כשהיא נכנסת.");
-      inBackground(appOf(target, hint), target, text,
-        () => viaApp(target, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(target)}/messages`, { text })));
+      inBackground(appOf(target, hint), target, text || receipts.map((r) => r.split("/").pop()).join(", "),
+        () => viaApp(target, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(target)}/messages`, { text, ...(receipts.length ? { files: receipts } : {}) })));
       return { accepted: true, id: target, background: true };
     } else { await promptAzaria(id, text, receipts, tzOf(b)); refreshList(true); }
     return { accepted: true, id };
@@ -686,13 +783,20 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
 
   // A file the person attached, uploaded to Azaria's conversation before the message that carries it.
   async function uploadFile(req, id, q) {
-    if (engineOf(id) === "claude") throw new UiError(501, "אי אפשר לצרף קבצים לשיחת Claude מכאן — צרפו אותם באפליקציה הרשמית.");
     const name = String(q.get("name") || "file").slice(0, 180).replace(/[\\/\0]/g, "_");
     const mediaType = /^[a-z]+\/[a-z0-9.+-]+$/i.test(q.get("type") || "") ? q.get("type") : "";
     const parts = [];
     let size = 0;
     for await (const chunk of req) { size += chunk.length; if (size > MAX_UPLOAD) throw new UiError(413, "הקובץ גדול מדי (עד 25MB)."); parts.push(chunk); }
     if (!size) throw new UiError(400, "הקובץ ריק");
+    if (engineOf(id) === "claude") {
+      // a file for a Claude conversation is kept by its app's door, beside the app, until the message that carries it
+      // attaches it with the app's own «add files» (DGO-2575); its receipt is the door's
+      const hint = q.get("app"), target = realOf(id) || id;
+      const r = await viaApp(target, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(target)}/upload?${new URLSearchParams({ name })}`, Buffer.concat(parts), 60000));
+      if (!r || typeof r.receipt !== "string") throw new UiError(502, "אפליקציית Claude לא קיבלה את הקובץ.");
+      return { receipt: r.receipt, name };
+    }
     return upload(id, name, mediaType, Buffer.concat(parts));
   }
 
@@ -717,8 +821,19 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
   }
 
   // The model of a conversation that already runs, switched as in the Claude apps: the next turn answers on it.
+  // A Claude conversation's model, effort, fast mode or Ultracode (`model`), or its run mode (`mode`): its app's door
+  // sets them in the official app's own menus and answers with what the app's record now says (DGO-2575)
+  async function claudeSet(id, b, verb) {
+    const set = claudeSettingsOf(b);
+    if (verb === "mode" ? !set.mode : !Object.keys(set).some((k) => k !== "mode")) throw new UiError(400, "לא נבחר מה לשנות");
+    const hint = typeof b.app === "string" ? b.app : null, target = realOf(id) || id;
+    const body = verb === "mode" ? { mode: set.mode } : Object.fromEntries(Object.entries(set).filter(([k]) => k !== "mode"));
+    const r = await viaApp(target, hint, (app) => claude(app, "POST", `/v1/sessions/${encodeURIComponent(target)}/${verb}`, body, 120000));
+    refreshList(true);
+    return { id: target, ...(r || {}) };
+  }
   async function switchModel(id, b) {
-    if (engineOf(id) === "claude") throw new UiError(501, "החלפת מודל בשיחת Claude נעשית בבורר שבתיבת הכתיבה.");
+    if (engineOf(id) === "claude") return claudeSet(id, b, "model");
     const provider = typeof b.provider === "string" ? b.provider : "", model = typeof b.model === "string" ? b.model : "";
     if (!provider || !model) throw new UiError(400, "לא נבחר מודל");
     await rpc("session/selectModel", { request: { sessionId: id, provider, model, ...(b.effort ? { reasoningEffort: String(b.effort) } : {}) } });
@@ -824,6 +939,9 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
         await readJson(req);
         payload = await bindKey(parts[1]);
       }
+      // a new key for a provider: the body is the key, the answer is only where it now lives (setKey)
+      else if (req.method === "POST" && parts[0] === "providers" && parts.length === 3 && parts[2] === "key" && ID.test(parts[1]))
+        payload = await setKey(parts[1], await readJson(req));
       else if (req.method === "POST" && parts[0] === "sessions" && parts.length === 1) { payload = await create(await readJson(req)); status = 201; }
       else if (parts[0] === "sessions" && parts.length === 3 && ID.test(parts[1])) {
         const id = parts[1];
@@ -834,6 +952,10 @@ export function createUi({ listSessions, snapshotEvents, prompt, rpc, refreshLis
         else if (req.method === "POST" && parts[2] === "messages") { payload = await send(id, await readJson(req)); status = 202; }
         else if (req.method === "POST" && parts[2] === "cancel") { const cb = await readJson(req).catch(() => ({})); payload = await cancel(id, typeof cb.app === "string" ? cb.app : null); status = 202; }
         else if (req.method === "POST" && parts[2] === "model") payload = await switchModel(id, await readJson(req));
+        else if (req.method === "POST" && parts[2] === "mode") {
+          if (engineOf(id) !== "claude") throw new UiError(501, "מצב ריצה יש לשיחת Claude");
+          payload = await claudeSet(id, await readJson(req), "mode");
+        }
         else if (req.method === "POST" && parts[2] === "rename") payload = await rename(id, await readJson(req));
         else if (req.method === "POST" && parts[2] === "answer") payload = await answer(id, await readJson(req));
         else if (req.method === "POST" && parts[2] === "retry") { await readJson(req).catch(() => ({})); payload = await retry(id); status = 202; }

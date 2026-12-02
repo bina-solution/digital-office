@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: telegram [pair] — the control group's bot and group:  ./dgo security telegram
+#:   pair   a pairing code (6 digits, 30 minutes, once): say `/pair <code>` in the group the bot was added to
+# Pipes the app's own CLI (platform-base/security/cli.py) into its container: no address, no key, no rebuild.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T security python - telegram "$@" < "$(npath "${REPO_ROOT}")/platform-base/security/cli.py"

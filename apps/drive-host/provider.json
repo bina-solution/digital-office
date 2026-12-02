@@ -1,0 +1,14 @@
+{
+  "for": "drive",
+  "id": "host",
+  "kind": "engine",
+  "service": "the computer's own filesystem: the DGO folder (/roots/dgo) and the host's main directory (/roots/host), bind-mounted",
+  "why_engine": "the folders are this computer's own: nothing outside runs them, the engine reads and writes the disk itself, inside each drive's root and behind its guards (hostfs.py)",
+  "ladder": [
+    {
+      "rung": "official-api",
+      "state": "in-use",
+      "evidence": "the POSIX filesystem interface (scandir, stat, open with ranges, rename, mkdir) on the two bind mounts — the operating system's own documented interface (hostfs.py)"
+    }
+  ]
+}

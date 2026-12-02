@@ -9,10 +9,10 @@ channel — the office's browser reads, the office's stream carries, four channe
 ## From the server's shell
 
 ```bash
-./bbox newsflow collect [category …]   # one collection pass; prints what was added and every source that failed
-./bbox newsflow list [category] [N]    # the newest items (default 60)
-./bbox newsflow categories             # the taxonomy with a count per category
-./bbox newsflow status                 # last run: when, what it added, which sources answered
+./dgo newsflow collect [category …]   # one collection pass; prints what was added and every source that failed
+./dgo newsflow list [category] [N]    # the newest items (default 60)
+./dgo newsflow categories             # the taxonomy with a count per category
+./dgo newsflow status                 # last run: when, what it added, which sources answered
 ```
 
 ## From inside the office network (`http://newsflow:8991`)
@@ -34,7 +34,7 @@ The stream is `dgo:flow:newsflow` (flow.v1): one `article.new` per article that 
   so it costs the shared browser a few minutes and must not be run in a loop; one pass at a time (the app
   takes a lock).
 - **A source that does not answer is a row in the run, never a silent empty category.** Read `report` in
-  `./bbox newsflow status` (or the pass's answer) and fix the source, not the category.
+  `./dgo newsflow status` (or the pass's answer) and fix the source, not the category.
 - Nothing here deletes: an article that is gone from the web stays in the store as history.
 
 ## Traps

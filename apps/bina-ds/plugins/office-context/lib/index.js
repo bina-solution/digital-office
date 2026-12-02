@@ -8,8 +8,8 @@
  * Instead, every app declares `agent.context` in its app.json (a Markdown file it owns), and
  * `platform/manager/reconcile.py` compiles the ENABLED apps' briefs into one file,
  * `.generated/registry/agent-context.md`. This row registers that file as a system-prompt section
- * whose text is READ ON EVERY PROMPT ASSEMBLY — so `./bbox apps enable <id>` (which re-renders it)
- * changes the agent's prompt on the next turn: no restart, no rebuild, no hand-maintained list.
+ * that is read again WHENEVER THE COMPILER REWRITES IT — so `./dgo apps enable <id>` (which re-renders
+ * it) changes the agent's prompt within a minute: no restart, no rebuild, no hand-maintained list.
  * Disable an app and its brief leaves with it.
  *
  * Two properties are deliberate and load-bearing:
@@ -22,7 +22,7 @@
  *     interpolation is strict: one stray `{{…}}` in a brief (an n8n expression is the obvious way
  *     in) would throw on every turn and kill the session.
  *
- * An INDEX, not the briefs (EXU-64, the decision of ai/context/azaria-context-architecture.md §5,
+ * An INDEX, not the briefs (EXU-64, the decision of context/dgo/azaria-context-architecture.md §5,
  * DGO-647: "App briefs become an index plus on-demand reading"). The whole briefs grew to 99,903
  * characters — 22 apps, every «Traps» section of every one — and with them the system message to
  * 109,036. On the office's local model (a 32k window) the harness then had room for ONE answer
@@ -34,6 +34,7 @@
  * keeps the old behaviour on purpose.
  */
 import { readFileSync, existsSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
 
 export const name = '@bina/dsh-office-context'
 export const inject = ['systemPrompt']
@@ -129,33 +130,62 @@ export function apply(ctx, config = {}) {
     process.stderr.write(`office-context: ${line}\n`)
   }
 
+  const read = () => {
+    if (file === undefined) {
+      report('no path: DSH_OFFICE_ROOT is unset and no config.path was given — section stays empty')
+      return ''
+    }
+    if (!full) {
+      const twin = file.replace(/\.md$/, '.json')
+      try {
+        const body = renderIndex(JSON.parse(readFileSync(twin, 'utf8')), rootOf(file))
+        report(`${SECTION_NAME}: an index of ${body.split('\n- ').length - 1} app(s), ${body.length} characters, from ${twin}`)
+        return body
+      } catch (error) {
+        report(`${SECTION_NAME}: no index (${twin}: ${error?.code ?? error?.message}) — the whole briefs instead`)
+      }
+    }
+    try {
+      const body = readFileSync(file, 'utf8')
+      report(`${SECTION_NAME}: ${body.length} bytes from ${file}`)
+      return body
+    } catch (error) {
+      report(`${SECTION_NAME}: cannot read ${file} (${error?.code ?? error?.message}) — section stays empty`)
+      return ''
+    }
+  }
+
+  // Rendered once, at boot, and again only when the compiler rewrites its files: their dates are looked at
+  // asynchronously, at most once a minute, while the turn that asked already has its text (DGO-2758). On the
+  // HP a render is ~75 synchronous reads on the C: mount — 0.1 s on a good minute, the whole event loop held
+  // on a bad one — and it ran on every prompt assembly; one I/O error in it changed a brief's path, so the
+  // system prompt itself changed between two turns of the owner's conversation (8,997 → 8,979 characters).
+  // A re-read that finds nothing keeps the last text: an unreadable disk never empties the section.
+  const recheckMs = config.recheckMs ?? 60_000
+  const dateOf = async () => (await Promise.all([file.replace(/\.md$/, '.json'), file]
+    .map((f) => stat(f).then((s) => s.mtimeMs, () => -1)))).join('|')
+  let kept, date = '', looked = 0
+  const text = () => {
+    if (kept === undefined) {
+      kept = read()
+      looked = Date.now()
+      if (file !== undefined) void dateOf().then((d) => { date = d })
+    } else if (file !== undefined && Date.now() - looked >= recheckMs) {
+      looked = Date.now()
+      void dateOf().then((d) => {
+        if (d === date) return
+        date = d
+        kept = read() || kept
+      })
+    }
+    return kept
+  }
+  text()
+
   ctx.effect(() => ctx.systemPrompt.section({
     name: SECTION_NAME,
     order: SECTION_ORDER,
     interpolate: false,
-    text: () => {
-      if (file === undefined) {
-        report('no path: DSH_OFFICE_ROOT is unset and no config.path was given — section stays empty')
-        return ''
-      }
-      if (!full) {
-        const twin = file.replace(/\.md$/, '.json')
-        try {
-          const body = renderIndex(JSON.parse(readFileSync(twin, 'utf8')), rootOf(file))
-          report(`${SECTION_NAME}: an index of ${body.split('\n- ').length - 1} app(s), ${body.length} characters, from ${twin}`)
-          return body
-        } catch (error) {
-          report(`${SECTION_NAME}: no index (${twin}: ${error?.code ?? error?.message}) — the whole briefs instead`)
-        }
-      }
-      try {
-        const body = readFileSync(file, 'utf8')
-        report(`${SECTION_NAME}: ${body.length} bytes from ${file}`)
-        return body
-      } catch (error) {
-        report(`${SECTION_NAME}: cannot read ${file} (${error?.code ?? error?.message}) — section stays empty`)
-        return ''
-      }
-    },
+    text,
   }), 'office-context.section()')
 }

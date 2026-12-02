@@ -1,6 +1,6 @@
 /* desktop-memory.js — working memory for desktop mode (desktop.js).
  *
- * Associative memory (ai/context/console-desktop-working-memory.md §3.A): every window's PLACE — the
+ * Associative memory (context/private/docs/console-desktop-working-memory.md §3.A): every window's PLACE — the
  * module and the route it shows — owns a collection, a panel attached to the window that takes
  * whatever is dragged, pasted or picked into it, keeps it (IndexedDB, this browser), and remembers
  * where each item came from. With "מקור" on, hovering an item marks its source window and the exact

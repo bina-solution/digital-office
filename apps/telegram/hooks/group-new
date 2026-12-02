@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#: group-new — a PUBLIC Telegram group opened as the connected account:  ./dgo telegram group-new "<title>" --username <name>[,<name>…] [--about "<text>"] [--admin @bot]…
+# The Bot API creates no chat, so a group of the office is the account's act (msg 1966, the office's community group;
+# DGO-2026, a client's group). The names are tried in order and checked free BEFORE the group is opened; asked again,
+# a name this account's own group already holds answers that group. Answers JSON with `link` (https://t.me/<name>).
+# Pipes the app's own CLI (apps/telegram/cli.py) into its container: no address, no key, no rebuild of the CLI.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T telegram python - group-new "$@" < "$(npath "${REPO_ROOT}")/apps/telegram/cli.py"

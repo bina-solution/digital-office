@@ -1,7 +1,7 @@
 """מפתחות בוואט — an app's secret is LEASED from the credential plane, never carried by the app.
 
 SECTION 9 OF THE RELEASE (rel-3, apps/project-pln/plans/dgo-dev.yaml): every security claim is a
-test. This is the one for `ai/context/dgo-security.md` §3.1 — Secrets, "vault-owned lifecycle": the
+test. This is the one for `context/private/docs/dgo-security.md` §3.1 — Secrets, "vault-owned lifecycle": the
 credential plane owns the secret, an app holds a NAME and leases the value at boot.
 
 WHERE THE CLAIM LIVES, IN CODE. An app that reads a secret declares it in its own `app.json` under

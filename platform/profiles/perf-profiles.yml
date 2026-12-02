@@ -1,7 +1,7 @@
 # INDOX performance profiles — one machine envelope = one profile.
-# Selected via PERFORMANCE_PROFILE in .env; applied by `bbox n8n push`:
+# Selected via PERFORMANCE_PROFILE in .env; applied by `dgo n8n push`:
 #   env block (compose reads) + perf_* settings rows + workflow knobs via perf-manifest.json.
-# Sizing rules + full knob markout: ai/context/indox-performance-profiles.md
+# Sizing rules + full knob markout: context/private/docs/indox-performance-profiles.md
 # Class-B serializers (batchSize=1 overlap-safety loops) are NEVER touched by profiles.
 #
 # `host_mem` is the machine envelope each profile already implied in its comment, written down so it

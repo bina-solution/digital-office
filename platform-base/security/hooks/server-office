@@ -6,8 +6,8 @@
 set -uo pipefail
 say() { printf '%s\n' "$*"; }
 say "declaring the security app (who reaches this office, what it calls — the run after this brings it up)…"
-if ! bash "${REPO_ROOT}/bbox" apps enable security; then
+if ! bash "${REPO_ROOT}/dgo" apps enable security; then
   say "✗ could not declare the security app — a server office is not installed without it."
-  say "  'bbox apps enable security' printed its reason above; re-run 'bbox onboarding' once it is cured."
+  say "  'dgo apps enable security' printed its reason above; re-run 'dgo onboarding' once it is cured."
   exit 1
 fi

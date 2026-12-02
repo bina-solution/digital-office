@@ -1,4 +1,4 @@
-"""Shared transport for the `bbox data` verbs. NOT shared logic — there is none here to share.
+"""Shared transport for the `dgo data` verbs. NOT shared logic — there is none here to share.
 
     Every verb is an HTTP call to the data-management service. The service owns the logic; these
     hooks own presentation and nothing else. If you find yourself computing an inventory, a size or
@@ -12,7 +12,7 @@ WHY IT TALKS THROUGH `docker exec` RATHER THAN THE ROUTE
     would need an SSO session — a login prompt in a shell script. Publishing a host port instead
     would put an unauthenticated backup/restore API on the host's network. Executing the request
     INSIDE the container needs neither: the docker socket is already the trust boundary the operator
-    crossed to run bbox at all.
+    crossed to run dgo at all.
 
     The request is issued by python, not curl. The image is python:3.12-slim with only the docker CLI
     and postgres client added; curl is not in it, and every verb failed with "executable file not
@@ -67,15 +67,15 @@ def call(method: str, path: str, timeout: int = 600):
                 body = json.loads(body).get("detail", body)
             except json.JSONDecodeError:
                 pass
-            sys.exit(f"[bbox data] service refused the request:\n{str(body)[:800]}")
+            sys.exit(f"[dgo data] service refused the request:\n{str(body)[:800]}")
         if "No such container" in err or "is not running" in err:
-            sys.exit(f"[bbox data] the data-management service is not running ({c}).\n"
-                     f"           start it with:  ./bbox run\n"
+            sys.exit(f"[dgo data] the data-management service is not running ({c}).\n"
+                     f"           start it with:  ./dgo run\n"
                      f"           (the CLI is a client of that service - there is no offline mode,\n"
                      f"            deliberately, so the CLI and the UI cannot drift apart)")
-        sys.exit(f"[bbox data] transport failed: {err or r.returncode}")
+        sys.exit(f"[dgo data] transport failed: {err or r.returncode}")
     body = (r.stdout or b"").decode("utf-8", "replace")
     try:
         return json.loads(body)
     except json.JSONDecodeError:
-        sys.exit(f"[bbox data] service returned non-JSON:\n{body[:800]}")
+        sys.exit(f"[dgo data] service returned non-JSON:\n{body[:800]}")

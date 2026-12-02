@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #: map — the whole network as it is now: every office, the machine it runs on, the link to it, what runs there and whether it takes dgo-stable — read live, never from a file of the repository (DGO-1960)
 #
-#   ./bbox computers map           # the page
-#   ./bbox computers map --json    # the same, as data
+#   ./dgo computers map           # the page
+#   ./dgo computers map --json    # the same, as data
 #
 # It only reads, and reads exactly what `herd` reads — this office through its own engine, each linked office through
 # its door (its machine app), and the links as dgo-extend measures them — but answers with what IS, not with how it

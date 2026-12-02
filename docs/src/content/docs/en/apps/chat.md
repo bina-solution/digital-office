@@ -7,11 +7,11 @@ description: "The office's conversations in one place: internal chat, WhatsApp a
 
 «Chat» (`chat`) brings the office's conversations together in one place: chat between the people in the office, WhatsApp and Telegram. It is off in a new install, and is in the «Chat» tile in the «Business» group.
 
-Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./bbox run` brings the app up:
+Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./dgo run` brings the app up:
 
 ```bash
-./bbox apps enable chat
-./bbox run
+./dgo apps enable chat
+./dgo run
 ```
 
 ## Accounts
@@ -34,7 +34,7 @@ Every send on WhatsApp or Telegram goes out from the business's number or bot, t
 
 ## From the command line
 
-The operator has one command: `./bbox chat drop-legacy-chat`. (The `prepare` command runs by itself during `./bbox run`.) `drop-legacy-chat` deletes seven old tables. Without `--apply` it only shows what it will do. With `--apply` it keeps a copy and deletes. That is the owner's decision.
+The operator has one command: `./dgo chat drop-legacy-chat`. (The `prepare` command runs by itself during `./dgo run`.) `drop-legacy-chat` deletes seven old tables. Without `--apply` it only shows what it will do. With `--apply` it keeps a copy and deletes. That is the owner's decision.
 
 ## What does not work yet today
 

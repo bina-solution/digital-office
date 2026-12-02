@@ -63,7 +63,7 @@ type Plan struct {
 }
 
 // Image is one ready-made image: built once by the line's proof, pushed to the image store by digest
-// (research_notes/CICD 2026-11/images.md).
+// (context/private/research/CICD 2026-11/images.md).
 type Image struct {
 	ID     string `json:"id"`
 	Digest string `json:"digest"`

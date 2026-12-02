@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_via_door.py — `bbox via` asks the far office's JOB DOOR first, and its host shell only when the door is not the
+"""test_via_door.py — `dgo via` asks the far office's JOB DOOR first, and its host shell only when the door is not the
 way (scripts/via.py, DGO-1797 package 10). The link is stood in for: `_remote_json` (the door's calls through
 scripts/remote.py) and `subprocess.run` (the Computers exec) are replaced, so what is proved is what via DOES with each
 answer — never a live office.
@@ -111,7 +111,7 @@ check("a job stopped at its timeout there exits 124 and says so", rc == 124 and 
 for code, why in ((404, "no such route"), (403, "this office takes no jobs from macbook"),
                   (400, "is not one of the verbs")):
     d, s = Door(post=code, error=why), Shell()
-    rc, out, err = run(["vps1", "dgo", "link", "status"], d, s)
+    rc, out, err = run(["vps1", "link", "status"], d, s)
     check(f"a door that answers {code} is not the way: the host shell is asked, as before",
           rc == 0 and out == "from the shell\n" and s.asked == 1 and len(d.calls) == 1, (rc, out, s.asked, d.calls))
 

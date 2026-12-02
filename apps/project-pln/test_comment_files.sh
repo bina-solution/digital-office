@@ -47,7 +47,7 @@ dcx() {                                                # the applier's argv, one
   return 0
 }
 EOF
-printf '#!/usr/bin/env bash\nexit 0\n' > "${T}/bbox"; chmod +x "${T}/bbox"
+printf '#!/usr/bin/env bash\nexit 0\n' > "${T}/dgo"; chmod +x "${T}/dgo"
 FAILS=0
 check() {   # check <name> <ok?> [what was seen]
   if [ "$2" = 0 ]; then echo "PASS  $1"; else echo "FAIL  $1"; printf '%s\n' "${3:-}" | sed 's/^/        /'; FAILS=$((FAILS + 1)); fi

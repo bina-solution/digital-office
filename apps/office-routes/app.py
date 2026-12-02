@@ -71,7 +71,7 @@ def _host_only(url: str) -> str:
 #: `-posnet`), and a docker name that two containers answer to is round-robined between them —
 #: measured 2026-10-12: `network` resolved to {mydgo, platform-os-net}, and this app's first call to
 #: `app-management` landed on the other office's instance, which answered 404. Container names carry
-#: the deployment (`app-management-hp`), so they are the unambiguous door — and `bbox status` names
+#: the deployment (`app-management-hp`), so they are the unambiguous door — and `dgo status` names
 #: `app-management` itself under "a name more than one container answers to".
 #:
 #: So the SUFFIXED name is what this app dials, and `APP_MANAGEMENT_URL` is honoured only when it

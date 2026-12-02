@@ -8,8 +8,8 @@ account  ──►  the domains of that account  ──►  one domain's setting
 
 An **account** is a connection in the credential plane: an **API account** (GoDaddy, Cloudflare,
 Plesk, Porkbun, DigitalOcean, Gandi, Hetzner) or a **BROWSER account** — a registrar with no API, which
-is its own provider app (ai/context/provider-apps.md): InterNIC is `apps/domain-internic`, found by name
-(`provider_client.py`). Its CLI writes records: `./bbox domain-internic add-record …`. Nothing above
+is its own provider app (context/dgo/provider-apps.md): InterNIC is `apps/domain-internic`, found by name
+(`provider_client.py`). Its CLI writes records: `./dgo domain-internic add-record …`. Nothing above
 `accounts.py` knows which kind it is talking to, and that is what makes the screens identical whether
 the control behind them is an HTTP endpoint or a button in someone's panel.
 
@@ -71,5 +71,5 @@ account" screen is built from. Per domain: `POST /records`, `POST /op`, `GET /he
   return a few hundred bytes, not the page's text.
 * **The browser MCP dies of a heap OOM** (512MiB limit, no `NODE_OPTIONS`) and restarts; that is what
   every `browser_unavailable` here actually is (`FATAL ERROR: Reached heap limit`). Evidence:
-  `ai/context/browser42-handoff-from-domains.md`.
+  `context/private/docs/browser42-handoff-from-domains.md`.
 * `/_internal/…` routes are diagnostics for the translation layer, not a product surface.

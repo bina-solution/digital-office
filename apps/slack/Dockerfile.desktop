@@ -1,5 +1,5 @@
 # slack-desktop — Slack's own Linux client, streamed into the console with Selkies (DGO-1264). Built from
-# apps/_template-wrapped (ai/context/wrapped-official-app.md); the worked example is apps/bina-claude.
+# platform-base/app-management/templates/wrapped (context/dgo/wrapped-official-app.md); the worked example is apps/bina-claude.
 #
 # The base is linuxserver's Selkies image, PINNED BY DIGEST, the same pin as the other wraps. No gate checks a
 # FROM line's pin; a bump is a deliberate edit of this line.

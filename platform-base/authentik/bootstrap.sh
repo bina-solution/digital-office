@@ -11,9 +11,9 @@
 #    gated is not computed here: the compiled blueprint states them and outpost-ready.py reads them.
 # 3) Stay running as a live SSO-readiness sentinel: the container healthcheck re-runs the probe, so
 #    `depends_on: service_healthy` and `docker compose up --wait` gate on TRUE readiness. This is
-#    the single source of truth shared by local (`bbox run`/`onboarding`) and CI.
+#    the single source of truth shared by local (`dgo run`/`onboarding`) and CI.
 #
-# This runs when the container STARTS — a first boot, a `bbox run` after its inputs changed, or
+# This runs when the container STARTS — a first boot, a `dgo run` after its inputs changed, or
 # `hooks/refresh` restarting it because a declared host is not served. It does not run per app:
 # the worker applies the compiled blueprint within seconds of every change of that file.
 set -uo pipefail
@@ -146,7 +146,7 @@ for i in $(seq 1 60); do
      done ) && blueprints_ok; then
     # A PASSWORD READ ONCE AT CREATION AND KEPT IN A DATABASE (eng-013, instance 2). The worker sets
     # akadmin from AUTHENTIK_BOOTSTRAP_* when it CREATES the user; every later .env edit was inert and
-    # NOTHING SAID SO — `bbox status` cannot see it either, because no container is stale: the wrong
+    # NOTHING SAID SO — `dgo status` cannot see it either, because no container is stale: the wrong
     # value lives only in authentik's database. So the value is reconciled here on every boot and then
     # VERIFIED against what .env declares, with `check_password` — the same check a sign-in makes. A
     # password that cannot be brought in line is a hard failure, which is the record's own proposal:
@@ -214,7 +214,7 @@ if python3 /outpost-ready.py --wait; then
   echo "SSO fully ready — embedded outpost serving all gated hosts"
 else
   echo "ERROR: the blueprints are applied and the embedded outpost still does not serve every gated host." >&2
-  echo "       Staying up and UNHEALTHY (python3 /outpost-ready.py says which); ./bbox authentik refresh acts on it." >&2
+  echo "       Staying up and UNHEALTHY (python3 /outpost-ready.py says which); ./dgo authentik refresh acts on it." >&2
 fi
 
 # Stay alive as the readiness sentinel; the container healthcheck re-runs /outpost-ready.py so

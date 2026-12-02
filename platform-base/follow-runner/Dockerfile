@@ -7,12 +7,14 @@
 # second `up` then recreates every service built from the checkout on its OLD image — measured on the HP, 2026-11-12
 # 18:35Z: «the --chmod option requires BuildKit», then dgo-extend crash-looping on its 11-06 image under the new
 # compose and drive unhealthy on its 11-03 one (DGO-1863).
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
 ARG COMPOSE_VERSION=2.40.3
 RUN apt-get update \
  && apt-get install -y --no-install-recommends docker-cli ca-certificates curl gnupg git \
  && install -m 0755 -d /etc/apt/keyrings \
  && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
+ # Docker's signing key, trusted only as the one primary key docs.docker.com publishes (DGO-2540)
+ && [ "$(gpg --show-keys --with-colons /etc/apt/keyrings/docker.asc | awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }')" = 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 ] \
  && chmod a+r /etc/apt/keyrings/docker.asc \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian bookworm stable" \
       > /etc/apt/sources.list.d/docker.list \

@@ -11,7 +11,7 @@ Where the facts live (and where they deliberately do not)
 --------------------------------------------------------
 EVERY account is a connection INSTANCE in the credential plane (platform-base/connections), protocol
 `git_github_token` or `git_gitlab_token`, secret `{token, host?, namespace?}`. That is the whole
-design, and it is the same one drive, mail and computers use (ai/context/platform-service-contract.md
+design, and it is the same one drive, mail and computers use (context/dgo/platform-service-contract.md
 §1): the vault is the one copy of the account, the console renders its switcher from the service
 contract, and this app holds no token in its config, its environment or its volume. The only thing it
 persists is which account is ACTIVE, and even that is a pointer.
@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -40,6 +41,7 @@ from fastapi.staticfiles import StaticFiles
 
 import accounts
 import credentials
+import github_login
 import mirrors
 import proxy
 import repoindex
@@ -50,7 +52,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 log = logging.getLogger("git")
 
 DEPLOYMENT_NAME = os.environ.get("DEPLOYMENT_NAME", "bina-deployment")
-READONLY_OPS = {"createRepo", "deleteRepo", "createIssue", "updateIssue", "commentIssue",
+READONLY_OPS = {"createRepo", "deleteRepo", "updateRepo", "setRepoSecret", "setRepoTopics",
+                "createIssue", "updateIssue", "commentIssue",
                 "createPR", "mergePR", "commentPR", "submitReview", "createRelease",
                 "deleteRelease", "putFile", "createBranch"}
 
@@ -193,6 +196,18 @@ async def connections_delete(cid: str):
 @app.post("/connections/{cid}/probe")
 async def connections_probe(cid: str):
     return await api_accounts_probe(cid)
+
+
+# ── sign in with GitHub: GitHub's own device flow, one account per sign-in (github_login.py) ──────
+@app.post("/api/github/signin")
+def api_github_signin():
+    r = github_login.start()
+    return JSONResponse(r, status_code=200 if r.get("code") else 502)
+
+
+@app.get("/api/github/signin/{job}")
+def api_github_signin_state(job: str):
+    return github_login.state(job)
 
 
 # ── accounts, as the UI uses them ────────────────────────────────────────────────────────────────
@@ -557,7 +572,9 @@ def _need(body: dict, *names: str) -> tuple[list, JSONResponse | None]:
         if isinstance(v, str):
             v = v.strip()
         if v in (None, ""):
-            return [], JSONResponse({"ok": False, "error": f"חסר שדה: {n}"}, status_code=400)
+            # one empty slot per name: every caller unpacks `(a, b), bad = _need(…)` before it reads `bad`, and an
+            # empty list made a missing field a 500 instead of this 400 (found by tests/test_update_repo.py, DGO-2591)
+            return [None] * len(names), JSONResponse({"ok": False, "error": f"חסר שדה: {n}"}, status_code=400)
         vals.append(v)
     return vals, None
 
@@ -608,6 +625,91 @@ async def op_delete_repo(request: Request):
     if bad:
         return bad
     return _run("deleteRepo", body, lambda a: a.delete_repo(repo))
+
+
+# A repository's own settings that `updateRepo` may change: its features, on or off, and two lines of text.
+REPO_SWITCHES = ("has_discussions", "has_issues", "has_wiki", "has_projects")
+REPO_TEXTS = ("description", "homepage")
+# An Actions secret's name and size, and a topic's shape and count: GitHub's own rules, refused here before any call.
+SECRET_NAME = re.compile(r"[A-Z_][A-Z0-9_]{0,99}")
+SECRET_MAX_BYTES = 48 * 1024
+TOPIC = re.compile(r"[a-z0-9][a-z0-9-]{0,49}")
+TOPICS_MAX = 20
+
+
+def _not_owner_name(repo) -> JSONResponse | None:
+    """Exactly owner/name, or the 400 that says so: the name goes into /repos/<repo>, and `o/r/labels/x` would send
+    the change elsewhere."""
+    if not isinstance(repo, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or ".." in repo:
+        return JSONResponse({"ok": False, "error": "המאגר נכתב בדיוק owner/name."}, status_code=400)
+    return None
+
+
+@app.post("/updateRepo")
+async def op_update_repo(request: Request):
+    """A repository's settings — only the fields given are sent (DGO-2591: GitHub Discussions, a place for early users
+    to talk to us). A switch is true or false, never a word; with nothing to change nothing is asked of the provider."""
+    body = (await request.json()) if await request.body() else {}
+    body = body or {}
+    (repo,), bad = _need(body, "repo")
+    if bad or (bad := _not_owner_name(repo)):
+        return bad
+    fields = {k: body[k] for k in REPO_SWITCHES if k in body}
+    if any(not isinstance(v, bool) for v in fields.values()):
+        return JSONResponse({"ok": False, "error": "מתג (has_…) הוא true או false."}, status_code=400)
+    for k in REPO_TEXTS:
+        if k in body:
+            if not isinstance(body[k], str) or not body[k].strip():
+                # a blank one would CLEAR it on GitHub — never by a default the caller did not mean
+                return JSONResponse({"ok": False, "error": f"{k} הוא טקסט שאינו ריק."}, status_code=400)
+            fields[k] = body[k].strip()
+    if not fields:
+        return JSONResponse({"ok": False, "error": "אין מה לשנות: " + ", ".join(REPO_SWITCHES + REPO_TEXTS)},
+                            status_code=400)
+    return _run("updateRepo", body, lambda a: a.update_repo(repo, **fields))
+
+
+@app.post("/setRepoSecret")
+async def op_set_repo_secret(request: Request):
+    """One Actions secret on a repository, with the office's account (C12, DGO-2623: the signed release's
+    DGO_RELEASE_KEY and DGO_KEYS_JSON). It changes the repository's settings. The value is sealed to the repository's
+    public key in the adapter and is never logged, never answered and never kept: the answer is {repo, name, result:
+    created|updated}, and every refusal names the field, never what was in it."""
+    body = (await request.json()) if await request.body() else {}
+    body = body or {}
+    (repo, name), bad = _need(body, "repo", "name")
+    if bad or (bad := _not_owner_name(repo)):
+        return bad
+    if not isinstance(name, str) or not SECRET_NAME.fullmatch(name) or name.startswith("GITHUB_"):
+        return JSONResponse({"ok": False, "error": "שם הסוד: אותיות A-Z, ספרות וקו תחתון, לא ספרה בראשו, לא GITHUB_ "
+                                                   "בתחילתו, ועד 100 תווים."}, status_code=400)
+    value = body.get("value")
+    # taken as given, never stripped: a key's last newline is the key's
+    if not isinstance(value, str) or not value.strip():
+        return JSONResponse({"ok": False, "error": "value הוא טקסט שאינו ריק."}, status_code=400)
+    if len(value.encode("utf-8")) > SECRET_MAX_BYTES:
+        return JSONResponse({"ok": False, "error": "ערך הסוד גדול מ-48 KB, המגבלה של GitHub."}, status_code=400)
+    return _run("setRepoSecret", body, lambda a: a.set_repo_secret(repo, name, value))
+
+
+@app.post("/setRepoTopics")
+async def op_set_repo_topics(request: Request):
+    """A repository's topics, the whole list (DGO-2592, the owner's msg 1733). It changes the repository's settings:
+    GitHub replaces the list, so the list sent is the list the repository will have, and `[]` clears it."""
+    body = (await request.json()) if await request.body() else {}
+    body = body or {}
+    (repo,), bad = _need(body, "repo")
+    if bad or (bad := _not_owner_name(repo)):
+        return bad
+    topics = body.get("topics")
+    if not isinstance(topics, list) or any(not isinstance(t, str) or not TOPIC.fullmatch(t) for t in topics):
+        return JSONResponse({"ok": False, "error": "topics היא רשימה; כל נושא באותיות a-z, ספרות ומקף, לא מקף "
+                                                   "בראשו, ועד 50 תווים."}, status_code=400)
+    topics = list(dict.fromkeys(topics))
+    if len(topics) > TOPICS_MAX:
+        return JSONResponse({"ok": False, "error": f"עד {TOPICS_MAX} נושאים למאגר, המגבלה של GitHub."},
+                            status_code=400)
+    return _run("setRepoTopics", body, lambda a: a.set_repo_topics(repo, topics))
 
 
 @app.post("/listBranches")
@@ -798,6 +900,40 @@ async def op_submit_review(request: Request):
         repo, int(pr), verdict, (body.get("body") or "")))
 
 
+@app.post("/listRuns")
+async def op_list_runs(request: Request):
+    """`{account?, repo, branch?, limit?}` → the repository's Actions runs (GitHub only), newest first."""
+    body = (await request.json()) if await request.body() else {}
+    body = body or {}
+    (repo,), bad = _need(body, "repo")
+    if bad:
+        return bad
+    return _run("listRuns", body, lambda a: a.list_runs(repo, branch=str(body.get("branch") or ""),
+                                                        limit=int(body.get("limit") or 20)))
+
+
+@app.post("/listRunJobs")
+async def op_list_run_jobs(request: Request):
+    """`{account?, repo, run}` → that run's jobs, each with the steps that did not succeed (GitHub only)."""
+    body = (await request.json()) if await request.body() else {}
+    body = body or {}
+    (repo, run), bad = _need(body, "repo", "run")
+    if bad:
+        return bad
+    return _run("listRunJobs", body, lambda a: a.list_run_jobs(repo, int(run)))
+
+
+@app.post("/jobLog")
+async def op_job_log(request: Request):
+    """`{account?, repo, job, lines?}` → the last lines of one Actions job's log (GitHub only)."""
+    body = (await request.json()) if await request.body() else {}
+    body = body or {}
+    (repo, job), bad = _need(body, "repo", "job")
+    if bad:
+        return bad
+    return _run("jobLog", body, lambda a: a.job_log_tail(repo, int(job), int(body.get("lines") or 80)))
+
+
 @app.post("/listReleases")
 async def op_list_releases(request: Request):
     body = (await request.json()) if await request.body() else {}
@@ -908,7 +1044,8 @@ async def op_delete_mirror(request: Request):
 
 OPS = {
     "whoami": op_whoami, "listRepos": op_list_repos, "getRepo": op_get_repo,
-    "createRepo": op_create_repo, "deleteRepo": op_delete_repo,
+    "createRepo": op_create_repo, "deleteRepo": op_delete_repo, "updateRepo": op_update_repo,
+    "setRepoSecret": op_set_repo_secret, "setRepoTopics": op_set_repo_topics,
     "listBranches": op_list_branches, "createBranch": op_create_branch,
     "listCommits": op_list_commits, "getFile": op_get_file, "listDir": op_list_dir,
     "putFile": op_put_file,
@@ -916,7 +1053,7 @@ OPS = {
     "updateIssue": op_update_issue, "commentIssue": op_comment_issue,
     "listPRs": op_list_prs, "getPR": op_get_pr, "createPR": op_create_pr,
     "mergePR": op_merge_pr, "commentPR": op_comment_pr, "submitReview": op_submit_review,
-    "listReleases": op_list_releases, "createRelease": op_create_release,
+    "listReleases": op_list_releases, "createRelease": op_create_release, "listRuns": op_list_runs, "listRunJobs": op_list_run_jobs, "jobLog": op_job_log,
     "deleteRelease": op_delete_release,
     # Mirrors. These are the one part of the op surface that is about the OFFICE'S forge rather than
     # about a provider account, so they take `source_account` explicitly and never an `account`.

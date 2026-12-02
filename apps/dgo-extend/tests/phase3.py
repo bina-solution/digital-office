@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """DGO-36 · phase 3 — the reverse direction and pairing: the gate of
-ai/context/dgo-extend-plan.md §12.
+context/private/docs/dgo-extend-plan.md §12.
 
-Run with `bbox dgo test 3`. What it checks, and why each one is the gate rather than a symptom:
+Run with `dgo link test 3`. What it checks, and why each one is the gate rather than a symptom:
 
   · the `serve:` plane has RULES, and they refuse the mistakes that produce a route to the wrong
     place (a public address instead of a tunnel address, a port nobody declared, two apps on one
@@ -19,7 +19,7 @@ Run with `bbox dgo test 3`. What it checks, and why each one is the gate rather 
     local app down for everyone the moment one link exists;
   · pairing: a photographed offer redeems nothing, a wrong code aborts, an expired offer is refused.
 
-Everything that needs the LINK ITSELF to be up (the tile answering, `bbox agent list` on the far
+Everything that needs the LINK ITSELF to be up (the tile answering, `dgo agent list` on the far
 side, a real QR scan) reports what is missing and which work item owes it — a gate that goes green
 because it could not look is worse than no gate.
 """
@@ -189,7 +189,7 @@ def c_serve_file():
         return (not target.exists()), ("אין serve: ואין קובץ — המצב הנקי" if not target.exists()
                                        else "a stale zz-serve.yaml is still routing")
     if not target.exists():
-        return False, "serve: is declared but traefik has no compiled route (run `bbox reconcile`)"
+        return False, "serve: is declared but traefik has no compiled route (run `dgo reconcile`)"
     import yaml
     doc = yaml.safe_load(target.read_text(encoding="utf-8"))
     rules = " ".join(r.get("rule", "") for r in (doc.get("http", {}).get("routers") or {}).values())
@@ -858,17 +858,17 @@ def c_identity_seeded():
         return False, ("DGO_OFFICE_ID is unset in this office's own dgo-extend — this office answers "
                        "`local` to every peer")
     if not doc.get("office") or not doc.get("fingerprint"):
-        return False, ("the identity volume is empty — `bbox dgo identity mint` on this office; the "
+        return False, ("the identity volume is empty — `dgo link identity mint` on this office; the "
                        "office that dials it seeds it (`converge._remote_identity_seed`)")
     born = "" if doc["office"] == doc["env"] else f" (minted as {doc['office']!r})"
     return True, f"{doc['env']} · {doc['fingerprint']}{born}"
 
 
-@check("DGO-32 · `bbox agent list` on the far office lists THIS office's sessions")
+@check("DGO-32 · `dgo agent list` on the far office lists THIS office's sessions")
 def c_agent_list():
     """What is proved here, and what only the far office can prove.
 
-    `bbox agent --office <office> list` runs ON THE OTHER OFFICE: it resolves the provider from that
+    `dgo agent --office <office> list` runs ON THE OTHER OFFICE: it resolves the provider from that
     office's own state/vault and speaks to this office's adapter over the tunnel. Nothing on THIS side
     can read that machine's terminal output, so the check measures the half that is here and names the
     command that finishes the proof — a green check that could not look is worse than an honest gap.
@@ -883,9 +883,9 @@ def c_agent_list():
     if not served or not office:
         return False, ("NOT BUILT — this office declares no agent app under `serve:`, so no other "
                        "office can be handed a credential for it")
-    code, out = run(["./bbox", "agent", "list"], 90)
+    code, out = run(["./dgo", "agent", "list"], 90)
     if code != 0:
-        return False, f"`bbox agent list` failed on this office: {out[:120]}"
+        return False, f"`dgo agent list` failed on this office: {out[:120]}"
     # `both` uses this office's apps too: a two-way link (what a pairing makes by default) was read
     # as "nobody uses this office" and the check called a served office NOT BUILT (hp-laptop,
     # 2026-10-05, paired both ways with the MacBook).
@@ -895,12 +895,12 @@ def c_agent_list():
         return False, ("NOT BUILT — no declared link says another office uses this one's apps, so "
                        "there is nothing to hand a credential to")
     return True, (f"this office serves {', '.join(served)} to {len(peers)} linked office(s); the "
-                  f"other half is measured THERE: `bbox agent --office {office} list`")
+                  f"other half is measured THERE: `dgo agent --office {office} list`")
 
 
 def _app_get(path: str) -> dict | None:
     """One GET of dgo-extend's own API, through the engine (`inside`) — the door that works wherever
-    bbox runs, on the owner's machine as in CI."""
+    dgo runs, on the owner's machine as in CI."""
     raw = inside("dgo-extend",
                  "import urllib.request;"
                  f"print(urllib.request.urlopen('http://127.0.0.1:8983{path}',timeout=20).read().decode())")
@@ -1128,12 +1128,12 @@ def _mocked_state_file(tmp: Path, block: list) -> Path:
     return path
 
 
-@check("DGO-37 · `bbox apps list` shows a linked office's app in the SAME list, and keeps the twin")
+@check("DGO-37 · `dgo apps list` shows a linked office's app in the SAME list, and keeps the twin")
 def c_apps_list_remote():
     """The owner's rule, at the CLI: one list, an office per row, and an app installed in both
     offices appears TWICE.
 
-    Run through `reconcile.main()` with the argv `bbox apps list` uses, against a state file that is
+    Run through `reconcile.main()` with the argv `dgo apps list` uses, against a state file that is
     the real one plus a mocked `remote:` block — so this is the command a person runs, not a helper
     standing in for it. Two rows sharing one alias is the assertion that matters: a CLI that merged
     them (or that printed the remote app under the bare alias) would give the console's shell two
@@ -1165,7 +1165,7 @@ def c_apps_list_remote():
 
     problems = []
     if rc_table or rc_json:
-        return False, f"`bbox apps list` exited {rc_table}/{rc_json}: {table.getvalue()[:120]}"
+        return False, f"`dgo apps list` exited {rc_table}/{rc_json}: {table.getvalue()[:120]}"
     rows = [re.split(r"\s{2,}", ln.strip()) for ln in table.getvalue().splitlines()
             if ln.strip() and not ln.startswith(("alias", "---", "plan", "  ", "apps"))]
     twins = [r for r in rows if r and r[0] in ("bina", "bina.macbook")]
@@ -1179,7 +1179,7 @@ def c_apps_list_remote():
     try:
         doc = json.loads(js.getvalue())
     except ValueError:
-        return False, f"`bbox apps list --json` is not a document: {js.getvalue()[:120]}"
+        return False, f"`dgo apps list --json` is not a document: {js.getvalue()[:120]}"
     if not doc.get("remote") or doc["remote"][0].get("office") != "macbook":
         problems.append(f"--json must carry the linked offices, got {doc.get('remote')}")
     both = [r for r in doc.get("apps") or [] if r.get("alias") == "bina"]
@@ -1198,7 +1198,7 @@ def c_apps_list_remote():
                             else "; ".join(problems))
 
 
-@check("DGO-32 · `bbox remote` resolves an app through the compiler's record and builds the alias URL")
+@check("DGO-32 · `dgo remote` resolves an app through the compiler's record and builds the alias URL")
 def c_remote_cli():
     """The CLI half of the contract (§6–7), measured where it can be: the resolution and the URL.
 
@@ -1279,23 +1279,23 @@ def c_remote_cli():
                             "a path refused" if not problems else "; ".join(problems))
 
 
-@check("DGO-37 · `bbox remote` reads the LIVE link plane (or says which half is missing)")
+@check("DGO-37 · `dgo remote` reads the LIVE link plane (or says which half is missing)")
 def c_remote_live():
     """The listing, against whatever the office actually has: a gate that went green because it could
     not look would claim the owner can see another office's apps, which is the thing this lane is.
 
-    `bbox remote` needs the link plane and nothing else — not the link, not the peer — so it is
+    `dgo remote` needs the link plane and nothing else — not the link, not the peer — so it is
     decided here on any machine that runs the office. A link plane that does not answer is reported
     as NOT BUILT with its own sentence, exactly like the live checks around it.
     """
-    code, out = run(["./bbox", "remote", "--json"], 120)
+    code, out = run(["./dgo", "remote", "--json"], 120)
     if code != 0:
-        return False, (f"NOT BUILT (DGO-37) — `bbox remote` could not read the link plane: "
+        return False, (f"NOT BUILT (DGO-37) — `dgo remote` could not read the link plane: "
                        f"{(out.splitlines() or ['no output'])[-1][:140]}")
     try:
         doc = json.loads(out)
     except ValueError:
-        return False, f"`bbox remote --json` is not a document: {out[:140]}"
+        return False, f"`dgo remote --json` is not a document: {out[:140]}"
     home = doc.get("home") or {}
     if not home.get("id"):
         return False, "the link plane answered without this office's own record"
@@ -1328,11 +1328,11 @@ def c_shared_browser_drives():
     """The owner's case (2026-10-22): «if I run two DGOs, one with a browser … I share DGO1's browser app
     with DGO2 … it should just work … it should also share the CLI and the API». Asked of the LIVE link,
     on the office that USES a shared browser:
-      · a linked office that shares browser42 with this one is found in `bbox remote`;
+      · a linked office that shares browser42 with this one is found in `dgo remote`;
       · its API door answers as the TASK RUNNER — the runner's /healthz names its service; Caddy, which
         serves the screen, answers no such body — so the door delivers to whoever answers the API, not to
         the screen's service (DGO-1018: it delivered to the screen's, and every far task got 502);
-      · the CLI reaches that runner: `bbox b42 task --office <peer> status` with NO slug is answered by
+      · the CLI reaches that runner: `dgo b42 task --office <peer> status` with NO slug is answered by
         the runner's own argument check (RUNNER_SAYS), never by a door's error (`not_served`,
         `no_agent_door`, `runner_unavailable`, `door_unanswered`). Never with a slug: the runner would
         start its group manager, which marks the browser active, and a sleeping Chrome on the peer
@@ -1342,15 +1342,15 @@ def c_shared_browser_drives():
     hidden on this rail is not asked (its alias is gone here, POST /api/link/exclude), nor one on an
     office the link plane reads as down (an asleep laptop is not a broken door — `c_remote_live`), and
     the result names what it could not see. A listing it cannot read is a failure, never "no peer"."""
-    code, out = run(["./bbox", "remote", "--json"], 120)
+    code, out = run(["./dgo", "remote", "--json"], 120)
     if code != 0:
-        return False, (f"NOT BUILT — `bbox remote` could not read the link plane: "
+        return False, (f"NOT BUILT — `dgo remote` could not read the link plane: "
                        f"{(out.splitlines() or ['no output'])[-1][:140]}")
     doc = _first_doc(out)
     if not isinstance(doc, dict) or not isinstance(doc.get("offices"), list):
         # `cmd_offices` always prints `offices`: without it the listing was not read, and reading it
         # as "no linked office" passed with nothing asked (the third reader of DGO-1018).
-        return False, f"`bbox remote --json` printed no listing of linked offices: {out[:140]}"
+        return False, f"`dgo remote --json` printed no listing of linked offices: {out[:140]}"
     shared, hidden, down, unseen = [], [], [], []
     for item in doc["offices"]:
         if not isinstance(item, dict):
@@ -1369,7 +1369,7 @@ def c_shared_browser_drives():
         return True, f"no linked office shares browser42 with this one — nothing to drive{unasked}"
     problems = []
     for peer, alias in shared:
-        code, out = run(["./bbox", "remote", peer, alias, "/healthz", "--api", "--json"], 90)
+        code, out = run(["./dgo", "remote", peer, alias, "/healthz", "--api", "--json"], 90)
         answer = _first_doc(out)
         try:
             body = json.loads(answer.get("body") or "{}") if isinstance(answer, dict) else {}
@@ -1380,7 +1380,7 @@ def c_shared_browser_drives():
         # The CLI is asked either way: an API door that answers /healthz as something else while the
         # CLI still reaches the runner is a door declared BY HAND (`serve:` naming its own agent port —
         # the HP's 8931 tick, which delivers only /v1/task), and the result says that, not just "red".
-        code, out = run(["./bbox", "b42", "task", "--office", peer, "status"], 180)
+        code, out = run(["./dgo", "b42", "task", "--office", peer, "status"], 180)
         answer = _first_doc(out)
         said = answer.get("error") if isinstance(answer, dict) else None
         cli_ok = isinstance(said, dict) and said.get("message") == RUNNER_SAYS
@@ -1393,7 +1393,7 @@ def c_shared_browser_drives():
         if not cli_ok:
             problems.append(f"{peer}: a far `status` must be answered by its task runner, got "
                             f"{(said or {}).get('code') if isinstance(said, dict) else out[-160:]}")
-        code, out = run(["./bbox", "remote", peer, alias, "/view/", "--json"], 90)
+        code, out = run(["./dgo", "remote", peer, alias, "/view/", "--json"], 90)
         answer = _first_doc(out)
         try:
             status = int(answer.get("status") or 0) if isinstance(answer, dict) else 0

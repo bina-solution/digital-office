@@ -134,8 +134,8 @@ office_git_proxy
 # dsh parses `<cwd>/.env` at boot, so the process keeps starting from the profile directory
 # (which has none). DSH_OFFICE_ROOT tells the office-workspace plugin where the checkout is.
 if [ -d "${BBOX_REPO_HOST:-/workspace/office}" ]; then export DSH_OFFICE_ROOT="${BBOX_REPO_HOST:-/workspace/office}"; fi
-# The action token of the agent.v1 adapter (ai/context/agent-contract.md): minted ONCE into the
-# volume, root-only, exported to both processes of this container. `bbox agent` reads it through the
+# The action token of the agent.v1 adapter (context/dgo/agent-contract.md): minted ONCE into the
+# volume, root-only, exported to both processes of this container. `dgo agent` reads it through the
 # engine; it is never an .env value and never leaves the volume otherwise.
 TOKEN_FILE="${DSH_HOME}/api-token"
 if [ ! -s "${TOKEN_FILE}" ]; then
@@ -182,10 +182,8 @@ fi
 # NO CONTAINER-SIDE TIMER LIVES HERE. The office's 5-minute pulse was a shell loop in this container
 # (apps/bina-ds/pulse.sh — deleted 2026-10-14, DGO-562). The owner's ruling that day: «use n8n
 # automation blueprinted inside bina-ds app. And remove pulse and all of this mod bullshit, keep clean
-# and official». So the schedule is DECLARED as a workflow under apps/bina-ds/blueprint/n8n/ and runs
-# in the office's n8n; what this container owns is one narrow, declared door for it to call
-# (`POST /v1/seder/<cycle>` on the adapter below), which needs no secret and fires a cycle at most once
-# a day. Nothing in this container polls, sleeps or wakes on a timer.
+# and official». The n8n clock that replaced it (the סדרים and their door, `POST /v1/seder/<cycle>`) was removed
+# too, with its workflows (the owner, 2026-11-26). Nothing in this container polls, sleeps or wakes on a timer.
 
 # ── THE HARNESS RUNS AS A CHILD, SO ITS EXIT LEAVES A RECORD ─────────────────────────────────────
 # This used to end with `exec`, which made the harness PID 1: when that process exited — for any

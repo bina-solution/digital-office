@@ -1,4 +1,4 @@
-# domain-internic — the InterNIC provider of the generic `domains` app (ai/context/provider-apps.md).
+# domain-internic — the InterNIC provider of the generic `domains` app (context/dgo/provider-apps.md).
 #
 # Everything that is InterNIC's lives here and nowhere else: the portal's script (portal.py), the zone
 # editor (browser_ops.py), the browser contract client (browser_session.py), the sign-in (login.py). The

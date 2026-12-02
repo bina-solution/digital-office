@@ -14,16 +14,17 @@ What it is measured against, and why each number is the one it is
   that was already out of memory. The need is the sum of the apps' own declared `resources.memory`
   plus a headroom percentage, because a container's LIMIT is not its working set: the peak is what
   kills the destination, and the peak is why the office's own rule is "leave room".
-* **CPU** — load per core, not core count. A 2-core box at load 8 has no capacity to give away, and
-  its core count says nothing about that. The same arithmetic the office already uses for its own
-  heavy jobs (`load1 > 20` on the home box) is applied per core here, so a 2-core remote is refused
-  at load 2 while a 16-core one is not — the number that matters is the ratio.
+* **CPU** — read, never refused on. `have` still carries the load per core, so the screen can show
+  how busy the destination is, but a busy machine is not a full one: the load comes and goes with
+  the office's own sessions, and a placement held back on it waits for a quiet that never comes. The
+  office's other waits on load went the same way (C2, 2026-11-28): what stops a move is memory and
+  disk, which a placement really takes.
 * **Disk** — the destination's free space must stay above `DGO_PLACE_MIN_FREE_MB` after the images
   this office would pull. Images are not in the apps' declarations (an app names its image, not its
   size), so this is a floor rather than a sum: the same shape `bbox` uses before it builds anything
   ("`df -h /` < 6GB → do not build"). A measured floor beats an invented per-app size table.
 
-The three refusals are sentences with numbers in them — "there is 1.1 GB, you asked for 2.4 GB" is
+The refusals are sentences with numbers in them — "there is 1.1 GB, you asked for 2.4 GB" is
 actionable, "insufficient resources" is not — and they are Hebrew, because the screen that shows them
 is the owner's.
 
@@ -52,9 +53,6 @@ import re
 MIN_FREE_MB = 4096
 #: Memory headroom, in percent of the apps' declared limits. A limit is a ceiling, not a working set.
 MEM_HEADROOM_PCT = 20
-#: Load per core the destination may be at and still receive an app. Above 1.0 the machine is already
-#: behind, and placing onto it moves a slow app rather than an idle one.
-MAX_LOAD_PER_CPU = 1.0
 #: The machine UNDER the office, where the office runs in a VM: free memory the host must keep, as an
 #: amount and as a share — whichever is larger. The VM's own "available" says nothing about it:
 #: measured 2026-10-06, the VM had 3.7 GB available while Windows had 275 MB free (1.7%) and the VM
@@ -144,7 +142,7 @@ def _gb(mb: float) -> str:
 
 
 def check(machine: dict, apps: list[dict], *, min_free_mb: float | None = None,
-          mem_headroom_pct: float | None = None, max_load_per_cpu: float | None = None) -> dict:
+          mem_headroom_pct: float | None = None) -> dict:
     """The one answer: may these apps run on that machine?
 
     Returns `{ok, need, have, problems[], summary}`. `problems` is a list of refusals, each a code and
@@ -154,8 +152,6 @@ def check(machine: dict, apps: list[dict], *, min_free_mb: float | None = None,
     min_free = _env_num("DGO_PLACE_MIN_FREE_MB", MIN_FREE_MB) if min_free_mb is None else min_free_mb
     headroom = (_env_num("DGO_PLACE_MEM_HEADROOM_PCT", MEM_HEADROOM_PCT)
                 if mem_headroom_pct is None else mem_headroom_pct)
-    max_lpc = (_env_num("DGO_PLACE_MAX_LOAD_PER_CPU", MAX_LOAD_PER_CPU)
-               if max_load_per_cpu is None else max_load_per_cpu)
 
     n, h = need(apps), have(machine)
     problems: list[dict] = []
@@ -183,11 +179,6 @@ def check(machine: dict, apps: list[dict], *, min_free_mb: float | None = None,
                 "he": (f"המחשב שמריץ את הלשכה כמעט בלי זיכרון פנוי: נשארו {_gb(h['host_free_mb'])} "
                        f"מתוך {_gb(h['host_total_mb'])}. הלשכה רצה בתוך מכונה וירטואלית, והזיכרון "
                        "שהיא רואה אצלה אינו כל התמונה")})
-        if h["load_per_cpu"] is not None and h["load_per_cpu"] > max_lpc:
-            problems.append({
-                "code": "cpu",
-                "he": (f"היעד עסוק מדי: עומס {h['load1']:.2f} על {h['ncpu']} ליבות "
-                       f"= {h['load_per_cpu']:.2f} לליבה, והמקסימום הוא {max_lpc:.2f}")})
         if h["disk_available_mb"] < min_free:
             problems.append({
                 "code": "disk",
@@ -202,8 +193,7 @@ def check(machine: dict, apps: list[dict], *, min_free_mb: float | None = None,
         "ok": ok,
         "need": n,
         "have": h,
-        "limits": {"min_free_mb": min_free, "mem_headroom_pct": headroom,
-                   "max_load_per_cpu": max_lpc},
+        "limits": {"min_free_mb": min_free, "mem_headroom_pct": headroom},
         "problems": problems,
         "summary": (f"אפשר להציב {n['apps']} אפליקציות ב{_gb(n['memory_mb'])} זיכרון"
                     if ok else " · ".join(p["he"] for p in problems)),

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#: every bring-up: the first-run link goes to the owner named at install, once (hooks/owner-link)
+# onboard — run by `dgo run` for every enabled app, after the stack is up (run_app_hooks; dgo names no app). Where
+# the install named the office's owner (DGO_OWNER_EMAIL / DGO_OWNER_TELEGRAM), the first-run link is sent there now,
+# when the office's own mail server answers, and only once per code and destination. Silent where none is named or
+# the office has its owner. Never fails the run: a link that cannot be sent is printed, as prepare did.
+exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/owner-link" --once

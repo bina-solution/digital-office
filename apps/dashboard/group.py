@@ -762,7 +762,7 @@ def get_json(url, timeout=15):
 
 def far_doors(registry=REGISTRY, herd=HERD, alias="alerts", by_link=False):
     """{herd office: http://alerts.<link id>:<port>} — every office OF OUR HERD whose notice centre the compiler routed
-    here, at the port the SERVING office published (its registry record, as `bbox remote` and feed.door read it).
+    here, at the port the SERVING office published (its registry record, as `dgo remote` and feed.door read it).
     A client's office (EXF, EXW) may be linked too: its notices are its own, never the owner's group (the second
     reader). The link names an office by its own id — the Dell is `portable-ubuntu` — and herd.yaml's aliases map
     it to the herd's name, so the line says «Dell». Another app's doors by `alias`; `by_link` keys them by the

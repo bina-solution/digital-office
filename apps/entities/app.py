@@ -1,6 +1,6 @@
 """entities — «ישויות»: everyone the business deals with, people and organizations, and the roles each holds (DGO-2101).
 
-The office's domains (ai/context/business-domains.md): «זהות» is the business itself (digital-assets, brand.v1);
+The office's domains (context/private/docs/business-domains.md): «זהות» is the business itself (digital-assets, brand.v1);
 «ישויות» is everyone else; «מסמכים» holds documents only and names its parties by their id here, keeping a snapshot
 of each when it issues. This app is the one place a customer, a supplier, a company, a salesperson or a contact
 person is defined — no other app keeps a table of them.
@@ -10,7 +10,7 @@ customer, supplier, salesperson, contact — each with its own fields; relations
 title) and a salesperson to a customer. `party(id)` is the block a document prints.
 
 Who may call (the office's one door for a Python app, platform-base/forward-auth/signin.py):
-  * the app's own CLI, inside its container (loopback) — `bbox entities …` (hooks/cli → cli.py);
+  * the app's own CLI, inside its container (loopback) — `dgo entities …` (hooks/cli → cli.py);
   * a service with the app's token (`Authorization: Bearer`, ENTITIES_API_TOKEN, minted per office by
     scripts/env-secrets.py) — the documents' ledger, an n8n flow;
   * a PERSON who is an admin of the office: the screen and its reads, and the changes the screen makes

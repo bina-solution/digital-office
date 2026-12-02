@@ -1,13 +1,13 @@
 # data-home-pending — what gate G118 (scripts/refactor/data-home-lint.py) finds and the tree may still hold.
 #
-# The standard (DGO-2019, ai/context/build-your-first-app.md «Where an app keeps its state»): an app's state is host
+# The standard (DGO-2019, context/dgo/build-your-first-app.md «Where an app keeps its state»): an app's state is host
 # folders data/<app>/<store> of the DGO folder. This list is the RATCHET of the day it was written, 2026-11-18:
 #   pending: a finding still to move — the app's change (compose bind, data.paths, data.moved_from, hooks/state)
-#            takes its line off, and `bbox run` moves the bytes (platform/manager/datahome.py). Nothing is added here.
+#            takes its line off, and `dgo run` moves the bytes (platform/manager/datahome.py). Nothing is added here.
 #   waived:  a finding that is not the app's state, with its reason. A waiver without a reason is a pending line.
 # A line that matches nothing fails the gate (stale), so the list only shrinks.
 # Each line is "<rule> <subject>" as `python3 scripts/refactor/data-home-lint.py --findings` prints it. The size on
-# the HP and what each store holds: ai/context/data-home.md.
+# the HP and what each store holds: context/private/docs/data-home.md.
 
 android-emulator:
   pending:
@@ -65,6 +65,12 @@ dgo-extend:
     - "H1 dgo_carry"
     - "H1 dgo_doorlog"
     - "H2 /var/lib/bbox/.dgo/doors"   # live: <checkout>/.dgo/doors, a hidden folder of the checkout
+drive-host:
+  waived:
+    # the host's main directory, `${DRIVE_HOST_ROOT:-${HOME}}` bound at /roots/host (DGO-2683): it IS the drive «התיקייה
+    # הראשית» shows, the person's own folders — not the app's state (it keeps none). Read as a named volume because the
+    # nested default is not resolved by the lint; it is a bind of a host path outside the DGO folder.
+    - "H1 ${HOME}"
 element:
   pending:
     - "H1 element_home"
@@ -76,7 +82,7 @@ machine:
     - "H2 ../../data/power"       # → data/machine/power
 n8n:
   waived:
-    # the tracked workflow source, written on purpose by `bbox n8n pull` (an export into the tree): source, not state
+    # the tracked workflow source, written on purpose by `dgo n8n pull` (an export into the tree): source, not state
     - "H2 ./blueprint/n8n"
 obsidian:
   pending:

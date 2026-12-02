@@ -12,5 +12,5 @@ acts: true
 check: the line shows the item with the state בוצע
 ---
 1. One command, the proof inside single quotes. Every ' in it — also a geresh, as in מס' or צ'ק — is written as ׳:
-   `./bbox project-pln tasks done <ref> --comment '<proof>' --as azaria`
+   `./dgo project-pln tasks done <ref> --comment '<proof>' --as azaria`
 2. Say it is closed, with its ref.

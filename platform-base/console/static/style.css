@@ -39,8 +39,17 @@
      sky    what is in motion, what only informs · a link
      lime   look here — a warning, something waiting
      plum   a person must act — a failure, a removal, the one final action
+   THE BRAND IS THE LOGO'S GREEN, AND OLIVE IS ONE HUE AMONG THE FOUR (the owner, 2026-11-12, group msg 918:
+   «תציע צביעה מחדש לפי הצבעים של הלשכה ולא רק ירוק חייב שזה יהיה בכל מקום»; DGO-1593). The proposal he was sent
+   on 11-17 (msgs 1174-1177) led with «חורש עמוק»: the accent, the side bar and the brand's pattern in the logo's
+   own colours (its tile on the light ground, its mint on the dark one), the dark ground the logo's deep green
+   instead of olive's, and every app in a hue of its own. That is what the accent tokens below say; olive keeps
+   «what is well» and its place among the hues, and every screen that names the accent follows by itself.
    Contrast, measured (WCAG): ink on the ground 13.7 · muted 4.65 · light text on olive 5.51 and on
    plum 9.54 · ink on lime 6.88 · its ink on sky 6.32 · sky-d 4.61 · lime-d 4.70 · violet 5.32 ·
+   the logo's glyph on its tile (the accent's ink) 7.44 · the accent's text step, the tile a shade deeper so a
+   hover or a press still moves: on the ground 8.88, on a card 9.71, on its own tint 7.90 · on the side bar its
+   ink 7.00, its muted 6.15 ·
    on the desk: its ink 6.32 (dark: 13.96), and 11.2 where the sky pales (dark: 5.12). */
 :root,:root[data-theme="light"]{
   color-scheme:light;
@@ -54,13 +63,13 @@
   --sky:#7baae3; --sky-d:#2a6fc4; --sky-soft:#edf3fb; --sky-line:#cddff4; --sky-ink:#13263f;
   --lime:#a9b84c; --lime-d:#69732e; --lime-soft:#f3f5e6; --lime-line:#dee4bb; --lime-ink:#1f2a17;
   --plum:#5b3349; --plum-d:#4a303b; --plum-soft:#e8e2e6; --plum-line:#c1b1ba; --plum-ink:#f3f5f7;
-  --accent:var(--olive); --accent-d:var(--olive-d); --accent-soft:var(--olive-soft); --accent-ink:var(--olive-ink);
+  --accent:var(--mark-tile); --accent-d:#164d3d; --accent-soft:#d3eee2; --accent-line:#c4e9d8; --accent-ink:var(--mark-glyph);
   --blue:var(--sky-d); --amber:var(--lime-d); --red:var(--plum);
   --violet:#7c5c6d;   /* plum, lifted a fifth toward white: someone has to look — nothing has failed */
   --ok:var(--olive); --warn:var(--lime-d); --danger:var(--plum); --info:var(--sky-d);
   --ok-soft:var(--olive-soft); --warn-soft:var(--lime-soft); --danger-soft:var(--plum-soft); --info-soft:var(--sky-soft);
   --red-soft:var(--plum-soft); --amber-soft:var(--lime-soft); --blue-soft:var(--sky-soft); --violet-soft:var(--plum-soft);
-  --side:var(--olive); --side-ink:#f3f5f7; --side-mut:#dce1da; --side-line:#788765;
+  --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
@@ -92,20 +101,22 @@
 [data-office-hue="plum"]   { --office-hue:var(--plum); }
 [data-office-hue="blue"]   { --office-hue:var(--blue); }
 [data-office-hue="violet"] { --office-hue:var(--violet); }
-/* the dark ground is the same four hues on the palette's own ink, and the SAME legend. Olive on that
-   ink is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.14
-   on a card, 4.82 on its own tint) — and the brand, the main action and «it is well» take that step.
+/* the dark ground is the same four hues on the logo's deep green, and the SAME legend. Olive on that
+   ground is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.49
+   on a card, 4.82 on its own tint) — and «it is well» takes that step; the brand and the main action
+   take the logo's mint (8.55 on a card, 5.89 on its own tint, the card on it 8.55). The ground itself,
+   measured: ink 16.42 on it and 14.40 on a card · muted 8.54 and 7.49.
    Lime stays «look here» and the sky «in motion», as on the light ground: were lime the accent here
    (it was, for a day), a warning, a selection and «it is well» were one colour. Each «-d» on its
    own «-soft» there, measured: olive 4.82 · sky 4.62 · lime 4.63 · plum 4.71. */
 @media (prefers-color-scheme:dark){
   :root{ color-scheme:dark;
-         --bg:#141b0f; --surface:#1f2a17; --surface-2:#192213; --ink:#f3f5f7; --muted:#a2a8a2; --line:#414a3b;
+         --bg:#0f1915; --surface:#172620; --surface-2:#13201b; --ink:#f3f5f7; --muted:#a9b6af; --line:#2d4239;
          --olive-d:#a5ba8c; --olive-soft:#384629; --olive-line:#56693f;
          --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
          --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
          --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
-         --accent:var(--olive-d); --accent-ink:var(--surface);
+         --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
          --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
          --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
          --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.3);
@@ -113,12 +124,12 @@
 }
 :root[data-theme="midnight"]{
   color-scheme:dark;
-  --bg:#141b0f; --surface:#1f2a17; --surface-2:#192213; --ink:#f3f5f7; --muted:#a2a8a2; --line:#414a3b;
+  --bg:#0f1915; --surface:#172620; --surface-2:#13201b; --ink:#f3f5f7; --muted:#a9b6af; --line:#2d4239;
   --olive-d:#a5ba8c; --olive-soft:#384629; --olive-line:#56693f;
   --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
   --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
   --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
-  --accent:var(--olive-d); --accent-ink:var(--surface);
+  --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
   --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
   --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
   --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.3);
@@ -368,7 +379,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font
 .pal-empty{padding:20px;text-align:center;color:var(--muted)}
 
 /* ── a REMOTE app: ONE mark, every surface of the shell ─────────────────────────────────────────
-   An app that runs on a LINKED office (ai/context/dgo-remote-apps.md §4) is not copied, installed or
+   An app that runs on a LINKED office (context/private/docs/dgo-remote-apps.md §4) is not copied, installed or
    disabled here — it runs where it runs, and it appears in the search, the phone's bar, the phone's
    recent-apps cards and the desk's dock exactly like a local one (the home folds it into its kind's
    one tile, DGO-2122). The whole of what says "not this machine" is a corner bracket in the logo's
@@ -396,45 +407,57 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font
 /* bottom tab bar — this shell's, below the desk's 1024px (the block under «phone» below draws it) */
 .bottomnav{display:none}
 
-/* ── open apps (phone) ───────────────────────────────────────────────────────────
-   Cards, not windows: a phone switches between apps by looking at them. The list is MRU and
-   each card carries the app's own icon and name — the same two things its tile has, so the
-   gesture "I was just in the thing with the envelope" works. */
+/* ── open apps (phone): a Pixel's recents (msg 2255; the approved simulation §6, DGO-1883) ─────────────────────
+   Cards, not windows: a phone switches between apps by looking at them. A card per app across the screen, the app in
+   view in the middle, its name on a pill above it, the older ones further along and «ניקוי הכול» at the far end, over
+   the blurred screen. Each card is the app's own icon in its home colour (`lt` + data-hue, as its tile) — the same
+   thing its tile shows, so "I was just in the thing with the envelope" works. Every size is the simulation's: a
+   264×590 card on a 412-wide screen, 20 apart, the pill 46 above. */
 .bn-badge{position:absolute;transform:translate(10px,-8px);min-width:15px;height:15px;padding:0 4px;
           border-radius:999px;background:var(--lime);color:var(--lime-ink);font-size:10px;font-weight:700;
           line-height:15px;text-align:center;display:none}   /* lime: the bar it sits on is the accent itself */
 .bn-badge.on{display:block}
 .bottomnav .bn-item{position:relative}
-.switcher{position:fixed;inset:0;z-index:140;background:var(--scrim);
-          display:flex;flex-direction:column;justify-content:flex-end;backdrop-filter:blur(2px)}
-/* the switcher rises from the tab bar, so what is written on its scrim is the bar's ink */
-.sw-head{display:flex;align-items:center;justify-content:space-between;gap:12px;
-         padding:16px 18px 8px;color:var(--side-ink);font-size:15px}
-.sw-close{background:var(--surface);border:0;color:var(--ink);width:32px;height:32px;border-radius:50%;
-          cursor:pointer;display:grid;place-items:center}
-.sw-close .ic-svg{width:16px;height:16px}
-.sw-list{display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;
-         max-height:52vh;padding:8px 16px max(20px, env(safe-area-inset-bottom, 0px))}
-.sw-card{position:relative;flex:none;width:min(62vw,230px);scroll-snap-align:center;
-         background:var(--surface);border:1px solid var(--line);border-radius:18px;
-         box-shadow:var(--elev-4);overflow:hidden}
-.sw-open{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;
-         padding:22px 14px 18px;background:none;border:0;cursor:pointer;color:var(--ink)}
-.sw-ic{width:30px;height:30px;display:grid;place-items:center;color:var(--accent-d)}
-.sw-ic .ic-svg{width:30px;height:30px}
-.sw-nm{font-size:13px;font-weight:700;text-align:center;max-width:100%;overflow:hidden;
-       text-overflow:ellipsis;white-space:nowrap}
-/* 32x32, the same control as `.sw-close` above it: at 26x26 this was the one target on the drawer a
-   thumb could miss (DGO-529 measured it at 26 and the floor is 30). Two closes in one surface do not
-   need two sizes. */
-.sw-x{position:absolute;top:6px;inset-inline-start:6px;width:32px;height:32px;border-radius:50%;
-      border:0;background:var(--surface-2);color:var(--muted);cursor:pointer;display:grid;place-items:center}
+.switcher{position:fixed;inset:0;z-index:140;display:flex;flex-direction:column;justify-content:center;
+          background:var(--scrim);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.sw-track{display:flex;align-items:center;gap:20px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;
+          scrollbar-width:none;padding:56px calc(50% - min(32vw,132px)) 64px;touch-action:pan-x}   /* 64: the keyboard's close */
+.sw-track::-webkit-scrollbar{display:none}
+.switcher .sw-card{display:block;position:relative;flex:none;width:min(64vw,264px);height:min(64vh,590px);padding:0;
+          border-radius:24px;scroll-snap-align:center;touch-action:pan-x;
+          transition:transform var(--dur-base) var(--ease-standard),opacity var(--dur-base) var(--ease-standard)}
+.switcher .sw-card.sw-drag{transition:none}   /* under the finger it follows the finger; let go, it springs or leaves */
+/* the app's name on a pill above its card — a tap there opens it too */
+.sw-pill{position:absolute;top:-46px;inset-inline-start:0;max-width:100%;height:36px;display:flex;align-items:center;gap:6px;
+         padding-inline:4px 12px;border:0;border-radius:18px;background:var(--surface);color:var(--ink);
+         font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.sw-ic{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--lt);color:var(--lt-ink)}
+.sw-ic .ic-svg{width:15px;height:15px}
+.sw-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sw-thumb{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;
+          border:0;border-radius:24px;background:var(--surface);color:var(--ink);box-shadow:var(--elev-4);
+          font:inherit;cursor:pointer;overflow:hidden}
+.sw-thumb .lt-ic{width:96px;height:96px;border-radius:50%}
+.sw-thumb .lt-ic>.ic-svg{width:44px;height:44px}
+.sw-thumb b{max-width:88%;font-size:18px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sw-thumb:focus-visible,.sw-pill:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+/* a finger closes a card by swiping it up; a keyboard has this, shown only to it */
+.sw-x{position:absolute;inset-block-end:-46px;inset-inline:0;margin:auto;width:36px;height:36px;display:grid;place-items:center;
+      border:0;border-radius:50%;background:var(--surface);color:var(--ink);cursor:pointer;opacity:0;pointer-events:none}
+.sw-x:focus-visible{opacity:1;pointer-events:auto;outline:2px solid var(--accent);outline-offset:2px}
 .sw-x .ic-svg{width:16px;height:16px}
-/* nothing open yet (DGO-2122): said, with the way to every app — the press used to draw nothing */
-.sw-none{margin:6px 16px max(20px, env(safe-area-inset-bottom, 0px));padding:18px 16px;border-radius:18px;background:var(--surface);
-         color:var(--ink);text-align:center}
-.sw-none p{margin:0 0 12px;font-size:13px}
-.sw-none .btn{display:inline-block}
+/* «ניקוי הכול» at the far end, and nothing open: written on the scrim, in the ink the scrim carries */
+.sw-clear{flex:none;align-self:center;scroll-snap-align:center;padding:12px 20px;border-radius:var(--radius-pill);
+          border:1px solid color-mix(in srgb,var(--side-ink) 55%,transparent);background:transparent;color:var(--side-ink);
+          font:inherit;font-size:15px;white-space:nowrap;cursor:pointer}
+.sw-none{margin:auto;color:var(--side-ink);font-size:16px;text-align:center}
+/* the app in view is its card's picture (app.js liveInCard): its live frame rides over the card, clipped to it */
+.embedwrap.sw-pic{z-index:141;transform-origin:0 0;pointer-events:none}
+.embedwrap.sw-pic *{pointer-events:none}
+.embedwrap.sw-pic-in{transition:transform var(--dur-base) var(--ease-standard),clip-path var(--dur-base) var(--ease-standard)}
+.sw-card.sw-live .sw-thumb{background:var(--bg)}
+.sw-card.sw-live .sw-thumb>*{visibility:hidden}
+@media (prefers-reduced-motion:reduce){ .switcher .sw-card,.embedwrap.sw-pic-in{transition:none} }
 
 /* ── the phone launcher ──────────────────────────────────────────────────────────
    The rail is hidden below 640px, and a bottom bar of four items cannot reach sixteen apps.
@@ -483,7 +506,7 @@ html[data-card] body{margin:0;padding:0 16px;box-sizing:border-box;background:va
 .xn{position:relative;isolation:isolate;
   --wall-cell:44px;                               /* one tile and its gap: the file is 10 × 10 of them. Whole */
   --wall-tile:var(--surface);                     /* pixels at every width, so the two masks repeat in step */
-  --wall-ink:var(--olive-line)}                   /* the dark half of every version */
+  --wall-ink:var(--accent-line)}                  /* the dark half of every version: the brand's own line (msg 918) */
 @media (min-width:960px){.xn{--wall-cell:56px}}
 @media (min-width:1280px){.xn{--wall-cell:64px}}
 .xn::before,.xn::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
@@ -511,11 +534,13 @@ html[data-card] .xn::before,html[data-card] .xn::after{position:fixed}
 .lh-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 6px}
 .lt{--lt:var(--muted);--lt-ink:var(--surface);display:flex;flex-direction:column;align-items:center;gap:7px;min-width:0;
   padding:2px 0;color:var(--ink);text-decoration:none;-webkit-tap-highlight-color:transparent;border-radius:14px}
-.lt[data-hue="olive"]{--lt:var(--olive);--lt-ink:var(--olive-ink)}
-.lt[data-hue="sky"]{--lt:var(--sky);--lt-ink:var(--sky-ink)}
-.lt[data-hue="lime"]{--lt:var(--lime);--lt-ink:var(--lime-ink)}
-.lt[data-hue="plum"]{--lt:var(--plum);--lt-ink:var(--plum-ink)}
-.lt[data-hue="violet"]{--lt:var(--violet);--lt-ink:var(--surface)}
+:is(.lt,.pf-ic>i)[data-hue="olive"]{--lt:var(--olive);--lt-ink:var(--olive-ink)}
+:is(.lt,.pf-ic>i)[data-hue="sky"]{--lt:var(--sky);--lt-ink:var(--sky-ink)}
+:is(.lt,.pf-ic>i)[data-hue="lime"]{--lt:var(--lime);--lt-ink:var(--lime-ink)}
+:is(.lt,.pf-ic>i)[data-hue="plum"]{--lt:var(--plum);--lt-ink:var(--plum-ink)}
+:is(.lt,.pf-ic>i)[data-hue="violet"]{--lt:var(--violet);--lt-ink:var(--surface)}
+:is(.lt,.pf-ic>i)[data-hue="mark"]{--lt:var(--mark-tile);--lt-ink:var(--mark-glyph)}
+:is(.lt,.pf-ic>i)[data-hue="moss"]{--lt:var(--olive-d);--lt-ink:var(--surface)}
 .lt-ic{position:relative;width:58px;height:58px;flex:none;display:grid;place-items:center;border-radius:17px;
   background:var(--lt);color:var(--lt-ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--lt-ink) 10%,transparent),var(--shadow);
   transition:transform var(--dur-fast) var(--ease-standard)}
@@ -617,6 +642,15 @@ html.at-home #focusBtn{display:none}
    is a fifth of the bar: «מסמכים שלי» with the animal beside it was «מסמכים של…» (DGO-2122). */
 .bn-item .bn-ic .office-animal{position:absolute;inset-block-end:1px;inset-inline-end:4px;margin:0;width:12px;height:12px}
 .bn-item .bn-ic .office-animal svg{width:12px;height:12px}
+/* THE CENTRE (DGO-1892, msg 1009 «יותר כמו examplex בניווט הראשי»): the office's main action, raised out of the bar's top
+   as Examplex's «+» — a 56 px circle in the accent, ringed in the bar's own surface so it reads as cut out of it, its name
+   on the line of the others (the circle rises, the row does not grow: Examplex's lesson, msg 920). app.js: `tab: "center"`. */
+.bn-item.bn-center .bn-ic{width:56px;height:56px;margin-top:-26px;border-radius:50%;background:var(--accent);color:var(--accent-ink);
+  box-shadow:0 0 0 5px var(--surface),var(--shadow);transition:transform var(--dur-fast) var(--ease-standard)}
+.bn-item.bn-center .bn-ic .ic-svg{width:26px;height:26px}
+.bn-item.bn-center.active{color:var(--ink)}
+.bn-item.bn-center.active .bn-ic{background:var(--accent-d)}
+.bn-item.bn-center:active .bn-ic{transform:scale(.94)}
 
 /* the phone's shell — at every width under the desk's 1024px (DGO-2132: a tablet is a large phone here, never a rail):
    the bottom tab bar, and the room the content and the frame leave for it. `.98`: a zoomed screen can be a fraction
@@ -630,6 +664,9 @@ html.at-home #focusBtn{display:none}
      digital-office/sim/console-fullscreen-mock.src.html, which is what a mock is for. */
   html.bare .embed{inset:0}
   html.bare .content{padding-bottom:16px}   /* a console view inside a desk window has no bar under it either */
+  /* …and with a raised centre the frame also leaves the circle's rise (26px), so the circle never lies over an app's
+     last line nor takes its taps (DGO-1892; the home's 88px already clear it) */
+  html.has-center:not(.bare) .embed{inset:0 0 calc(90px + env(safe-area-inset-bottom,0px)) 0}
   /* phone reclaims the band */
   .topbar{height:58px;padding:0 14px}
   .topbar h1{font-size:16px}
@@ -642,8 +679,250 @@ html.at-home #focusBtn{display:none}
 html.in-desk .bottomnav{display:flex}
 html.in-desk .content{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
 html.in-desk .embed{inset:0 0 calc(64px + env(safe-area-inset-bottom,0px)) 0}
+html.in-desk.has-center .embed{inset:0 0 calc(90px + env(safe-area-inset-bottom,0px)) 0}
 html.in-desk.bare .content{padding-bottom:16px}
 html.in-desk.bare .embed{inset:0}
+
+/* THE BAR TUCKED AWAY inside an app, as on a Pixel (gestures.js, app.js wireGestures; DGO-1883): the bar slides under
+   the screen's edge and a handle stands in for it — a tap or a swipe up brings it back, a swipe along it goes between
+   the open apps. The app takes the room the bar left; the handle keeps its own strip, so it never lies over the app's
+   last line. The phone's shell only: full screen (`bare`) hides the handle with the rest of the chrome. */
+.nav-pill{display:none}
+@media (max-width:1023.98px){
+  .bottomnav{transition:transform var(--dur-fast) var(--ease-standard)}
+  html.nav-tucked .bottomnav{transform:translateY(100%);pointer-events:none}
+  html.nav-tucked .bottomnav .bn-center .bn-ic{visibility:hidden}   /* the raised centre would stand over the handle */
+  html.nav-tucked:not(.bare) .embed{inset:0 0 calc(22px + env(safe-area-inset-bottom,0px)) 0}
+  html.nav-tucked:not(.bare) .nav-pill{display:flex;position:fixed;inset-block-end:0;inset-inline:0;z-index:61;
+    height:calc(22px + env(safe-area-inset-bottom,0px));padding:0 0 env(safe-area-inset-bottom,0px);margin:0;border:0;
+    align-items:center;justify-content:center;background:var(--surface);cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .nav-pill::before{content:"";width:112px;height:5px;border-radius:var(--radius-pill);background:var(--muted);opacity:.6}
+  .nav-pill:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+}
+@media (max-width:1023.98px) and (prefers-reduced-motion:reduce){ .bottomnav{transition:none} }
+
+/* NO TOP BAR ON A PHONE, as on a Pixel (msg 2255: «בלי הניווט התחתון המכוער הזה והקו העליון המיותר», DGO-1883; the
+   approved simulation, msg 2199): an app has the whole screen above its handle — its own header is its top, the phone's
+   back and the handle take you out — and the home's top is its At a Glance: the office's name with the search and the
+   person beside it, on the home's own ground, no bar and no line. A console in a desk's window and full screen keep
+   their own ways. */
+@media (max-width:1023.98px){
+  html:not(.at-home):not(.in-desk):not(.bare) .topbar{display:none}
+  html.at-home:not(.in-desk):not(.bare) .topbar{background:transparent;border-bottom:0;box-shadow:none;height:auto;
+    padding:26px 18px 4px}
+  html.at-home:not(.in-desk):not(.bare) .topbar h1{font-size:22px;font-weight:500}
+}
+
+/* THE PHONE'S HOME IS A LAUNCHER (app.js phoneHome; the approved simulation, msg 2199, and the owner on it, msg 2295,
+   DGO-1883 — every size here is the simulation's: digital-office/sim/pixel-mode-mock.src.html §2, §4): the day over the
+   office's name at the top, twelve round icons and a dock of four with no names over the home's bar, and the drawer —
+   a sheet with a round top that a swipe up opens, its search, five suggestions over a line, then every app by name and
+   the offices. The home's sections (homeBody) stay what the desk's «בית» and a console in a desk's window draw. */
+.ph,.pd,.vt-date{display:none}
+@media (max-width:1023.98px){
+  html.at-home:not(.in-desk):not(.bare) .topbar h1{flex-direction:column;align-items:flex-start;gap:2px}
+  html.at-home:not(.in-desk):not(.bare) .vt-date{display:block;font-size:22px;line-height:28px;font-weight:500;color:var(--ink)}
+  html.at-home:not(.in-desk):not(.bare) .vt-brand{gap:6px;font-size:14px;line-height:20px;font-weight:400;color:var(--muted)}
+  html.at-home:not(.in-desk):not(.bare) .topbar h1 .vt-home-logo{width:16px;height:16px}
+  html.at-home:not(.in-desk):not(.bare) #content>.lh{display:none}
+  html.at-home:not(.in-desk):not(.bare) .ph{display:flex;flex-direction:column;gap:24px;position:fixed;z-index:2;
+    inset-inline:0;margin-inline:auto;width:min(100% - 28px,520px);inset-block-end:calc(var(--hbar-at) + 58px + 24px)}
+  .ph-grid,.ph-dock,.pd-sug,.pd-all{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 4px}
+  .ph .lt-ic,.pd .lt-ic{width:56px;height:56px;border-radius:50%}
+  .ph .lt-ic>.ic-svg,.pd .lt-ic>.ic-svg{width:26px;height:26px}
+  .ph .lt-nm,.pd .lt-nm{font-weight:500;line-height:16px;-webkit-line-clamp:1;white-space:nowrap;text-overflow:ellipsis;display:block}
+  /* the dock's four carry no names, as on a Pixel — the name stays for a screen reader */
+  .ph-dock .lt-nm{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  html.at-home:not(.in-desk):not(.bare) .pd{display:block;position:fixed;inset:0;z-index:70;visibility:hidden;
+    background:transparent;transition:visibility 0s linear var(--dur-slow),background var(--dur-slow) var(--ease-standard)}
+  html.at-home.drawer-on:not(.in-desk):not(.bare) .pd{visibility:visible;background:color-mix(in srgb,var(--scrim) 64%,transparent);
+    transition:background var(--dur-slow) var(--ease-standard)}
+  .pd-sheet{position:absolute;inset:calc(12px + env(safe-area-inset-top,0px)) 0 0;overflow:auto;overscroll-behavior:contain;
+    padding:16px 14px calc(24px + env(safe-area-inset-bottom,0px));border-radius:28px 28px 0 0;background:var(--surface);
+    box-shadow:var(--elev-3);transform:translateY(100%);transition:transform var(--dur-slow) var(--ease-standard)}
+  html.drawer-on .pd-sheet{transform:none}
+  .pd-search{display:flex;align-items:center;gap:12px;width:100%;height:56px;margin:0 0 20px;padding:0 8px;border:0;
+    border-radius:var(--radius-pill);background:var(--surface-2);color:var(--muted);font:inherit;font-size:16px;cursor:pointer}
+  .pd-mark{width:40px;height:40px;flex:none}
+  .pd-search:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .pd-sug{padding-bottom:18px;margin-bottom:20px;border-bottom:1px solid var(--line);grid-template-columns:repeat(5,minmax(0,1fr))}
+  .pd-sug .lt-nm{max-width:calc(100% + 8px)}   /* five to a row: a name may lean into the gap, as the simulation's do */
+  .pd .lh-offs-sec{margin-top:26px}
+}
+/* a short screen (a phone on its side): the launcher stands in the page and scrolls with it */
+@media (max-width:1023.98px) and (max-height:620px){
+  html.at-home:not(.in-desk):not(.bare) .ph{position:static;width:auto;margin:8px 0 0}
+}
+@media (max-width:1023.98px) and (prefers-reduced-motion:reduce){ .pd,.pd-sheet{transition:none} }
+
+/* THE LAUNCHER AS THE DEMO HE APPROVED (msg 2388: «תשווה את זה להדגמה של הפיקסל … שיהיה כמו בהדגמה לא חצי עבודה»,
+   DGO-1883; digital-office/website/site/demo/pixel.html). Measured side by side at 412 px, both themes:
+   - THE TONES. The demo fills an app of AI with the plum lifted a fifth (the light theme's violet), of development with lime's deep step
+     and of the web with sky's — in both themes. The palette's dark block lifts violet and the «-d» steps toward white
+     for TEXT on the dark ground, so a fill named by them went pale there («קלוד דסקטופ», «עזריה», «אוטומציות»), and the
+     web's group was plum. On the phone's launcher (the home, the drawer, the folder, the shade's notes) a fill is named
+     by the palette's own token that holds the demo's tone in each theme: in the dark, the same plum is plum-line and
+     the same lime is lime-line; sky's deep step has no dark token, so it is sky toward its ink (the nearest the palette
+     mixes, 0.07 in OKLab). The glyph on the three is the light ink, as the demo's white.
+   - THE WALLPAPER: the demo's two soft glows over a slanted ground, in the palette's tones, behind the home and the
+     recents (the app in view has become its card's picture, so what is behind the cards is the home's ground).
+   - THE BAR is glass over it (its own rules, `.hb-pill` below): no outline, the mark a little larger, the hint in
+     the reading weight, the mic plain.
+   - THE GLANCE carries no search and no account: the drawer's «חיפוש בלשכה» and Azaria's bar are the search, and the
+     account is the shade's head, as a Pixel's quick settings carry the user (app.js buildShade). */
+:root,:root[data-theme="light"]{--ph-ai:var(--violet);--ph-dev:var(--lime-d);--ph-web:var(--sky-d);
+  --ph-wall-a:color-mix(in srgb,var(--olive-soft) 70%,var(--olive-line));--ph-wall-b:color-mix(in srgb,var(--olive-soft) 30%,var(--olive-line));
+  --ph-wall-c:var(--olive-soft);--ph-wall-d:var(--olive-line)}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){--ph-ai:var(--plum-line);--ph-dev:var(--lime-line);--ph-web:color-mix(in srgb,var(--sky) 60%,var(--sky-ink));
+    --ph-wall-a:color-mix(in srgb,var(--surface) 50%,var(--line));--ph-wall-b:var(--surface);--ph-wall-c:var(--line);--ph-wall-d:var(--accent-soft)}
+}
+:root[data-theme="midnight"]{--ph-ai:var(--plum-line);--ph-dev:var(--lime-line);--ph-web:color-mix(in srgb,var(--sky) 60%,var(--sky-ink));
+  --ph-wall-a:color-mix(in srgb,var(--surface) 50%,var(--line));--ph-wall-b:var(--surface);--ph-wall-c:var(--line);--ph-wall-d:var(--accent-soft)}
+@media (max-width:1023.98px){
+  :is(.ph,.pd,.pf,.sh-notes) :is(.lt,.pf-ic>i)[data-hue="violet"]{--lt:var(--ph-ai);--lt-ink:var(--plum-ink)}
+  :is(.ph,.pd,.pf,.sh-notes) :is(.lt,.pf-ic>i)[data-hue="moss"]{--lt:var(--ph-dev);--lt-ink:var(--olive-ink)}
+  :is(.ph,.pd,.pf,.sh-notes) :is(.lt,.pf-ic>i)[data-hue="plum"]{--lt:var(--ph-web);--lt-ink:var(--olive-ink)}
+  html.at-home:not(.in-desk):not(.bare) body,html:not(.in-desk):not(.bare) body:has(> .switcher){background:
+    radial-gradient(60% 38% at 82% 14%,var(--ph-wall-c),transparent 70%),
+    radial-gradient(70% 45% at 10% 72%,var(--ph-wall-d),transparent 70%),
+    linear-gradient(170deg,var(--ph-wall-a),var(--ph-wall-b)) var(--bg);background-attachment:fixed}
+  html.at-home:not(.in-desk):not(.bare) .topbar .tb-right{display:none}
+}
+/* a tall phone: the launcher stands over the wallpaper, so the bar's foot is the wallpaper too (a short one scrolls
+   the launcher with the page, and keeps the foot that hides a tile going by) */
+@media (max-width:1023.98px) and (min-height:620.02px){
+  html.at-home.home-bar:not(.in-desk):not(.bare) .hbar{background:transparent}
+}
+
+/* THE FOLDER (app.js folderTile, setFolder; the demo's «ניהול הלשכה»): its tile is four of its apps in small on the
+   home's glass; a tap opens a glass box over the home with its name and its apps, four to a row. */
+.pf{display:none}
+@media (max-width:1023.98px){
+  .pf-tile{border:0;background:none;font:inherit;cursor:pointer}
+  .ph .pf-ic{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:10px;box-shadow:none;
+    background:color-mix(in srgb,var(--surface) 70%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+  .pf-ic>i{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;background:var(--lt);color:var(--lt-ink)}
+  .ph .pf-ic>i>.ic-svg{width:10px;height:10px;stroke-width:2.4}
+  html.at-home:not(.in-desk):not(.bare) .pf{display:block;position:fixed;inset:0;z-index:72;visibility:hidden;
+    transition:visibility 0s linear var(--dur-fast)}
+  html.at-home.folder-on:not(.in-desk):not(.bare) .pf{visibility:visible;transition:none}   /* over the home, not dimming it: the demo's */
+  .pf-box{position:absolute;inset-inline:20px;top:22%;padding:22px 12px 26px;border-radius:28px;box-shadow:var(--elev-3);
+    background:color-mix(in srgb,var(--surface) 88%,transparent);-webkit-backdrop-filter:blur(30px) saturate(1.2);backdrop-filter:blur(30px) saturate(1.2);
+    transform:scale(.9);opacity:0;transition:transform var(--dur-fast) var(--ease-standard),opacity var(--dur-fast) var(--ease-standard)}
+  html.folder-on .pf-box{transform:none;opacity:1}
+  .pf-name{margin:0 0 20px;text-align:center;font-size:22px;line-height:28px;font-weight:500;color:var(--ink)}
+  .pf-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 4px}
+  .pf .lt-ic{width:56px;height:56px;border-radius:50%}
+  .pf .lt-ic>.ic-svg{width:26px;height:26px}
+  .pf .lt-nm{font-weight:500;line-height:16px;-webkit-line-clamp:1;white-space:nowrap;text-overflow:ellipsis;display:block}
+}
+@media (max-width:1023.98px) and (prefers-reduced-motion:reduce){ .pf,.pf-box{transition:none} }
+
+/* NO BOTTOM BAR ON A PHONE (msg 2255: «בלי הניווט התחתון המכוער הזה … פשוט מערכת הפעלה פיקסל», DGO-1883): it used
+   to tuck away inside an app and come back at a tap on the handle — on a Pixel there is no such bar to come back.
+   Wherever the home's own bar is not (an app, a page of the shell, a linked office's page) the handle alone stands at
+   the foot, and it is a Pixel's (app.js navGesture): up home, up and hold
+   the recents, along the open apps. The app and a page of the shell take the room down to it. A console in a desk's
+   window keeps its bar (html.in-desk above); full screen (`bare`) has neither. */
+@media (max-width:1023.98px){
+  /* off the screen, not gone: a keyboard that tabs into it finds it up — its one way to «בית» and «פתוחים» inside an
+     app (the home's bar keeps it so already, below); a finger never meets it */
+  html:not(.in-desk) .bottomnav:not(:focus-within){transform:translateY(100%);pointer-events:none}
+  html:not(.in-desk) .bottomnav:not(:focus-within) .bn-center .bn-ic{visibility:hidden}
+  html:not(.in-desk):not(.bare):not(.home-bar) .embed{inset-block-end:calc(22px + env(safe-area-inset-bottom,0px))}
+  html:not(.in-desk):not(.bare):not(.home-bar) .content{padding-bottom:calc(38px + env(safe-area-inset-bottom,0px))}
+  html:not(.in-desk):not(.bare):not(.home-bar) .nav-pill{display:flex;position:fixed;inset-block-end:0;inset-inline:0;z-index:61;
+    height:calc(22px + env(safe-area-inset-bottom,0px));padding:0 0 env(safe-area-inset-bottom,0px);margin:0;border:0;
+    align-items:center;justify-content:center;background:var(--surface);cursor:pointer;-webkit-tap-highlight-color:transparent}
+}
+
+/* THE SHADE (app.js setShade; msg 2255, the approved simulation §4–5): pulled down over the phone's home — the time
+   and the day, quick settings two to a row (a tile that is on turns from a pill to a rounded square, as Pixel 10's),
+   the notifications' place, and a grip to push it back. Glass over the home, as the simulation's. */
+.shade{display:none}
+@media (max-width:1023.98px){
+  .shade{display:block;position:fixed;inset:0;z-index:150;visibility:hidden;background:transparent;
+    transition:visibility 0s linear var(--dur-slow),background var(--dur-slow) var(--ease-standard)}
+  html.shade-on .shade{visibility:visible;background:color-mix(in srgb,var(--scrim) 80%,transparent);
+    transition:background var(--dur-slow) var(--ease-standard)}
+  .sh-panel{position:absolute;inset-inline:0;top:0;padding:calc(20px + env(safe-area-inset-top,0px)) 14px 6px;
+    border-radius:0 0 28px 28px;background:color-mix(in srgb,var(--surface) 90%,transparent);
+    -webkit-backdrop-filter:blur(30px) saturate(1.2);backdrop-filter:blur(30px) saturate(1.2);box-shadow:var(--elev-3);
+    transform:translateY(-100%);transition:transform var(--dur-slow) var(--ease-standard)}
+  html.shade-on .sh-panel{transform:none}
+  /* the demo's first pull (msg 2388): the time over the day and the account at the head's end; the quick settings
+     round icons four to a row (a tile that is on turns from a pill to a rounded square, as Pixel 10's); the office's
+     notifications under them, each a card with its app's icon (app.js paintNotes) */
+  .sh-head{display:grid;grid-template-columns:1fr auto;align-items:end;column-gap:12px;padding:24px 12px 14px;color:var(--ink)}
+  .sh-time{font-size:36px;font-weight:400;line-height:40px}
+  .sh-date{grid-row:2;font-size:14px;color:var(--muted)}
+  .sh-me{grid-row:1/3;grid-column:2;align-self:center}
+  .sh-qs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .sh-tile{display:flex;align-items:center;justify-content:center;min-width:0;height:60px;padding:0;border:0;border-radius:var(--radius-pill);
+    background:color-mix(in srgb,var(--ink) 10%,transparent);color:var(--ink);font:inherit;cursor:pointer;
+    transition:border-radius var(--dur-fast) var(--ease-standard),background var(--dur-fast) var(--ease-standard)}
+  .sh-tile .ic-svg{width:22px;height:22px;flex:none}
+  .sh-tile[aria-pressed="true"]{border-radius:22px;background:var(--accent);color:var(--accent-ink)}
+  .sh-tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .sh-notifs{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px;padding:18px 16px;
+    border-radius:22px;background:var(--surface-2);color:var(--muted);font-size:14px}
+  .sh-notifs .ic-svg{width:18px;height:18px}
+  .sh-sec{margin:0;padding:16px 10px 8px;font-size:14px;font-weight:500;color:var(--ink)}
+  .sh-note{flex-direction:row;align-items:flex-start;gap:12px;margin-bottom:4px;padding:14px 16px;border-radius:28px;
+    background:var(--surface);text-align:start}
+  .sh-note .lt-ic{width:36px;height:36px;border-radius:50%;box-shadow:none}
+  .sh-note .lt-ic>.ic-svg{width:18px;height:18px}
+  .sh-note-tx{display:flex;flex-direction:column;flex:1;min-width:0}
+  .sh-note-tx small{font-size:12px;color:var(--muted)}
+  .sh-note-tx b{margin-top:2px;font-size:15px;font-weight:500;line-height:20px}
+  .sh-note-tx>span{margin-top:2px;font-size:14px;line-height:1.4;color:var(--muted);overflow:hidden;
+    display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+  /* the whole screen, as the demo's shade: the notes take the room between the tiles and the grip, and scroll in it */
+  .sh-panel{bottom:0;display:flex;flex-direction:column;border-radius:0}
+  .sh-notes{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+  .sh-grab{flex:none}
+  .sh-panel:focus{outline:none}
+  html.shade-on .me-menu{z-index:151}
+  .sh-grab{display:block;width:100%;height:28px;margin:6px 0 0;padding:0;border:0;background:none;cursor:pointer}
+  .sh-grab::before{content:"";display:block;width:36px;height:4px;margin:auto;border-radius:2px;background:var(--muted);opacity:.6}
+}
+@media (max-width:1023.98px) and (prefers-reduced-motion:reduce){ .shade,.sh-panel,.sh-tile{transition:none} }
+
+/* THE HOME'S BAR (msg 2062, DGO-1883; app.js homeBar): where Pixel's home keeps Google's search pill — at the very foot,
+   below the dock, over the gesture area (context/private/docs/pixel10-system-ui.md §2) — the office's mark, a line to its agent,
+   and the recorder's mic. The phone's home only: it is drawn inside the home's own content and `home-bar` is the home's
+   alone (route() takes it off), so an app, an office's page or the desk never has it. It takes the BOTTOM BAR'S PLACE
+   there and never stands on it: the bottom bar slides away on the home, its raised centre with it, and comes back as it
+   is the moment anything else opens. Nothing it gave the home is lost: «בית» is where you are, the recorder is the
+   bar's mic (the same door as the centre, msg 1009), and «פתוחים» is a swipe up on this bar (app.js renderHome). A keyboard
+   that tabs into the bottom bar finds it up, as the tucked bar does. The home's content leaves the bar its room, so the
+   last tile scrolls clear of it, and the foot under and around the pill is the page's own ground, so a tile scrolling
+   by never shows through the gap below it. Full screen (`bare`) shows neither. */
+.hbar{display:none}
+@media (max-width:1023.98px){
+  html{--hbar-at:calc(12px + env(safe-area-inset-bottom,0px))}
+  html.home-bar:not(.bare) .hbar{display:block;position:fixed;inset-inline:0;inset-block-end:0;z-index:58;
+    padding:14px 12px var(--hbar-at);background:linear-gradient(to bottom,transparent,var(--bg) 14px)}
+  .hb-pill{display:flex;height:58px;box-sizing:border-box;align-items:center;gap:4px;padding:0 6px;
+    border-radius:var(--radius-pill);background:color-mix(in srgb,var(--surface) 80%,transparent);box-shadow:var(--shadow);
+    -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+  html.home-bar:not(.bare) .content{padding-bottom:calc(var(--hbar-at) + 58px + 16px)}
+  html.home-bar:not(.bare) .bottomnav:not(:focus-within){transform:translateY(100%);pointer-events:none}
+  html.home-bar:not(.bare) .bottomnav:not(:focus-within) .bn-center .bn-ic{visibility:hidden}
+}
+.hb-ask{flex:1;min-width:0;align-self:stretch;display:flex;align-items:center;gap:10px;padding-inline:4px 8px;
+  color:var(--muted);text-decoration:none;border-radius:var(--radius-pill);-webkit-tap-highlight-color:transparent}
+.hb-mark{width:42px;height:42px;flex:none}
+.hb-hint{min-width:0;font-size:16px;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hb-act{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:50%;color:var(--olive-d);
+  background:transparent;-webkit-tap-highlight-color:transparent;transition:transform var(--dur-fast) var(--ease-standard)}
+.hb-act .ic-svg{width:24px;height:24px}
+.hb-act.hb-vid{background:var(--olive-soft)}   /* the demo's camera sits on its own soft round */
+.hb-ask:active{background:var(--surface-2)}
+.hb-act:active{transform:scale(.94)}
+.hb-ask:focus-visible,.hb-act:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media (prefers-reduced-motion:reduce){ .hb-act{transition:none} .hb-act:active{transform:none} }
 
 /* ── full screen (app.js: applyFocus) ─────────────────────────────────────────────
    What the mode hides is desktop.css's own `html.bare` rule — the same one a console view inside a

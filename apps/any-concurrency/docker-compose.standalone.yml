@@ -67,7 +67,7 @@ services:
   # Enable with: docker compose -f docker-compose.standalone.yml --profile n8n up -d
 
   n8n-postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     container_name: any-concurrency-postgres
     profiles: [n8n]
     restart: unless-stopped
@@ -79,7 +79,7 @@ services:
       - n8n_postgres_data:/var/lib/postgresql/data
 
   n8n:
-    image: n8nio/n8n:latest
+    image: n8nio/n8n:2.49.6@sha256:a1a9955a4a9e5dd9fa65a62f59e0751351b45b9e5cd2c17e6e330a8d0026cad8
     container_name: any-concurrency-n8n
     profiles: [n8n]
     restart: unless-stopped

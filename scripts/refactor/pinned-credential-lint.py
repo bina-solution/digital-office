@@ -37,7 +37,7 @@ written again in its own compact form. Each result is checked against the parsed
 removed; one that does not match is written whole by `json.dumps`, in the file's own form when it was
 one line, or left for a hand (a blueprint whose pinData is not JSON or does not round-trip). Line
 endings and a BOM are kept, and a file is replaced only once its new bytes exist, so a value UTF-8
-cannot hold never leaves it empty. `bbox n8n pull` and `pull-app` strip the same headers when they
+cannot hold never leaves it empty. `dgo n8n pull` and `pull-app` strip the same headers when they
 export (apps/n8n/hooks), so a new export cannot add one; this gate is what keeps the rest out.
 """
 from __future__ import annotations

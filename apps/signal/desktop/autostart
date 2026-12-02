@@ -1,7 +1,8 @@
 #!/bin/sh
 # /usr/local/bin/signal-desktop-session — the Selkies session's one application: Signal Desktop (DGO-1264).
 # openbox runs it (through ~/.config/openbox/autostart, which names only this file) as the image's user `abc`,
-# with HOME=/config, the volume's `desktop` folder. POSIX sh. From apps/_template-wrapped/desktop/autostart.template.
+# with HOME=/config, the volume's `desktop` folder. POSIX sh. From
+# platform-base/app-management/templates/wrapped/desktop/autostart.template.
 
 # The keyring Signal keeps its database key in, unlocked at every start by a password minted once into HOME:
 # without it Signal cannot open its own database after a recreate, and the phone has to be linked again.

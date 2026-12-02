@@ -55,7 +55,7 @@ services:
     container_name: ci-runner-agent-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     # a stop sends the listener's group SIGTERM (agent.sh) and gives it this long; a JOB still running when it ends
-    # is lost — pause first (`./bbox ci-runner pause`) and stop the agent between jobs
+    # is lost — pause first (`./dgo ci-runner pause`) and stop the agent between jobs
     stop_grace_period: 60s
     environment:
       - CI_RUNNER_STATE=/state
@@ -64,10 +64,10 @@ services:
       # office secret is in this environment: every job step inherits it (the flow events are the server's).
       - DOCKER_HOST=unix:///var/run/docker.sock
       # (the office's ONE heavy-job slot — scripts/lib.sh heavy_admit's flock — is held by each job from prejob.sh to
-      # postjob.sh through scripts/ops/heavy-hold.sh, so a CI job never runs beside a bbox build, a recreate or the
+      # postjob.sh through scripts/ops/heavy-hold.sh, so a CI job never runs beside a dgo build, a recreate or the
       # emulator, DGO-1797 package 6. Its paths are set inside those two hooks, NEVER here: every job step inherits
       # this environment, and a test a job ran found the office's real slot through it.)
-      # the job door's worker (door.py) runs a named job's bbox verb in the office's own checkout, mounted below at
+      # the job door's worker (door.py) runs a named job's dgo verb in the office's own checkout, mounted below at
       # the host's path (app-management's pattern: compose and the engine resolve the same paths)
       - CI_RUNNER_DOOR_REPO=${BBOX_REPO_HOST:-/repo}
     volumes:

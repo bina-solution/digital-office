@@ -5,7 +5,7 @@
 # certificates. No account stands behind it here, and the office's mail answers on the new domain now, so
 # <local>@<old domain> simply becomes <local>@<new domain>; any other address is left as it is. The domains
 # come from the environment (DGO_RENAME_FROM, DGO_RENAME_TO, DGO_RENAME_DRY_RUN), set by `bbox
-# rename-address [--dry-run]`. The next `bbox run` hands it to traefik (its prepare reads the key). The key
+# rename-address [--dry-run]`. The next `dgo run` hands it to traefik (its prepare reads the key). The key
 # is noted `any` (rename_note): no account stands behind it, so a vault override of it follows as it is.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

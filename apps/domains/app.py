@@ -7,7 +7,7 @@ The model, and it is two levels on purpose
 An **account** is a connection in the credential plane (`accounts.py`): either an API account
 (GoDaddy, Cloudflare, Plesk, Porkbun, …) or a BROWSER account — a session the owner logged into once
 in the office's own Chromium, which is the only door a registrar that publishes no API has
-(`ai/context/browser-session-connection.md`). Nothing above `accounts.py` knows or cares which kind
+(`context/dgo/browser-session-connection.md`). Nothing above `accounts.py` knows or cares which kind
 it is talking to; that is the whole point of the abstraction, and it is what makes this the same
 screen whether the control behind it is an HTTP endpoint or a button in someone's panel.
 

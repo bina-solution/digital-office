@@ -10,7 +10,7 @@
   "system": true,
   "summary": {
     "he": "לשכה שהסוכן שלה מריץ את bbox מתוך קונטיינר מקבלת את dgo-stable לבד, כל 30 דקות, עם בדיקת בריאות וחזרה אחורה",
-    "en": "An office whose bbox runs inside containers takes dgo-stable by itself, every 30 minutes, health-checked and rolled back"
+    "en": "An office whose dgo runs inside containers takes dgo-stable by itself, every 30 minutes, health-checked and rolled back"
   },
   "capabilities": [],
   "use": [

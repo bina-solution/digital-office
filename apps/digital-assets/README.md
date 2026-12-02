@@ -106,7 +106,7 @@ news, report). A body that has been written lives beside the blueprints,
 seo_description, tags, faq, sources… — then markdown), and applying adds it as a **draft version**:
 once per content of the file (`meta.file_sha`), an edited file becomes a new draft beside the old,
 and nothing is ever made active — publishing stays the owner's choice. The voice and the checklist
-are `ai/context/seo/style-guide.md`; every fact about DGO is `ai/context/seo/facts.yaml`. Rendering a
+are `context/dgo/seo/style-guide.md`; every fact about DGO is `context/dgo/seo/facts.yaml`. Rendering a
 body on the websites is DGO-685's next step (the site kit escapes text today).
 `python3 apps/digital-assets/tests/test_library.py`.
 

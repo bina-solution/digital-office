@@ -129,7 +129,7 @@ def bind_is_state(source, mount, app_dir):
             return True
 
     if rel in ("", "."):
-        # The CHECKOUT itself. bina-ds mounts `../..` to run `./bbox` in the office it manages, and
+        # The CHECKOUT itself. bina-ds mounts `../..` to run `./dgo` in the office it manages, and
         # the repo root is not "a directory git happens not to track" — it is the repo, and a clone
         # always has it. Reading it as state asked for a `data.paths: .` declaration.
         return False

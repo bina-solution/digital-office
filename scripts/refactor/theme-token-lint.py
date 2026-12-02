@@ -79,6 +79,7 @@ TARGETS = [
     "apps/dashboard/static/index.html",   # the control centre (DGO-1124)
     "apps/bs-group/static/app.css",       # [2026-11-18] «קבוצת בינה סולושנס», the company at a glance (DGO-1974)
     "apps/entities/static/app.css",       # [2026-11-19] «ישויות», everyone the business works with (DGO-2101)
+    "apps/azaria-group/static/app.css",   # [2026-11-25] «עזריה בקבוצה», the office's group, Azaria in it (DGO-2504)
     "apps/git/static/index.html",
     "apps/sites/static/index.html",
     # [2026-11-14] Azaria's own screen (EXU-64): one list of Azaria's and Claude's conversations.
@@ -86,6 +87,8 @@ TARGETS = [
     "apps/domains/static/index.html",
     # [2026-11-08] the InterNIC provider app's screen (DGO-1473): the session, the domains, a zone
     "apps/domain-internic/static/index.html",
+    # [2026-11-25] the Zoom provider app's screen (DGO-2364): the key, the recordings, what happened
+    "apps/meet-zoom/static/index.html",
     "apps/digital-assets/static/index.html",
     "apps/social-list/static/index.html",
     # [2026-10-12] the routes screen (DGO-543): what the office answers on, and where.
@@ -169,6 +172,8 @@ TARGETS = [
     "apps/meet/start/flow/mf.css",
     # [2026-11-18] the desktop app's own screens (DGO-1972): its first run and its office rail, around the console
     "packaging/desktop/src/ui/shell.css",
+    # [2026-11-30] the video studio's screen (DGO-2629): its renders, engines and pipelines
+    "apps/openmontage/static/index.html",
 ]
 
 
@@ -364,8 +369,8 @@ BLOCKS = [
     {"name": "the office's mark", "source": "platform-base/bina-ui/brand/mark.html",
      "start": "<!-- @bina-brand:start -->", "end": "<!-- @bina-brand:end -->",
      "targets": ["platform-base/console/static/index.html", "platform-base/console/static/install.html",
-                 # [2026-11-09] the sign-in app's pages wear the mark where the card's icon goes (DGO-1501)
-                 "platform-base/forward-auth/ui/pages.html",
+                 # [2026-11-09 → 2026-11-28] the sign-in app's pages wore the mark where the card's icon goes (DGO-1501);
+                 # the owner took it off (group msg 2202): the wall behind the card is the mark, so pages.html keeps no copy
                  # [2026-11-12] the signing pages a signer outside the office sees: the mark beside «הלשכה הדיגיטלית»
                  # (the owner, DGO-1846) — one copy per page, so this gate checks every one
                  "apps/esign/templates/done.html", "apps/esign/templates/sentence.html",

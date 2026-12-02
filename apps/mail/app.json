@@ -18,6 +18,7 @@
       "type": "service",
       "interface": "mail.v1",
       "endpoint": "http://mailapi:8970",
+      "link": true,
       "required_ops": [
         "search",
         "get",
@@ -166,6 +167,10 @@
       "any-concurrency": {
         "CUSTOM_SOURCE_MAILAPI": "mailapi-${DEPLOYMENT_NAME:-bina-deployment}=mailapi",
         "CUSTOM_BUFFER_MAILAPI": "8000"
+      },
+      "forward-auth": {
+        "FORWARD_AUTH_CODE_SMTP": "mailserver:25",
+        "FORWARD_AUTH_CODE_FROM": "no-reply@${MAIL_DOMAIN:-}"
       }
     },
     "connection_probes": {

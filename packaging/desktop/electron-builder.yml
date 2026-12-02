@@ -24,6 +24,11 @@ icon: build/icons/icon-512.png
 extraResources:
   - from: build/icons
     to: icons
+# The office's two languages. Electron brings 55, each in four grammatical forms on a Mac (220 folders, 8.7 MB): the
+# others are left out — Chromium's own few words (a menu, a dialog) fall back to English (DGO-2520).
+electronLanguages: [he, en]
+# Electron's app-wide ATS exception comes out of Info.plist before signing (scripts/after-pack.js)
+afterPack: scripts/after-pack.js
 protocols:
   - name: Digital Office
     schemes: [dgo]
@@ -36,6 +41,8 @@ electronFuses:
   enableNodeCliInspectArguments: false
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
+  # the app's own two screens are file:// pages: they get what a browser gives such a page, and no more
+  grantFileProtocolExtraPrivileges: false
 
 linux:
   # .deb for Debian and Ubuntu, .rpm for Fedora and RHEL, an AppImage for any other: one file, made executable, run
@@ -64,15 +71,31 @@ rpm:
 
 mac:
   target:
+    # One DMG per processor. A universal one carries Chromium twice (its framework: 208 MB for arm64 + 225 MB for
+    # x86_64): v0.3.7's was 214 MiB. arm64 alone, he/en and LZMA measured 87 MiB (2026-11-25, DGO-2520).
     - target: dmg
-      arch: [universal]
+      arch: [arm64, x64]
   category: public.app-category.business
-  # an ad-hoc signature, so the arm64 half runs at all; Developer ID, the hardened runtime and notarization arrive
+  # an ad-hoc signature, so the arm64 build runs at all; Developer ID, the hardened runtime and notarization arrive
   # together with the owner's Apple account (DGO-1980)
   identity: '-'
   hardenedRuntime: false
+  # what macOS says when it asks the person — in English here, in Hebrew in build/mac/he.lproj/InfoPlist.strings
   extendInfo:
     CFBundleDisplayName: הלשכה הדיגיטלית
+    NSCameraUsageDescription: Your office's meetings use the camera only when you turn it on.
+    NSMicrophoneUsageDescription: Your office's meetings use the microphone only when you turn it on.
+    NSAudioCaptureUsageDescription: Your office's meetings share the computer's sound only when you share a screen with its sound.
+    NSLocalNetworkUsageDescription: Only to open an office on your own network by its local address. An office on the internet does not need it, and you may decline.
+  extraResources:
+    - from: build/mac/he.lproj
+      to: he.lproj
+
+dmg:
+  # bzip2: the arm64 DMG is 102 MiB, against 122 with zlib (UDZO, electron-builder's default) and 110 with LZFSE (ULFO),
+  # measured 2026-11-25. LZMA (ULMO) would be 87, but electron-builder 26.18 does not take it: converting after the
+  # build is for when the DMG is signed and notarized after it anyway (DGO-1980).
+  format: UDBZ
 
 win:
   target:

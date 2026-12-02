@@ -89,12 +89,15 @@ def c_available_not_total():
     return ok, f"total=16.0GB available=300MB → ok={r['ok']} ({r['summary']})"
 
 
-@check("DGO-27 · a busy destination refuses on load PER CORE, not on core count")
+@check("C2 · a busy destination is never refused on its load — the load per core is only read")
 def c_cpu():
     busy = admission.check(machine(ncpu=2, load1=6.0), [app("x", "128M")])
     idle = admission.check(machine(ncpu=16, load1=6.0), [app("x", "128M")])
-    ok = (not busy["ok"] and any(p["code"] == "cpu" for p in busy["problems"]) and idle["ok"])
-    return ok, (f"2 cores @6.00 → {[p['code'] for p in busy['problems']]}; "
+    ok = (busy["ok"] and idle["ok"] and not busy["problems"]
+          and busy["have"]["load_per_cpu"] == 3.0 and idle["have"]["load_per_cpu"] == 0.38
+          and "max_load_per_cpu" not in busy["limits"])
+    return ok, (f"2 cores @6.00 → ok={busy['ok']} {[p['code'] for p in busy['problems']]} "
+                f"(load/cpu {busy['have']['load_per_cpu']}); "
                 f"16 cores @6.00 → ok={idle['ok']} (load/cpu {idle['have']['load_per_cpu']})")
 
 
@@ -137,10 +140,10 @@ def c_headroom_bites():
 def c_overrides():
     low = machine(mem_avail_mb=500, disk_avail_mb=100, ncpu=1, load1=9.0)
     strict = admission.check(low, [app("x", "100M")])
-    lax = admission.check(low, [app("x", "100M")], min_free_mb=0, mem_headroom_pct=0,
-                          max_load_per_cpu=99)
+    lax = admission.check(low, [app("x", "100M")], min_free_mb=0, mem_headroom_pct=0)
+    # load 9 on one core is no refusal (C2): the disk is the only one
     ok = (not strict["ok"] and lax["ok"]
-          and {p["code"] for p in strict["problems"]} == {"cpu", "disk"})
+          and {p["code"] for p in strict["problems"]} == {"disk"})
     return ok, f"strict={[p['code'] for p in strict['problems']]} lax_ok={lax['ok']}"
 
 

@@ -2,7 +2,7 @@
 // key is there and whether it comes from the office's secrets; each computer with a local model is named as its
 // link named it; and the one write — a provider's key taken from the secrets — writes the vault POINTER for one of
 // the three declared connections and nothing else. Run: node test_providers.mjs
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -37,9 +37,12 @@ const catalog = {
     { id: "dgo-ollama-portable-ubuntu", name: "Ollama", models: [{ id: "qwen3.5:4b" }, { id: "gemma4:12b" }] },
     { id: "dgo-ollama-exampleu", name: "Ollama", models: [{ id: "qwen3.5:4b" }] },
     { id: "dgo-ollama-../../etc", name: "x", models: [{ id: "m" }] },   // never a computer: not a route name
+    // Z.ai's routes (msg 2597): the row is named by `glm`; `glm-coding` reads the same key and is no row of its own
+    { id: "glm", name: "GLM · Z.ai", models: [{ id: "glm-5.3" }, { id: "glm-5.3-flash" }] },
+    { id: "glm-coding", name: "GLM · Z.ai · Coding Plan", models: [{ id: "glm-5.3" }] },
   ],
   default: { provider: "deepseek", model: "deepseek-v4-pro" },
-  routableProviders: ["deepseek", "dgo-ollama-local"],
+  routableProviders: ["deepseek", "dgo-ollama-local", "glm", "glm-coding"],
 };
 const rpc = async (method, args) => {
   calls.push([method, args]);
@@ -49,6 +52,7 @@ const rpc = async (method, args) => {
       DEEPSEEK_API_KEY: { configured: true, source: "office-vault:deepseek-key", writable: true },
       OPENAI_API_KEY: { configured: false, source: "env", writable: true },
       ANTHROPIC_API_KEY: { configured: true, source: "file", writable: true },   // a key typed into the full interface
+      ZAI_API_KEY: { configured: true, source: "office-vault:zai-key", writable: true },
     };
     return Object.fromEntries(args.refs.map((r) => [r, all[r]]));
   }
@@ -78,16 +82,33 @@ async function call(method, p, { body, json = true, site = "same-origin" } = {})
 const got = await call("GET", "/ui/providers");
 check(got.status, 200, "GET /ui/providers answers");
 check(got.data.cloud.map((c) => [c.id, c.configured, c.vault, c.routable, c.models]),
-  [["deepseek", true, true, true, 2], ["openai", false, false, false, 0], ["anthropic", true, false, false, 0]],
+  [["deepseek", true, true, true, 2], ["openai", false, false, false, 0], ["anthropic", true, false, false, 0],
+   ["glm", true, true, true, 2]],
   "cloud: the key's presence, whether it comes from the secrets, whether it can run, its models");
-check(got.data.cloud.map((c) => c.connection), ["deepseek-key", "openai-key", "anthropic-key"], "each provider's connection");
+check(got.data.cloud.map((c) => c.connection), ["deepseek-key", "openai-key", "anthropic-key", "zai-key"], "each provider's connection");
+check(got.data.cloud.find((c) => c.id === "glm").name, "GLM (Z.ai)", "GLM has its row (msg 2597), by the route id the catalog uses");
+// Every row's connection is one this app declares (the broker grants nothing else) and one the office's secrets define:
+// the lease (connections export_env) skips a connection its catalog has no row for, so a key saved from this sheet
+// would sit in the vault and never reach the harness (measured for zai-key, 2026-11-30)
+{
+  const here = path.dirname(new URL(import.meta.url).pathname);
+  const declared = JSON.parse(readFileSync(path.join(here, "..", "app.json"), "utf8")).connections.map((c) => c.id);
+  const secrets = path.join(here, "..", "..", "..", "platform-base", "connections", "providers");
+  const defined = existsSync(secrets) ? readdirSync(secrets).filter((f) => f.endsWith(".yaml"))
+    .flatMap((f) => [...readFileSync(path.join(secrets, f), "utf8").matchAll(/^- id: ([a-z0-9-]+)\s*$/gm)].map((m) => m[1])) : null;
+  for (const c of got.data.cloud) {
+    check(declared.includes(c.connection), true, `${c.id}: app.json declares ${c.connection}`);
+    if (defined) check(defined.includes(c.connection), true, `${c.id}: the office's secrets define ${c.connection}`);
+  }
+}
 check(got.data.local.map((l) => [l.id, l.computer.name, l.computer.here, l.computer.ours, l.models.length, l.routable]),
   [["dgo-ollama-local", "המחשב של הלשכה", true, true, 1, true], ["dgo-ollama-portable-ubuntu", "Dell", false, true, 2, false],
    ["dgo-ollama-exampleu", "exampleu · מחוץ לעדר", false, false, 1, false]],
   "local: this office; the Dell (ours, by its alias) by its own label; an office outside the herd by its id, never by the name it gave itself; a route that is not a name is no computer");
 check(got.data.claude.installed, false, "the Claude app's state rides along");
-check(calls.find((c) => c[0] === "credentials/describe")[1], { refs: ["DEEPSEEK_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"] },
-  "the three references are described in one call — no value is read");
+check(calls.find((c) => c[0] === "credentials/describe")[1],
+  { refs: ["DEEPSEEK_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ZAI_API_KEY"] },
+  "the four references are described in one call — no value is read");
 
 const models = await call("GET", "/ui/models");
 check(models.data.computers, { "dgo-ollama-local": "המחשב של הלשכה", "dgo-ollama-portable-ubuntu": "Dell", "dgo-ollama-exampleu": "exampleu · מחוץ לעדר" },
@@ -139,9 +160,82 @@ calls.length = 0;
   const r2 = res();
   await blind(req("GET", "/ui/providers"), r2, "/ui/providers", new URLSearchParams());
   const p = JSON.parse(r2.text);
-  check(p.cloud.map((c) => [c.configured, c.vault, c.routable]), [[null, null, null], [null, null, null], [null, null, null]],
+  check(p.cloud.map((c) => [c.configured, c.vault, c.routable]),
+    [[null, null, null], [null, null, null], [null, null, null], [null, null, null]],
     "a harness that does not answer: every provider «unknown», none «not connected»");
   check(p.keys_read, false, "…and the sheet is told the keys were not read");
+}
+
+// ── a NEW KEY pasted on the screen (msg 2577, DGO-2753): straight into the provider's connection in the office's
+// secrets, the provider pointed there, and the key in no answer, no log and no address
+{
+  const KEY = "sk-test-0123456789abcdefKEY";
+  const writes = [];
+  let vaultFails = false;
+  const said = [];                                                    // everything the process prints meanwhile
+  const real = { error: console.error, log: console.log, warn: console.warn };
+  for (const k of ["error", "warn"]) console[k] = (...a) => { said.push(a.join(" ")); };
+  const keyed = createUi({ listSessions: async () => [], snapshotEvents: async () => [], prompt: async () => {}, refreshList: () => {},
+                           office, rpc,
+                           vaultSet: async (connection, value) => {
+                             writes.push([connection, value]);
+                             if (vaultFails) throw new Error(`vault refused ${value}`);   // even an error that names the key
+                           } });
+  async function put(id, body, { json = true, site = "same-origin" } = {}) {
+    const raw = typeof body === "string" ? body : JSON.stringify(body);
+    const req = { method: "POST", socket: { remoteAddress: "127.0.0.1" }, on() {},
+      headers: { "x-test-signed-in": "owner", "sec-fetch-site": site, ...(json ? { "content-type": "application/json" } : {}) },
+      async *[Symbol.asyncIterator]() { yield Buffer.from(raw); } };
+    const res = { status: 0, text: "", writeHead(s) { this.status = s; }, end(t) { this.text = String(t || ""); }, write() {} };
+    await keyed(req, res, `/ui/providers/${id}/key`, new URLSearchParams());
+    return res;
+  }
+
+  calls.length = 0;
+  let r = await put("deepseek", { key: `  ${KEY}\n` });
+  check([r.status, JSON.parse(r.text)], [200, { id: "deepseek", connection: "deepseek-key", configured: true, vault: true }],
+    "a new key: stored, and the row is told it comes from the office's secrets");
+  check(writes, [["deepseek-key", KEY]], "…written once, trimmed, into the provider's OWN connection");
+  check(calls.filter((c) => c[0] === "credentials/set"), [["credentials/set", { ref: "DEEPSEEK_API_KEY", value: "vault:deepseek-key" }]],
+    "…and the provider points at that connection — the pointer, never the key");
+  check(r.text.includes(KEY), false, "…the answer never carries the key");
+
+  writes.length = 0; calls.length = 0;
+  r = await put("glm", { key: KEY });
+  check([r.status, JSON.parse(r.text)], [200, { id: "glm", connection: "zai-key", configured: true, vault: true }],
+    "GLM's key (msg 2597): stored in its own connection, the row told it comes from the secrets");
+  check([writes, calls.filter((c) => c[0] === "credentials/set")],
+    [[["zai-key", KEY]], [["credentials/set", { ref: "ZAI_API_KEY", value: "vault:zai-key" }]]],
+    "…and both Z.ai routes' reference points there");
+
+  writes.length = 0; calls.length = 0;
+  r = await put("anthropic", { key: KEY });
+  check([r.status, writes.length, calls.some((c) => c[0] === "credentials/set" && c[1].value === "vault:anthropic-key")], [200, 1, true],
+    "a key typed earlier into the full interface is REPLACED by the new one — that is the update");
+
+  for (const [what, body] of [["too short", { key: "sk-1" }], ["two words", { key: "sk-test one two" }], ["a pointer", { key: "vault:deepseek-key" }],
+                              ["too long", { key: "k".repeat(600) }], ["not a string", { key: 12345678901 }], ["no key", {}]]) {
+    writes.length = 0; calls.length = 0;
+    r = await put("deepseek", body);
+    check([r.status, writes.length, calls.length], [400, 0, 0], `${what}: refused, nothing written`);
+  }
+  writes.length = 0; calls.length = 0;
+  for (const id of ["evil", "__proto__"]) {
+    r = await put(id, { key: KEY });
+    check([r.status, writes.length, calls.length], [404, 0, 0], `${id}: no such provider, nothing written`);
+  }
+  r = await put("deepseek", `key=${KEY}`, { json: false });
+  check([r.status, writes.length], [415, 0], "a write that is not JSON is refused, nothing written");
+  r = await put("deepseek", { key: KEY }, { site: "cross-site" });
+  check([r.status, writes.length], [403, 0], "a write from another site is refused, nothing written");
+
+  vaultFails = true; writes.length = 0; calls.length = 0;
+  r = await put("openai", { key: KEY });
+  check([r.status, r.text.includes(KEY), calls.some((c) => c[0] === "credentials/set")], [502, false, false],
+    "the secrets refuse it: said in the door's own words (no key), and the provider is not pointed anywhere");
+
+  for (const k of ["error", "warn"]) console[k] = real[k];
+  check(said.some((s) => s.includes(KEY)), false, "nothing the process printed carries the key");
 }
 
 rmSync(office, { recursive: true, force: true });

@@ -214,6 +214,18 @@ def main():
               own is not None and told.get("title") == own["title"] and told.get("kind") == own["kind"],
               f"{(own or {}).get('id')}: {told}")
 
+        # An app that READS a kind of slot (`slot:<protocol>` in its connections[], v04b-302) will be handed every such
+        # password the office keeps: its installer is told so first, in the vault registry's words — never the bare id
+        # with kind «unknown». Read from the tree: the office browser declares it for web_login.
+        b42 = json.loads((catalog.APPS / "browser42" / "app.json").read_text(encoding="utf-8"))
+        creds = catalog.disclose({"id": "browser42", "connections": b42.get("connections") or []})["credentials"]
+        first = creds[0] if creds else {}
+        check("a slot reader is disclosed first, as every slot of its protocol",
+              first.get("id") == "slot:web_login" and first.get("slot_reader") is True
+              and first.get("kind") == "password"
+              and "כניסה לאתר" in first.get("title_he", "") and "every" in first.get("title", ""),
+              f"{first}")
+
         print("\n6. the artifact is git's tree, the same on every OS (DGO-609)")
         # An id and a version name the artifact's file: one that walks out of artifacts/ is refused
         # by name, and the refused build writes nothing — where it used to write <out>/../x.zip.

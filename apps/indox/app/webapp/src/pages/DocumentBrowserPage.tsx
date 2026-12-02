@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useCallback, type ReactNode, useC
    view are read ONCE on mount and written back (replace:true, debounced) whenever the view
    changes, so the address bar is always a shareable snapshot of what is on screen. Entry
    drill-down params derive from the URL alone; the grid's own column filters round-trip
-   through it (ai/context/console-url-state.md rule 7). */
+   through it (context/dgo/console-url-state.md rule 7). */
 import { Link, useHref, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { InstancesContext } from '../instancesContext';
 import {

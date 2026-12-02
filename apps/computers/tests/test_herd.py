@@ -29,14 +29,14 @@ def check(cond, what):
 def main() -> int:
     a = herd.allowed
     check(a("security", "api/summary") == "api/summary", "a listed read passes")
-    check(a("security", "api/inbound/93.184.216.7") == "api/inbound/93.184.216.7", "one inbound address passes")
+    check(a("security", "api/inbound/93.184.216.3") == "api/inbound/93.184.216.3", "one inbound address passes")
     check(a("security", "api/outbound/2001:db8::1") == "api/outbound/2001:db8::1", "an IPv6 destination passes")
     check(a("security", "api/outbound/2001:DB8:0::1") == "api/outbound/2001:db8::1", "an address is written back canonical")
-    for bad in ("api/inbound/93.184.216.7/../bans", "api/inbound/x", "api/inbound/", "api/bans/93.184.216.7",
-                "api/inbound/93.184.216.7?x=1", "api/settings", "api/inbound/93.184.216.7%2F..%2Fbans",
+    for bad in ("api/inbound/93.184.216.3/../bans", "api/inbound/x", "api/inbound/", "api/bans/93.184.216.3",
+                "api/inbound/93.184.216.3?x=1", "api/settings", "api/inbound/93.184.216.3%2F..%2Fbans",
                 "api/inbound/fe80::1%x?limit=99999&hours=99999", "api/inbound/::1%2F..", "api/outbound/fe80::1%eth0"):
         check(a("security", bad) == "", f"refused: {bad}")
-    check(a("machine", "api/inbound/93.184.216.7") == "", "a prefix of one service is not another's")
+    check(a("machine", "api/inbound/93.184.216.3") == "", "a prefix of one service is not another's")
 
     h = herd.Herd("/nonexistent", {"security": "http://no-such-service.invalid:8995"}, office="t")
     st, body, why = h.get("local", "security", "api/summary", timeout=5)

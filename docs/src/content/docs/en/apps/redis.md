@@ -13,9 +13,9 @@ Apps that publish events write them here, each in a stream of its own: a new mes
 
 | Command | What it does |
 |---|---|
-| `./bbox redis flow` | The last ten events, from every app together, then each new event as it happens |
-| `./bbox redis flow <app>` | Only one app's |
-| `./bbox <app> flow` | The same, in an app that publishes events (for example `drive`, `meet`, `computers`) |
+| `./dgo redis flow` | The last ten events, from every app together, then each new event as it happens |
+| `./dgo redis flow <app>` | Only one app's |
+| `./dgo <app> flow` | The same, in an app that publishes events (for example `drive`, `meet`, `computers`) |
 
 A stream is a window: it keeps up to about a thousand events, and is deleted after 30 days with no new event.
 

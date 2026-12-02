@@ -1,9 +1,9 @@
-# Operating «שלום בינה» (the `hello-bina` app)
+# Operating «שלום לשכה» (the `hello-bina` app)
 
 A third-party sample app: one static page (Caddy answering one sentence on every path), behind the
 office's SSO, framed at `/a/hello-bina/`. It exists to prove that an app can be installed by
 reference from a signed catalog, and it is the worked example in
-`ai/context/build-your-first-app.md`. It holds no data, needs no secret, and has no API, no hooks
+`context/dgo/build-your-first-app.md`. It holds no data, needs no secret, and has no API, no hooks
 and no health probe.
 
 ## Rules

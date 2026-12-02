@@ -383,6 +383,12 @@ function renderAccounts(provs) {
     <div class="card">
       <header><h2>חיבור חשבון חדש</h2></header>
       <div class="body">
+        <div class="pick" id="ghsign">
+          <div class="ttl">התחברות עם GitHub · מומלץ</div>
+          <div class="note">כניסה אחת בדף הרשמי של GitHub — בלי להעתיק טוקן. כל כניסה מחברת חשבון אחד; לחשבון נוסף לוחצים שוב.</div>
+        </div>
+        <div id="ghcode" class="hidden"></div>
+        <div class="note">או בדרך אחרת:</div>
         <div class="row" id="prov">${provs.map((x) => `<button class="btn" data-p="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>
         <div id="method" class="hidden"></div>
         <div id="fields" class="hidden"></div>
@@ -408,6 +414,34 @@ function renderAccounts(provs) {
       }
     };
   });
+  // Sign in with GitHub (github_login.py): GitHub's own device flow — the code here, the approval on github.com
+  $('ghsign').onclick = async () => {
+    const box = $('ghcode');
+    box.classList.remove('hidden');
+    box.innerHTML = '<div class="note">מבקש קוד מ-GitHub…</div>';
+    let r;
+    try { r = await (await fetch('api/github/signin', { method: 'POST' })).json(); } catch (e) { r = { error: String(e) }; }
+    if (!r || !r.code) { box.innerHTML = `<div class="err">${esc((r && r.error) || 'GitHub לא נתן קוד')}</div>`; return; }
+    box.innerHTML = `
+      <div class="note">1. העתק את הקוד:</div>
+      <div class="ttl" dir="ltr" style="font-size:28px;letter-spacing:4px;user-select:all">${esc(r.code)}</div>
+      <div class="note">2. פתח את GitHub, היכנס לחשבון שרוצים לחבר, הדבק את הקוד ואשר:</div>
+      <a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener" dir="ltr">${esc(r.url)}</a>
+      <div class="note" id="ghstate">ממתין לאישור ב-GitHub…</div>`;
+    const poll = async () => {
+      let s;
+      try { s = await (await fetch('api/github/signin/' + encodeURIComponent(r.job))).json(); } catch (e) { s = { state: 'waiting' }; }
+      if (s.state === 'done') {
+        $('ghstate').textContent = `מחובר: ${s.login || s.id}. לחשבון נוסף — לחץ שוב על «התחברות עם GitHub».`;
+        await loadAccounts(true); viewAccounts();
+      } else if (s.state === 'failed' || s.state === 'unknown') {
+        $('ghstate').innerHTML = `<span class="err">${esc(s.error || 'ההתחברות לא הושלמה')}</span>`;
+      } else {
+        setTimeout(poll, 3000);
+      }
+    };
+    setTimeout(poll, 3000);
+  };
   $('main').querySelectorAll('[data-p]').forEach((b) => {
     b.onclick = () => {
       S.wiz.provider = provs.find((x) => x.id === b.dataset.p);

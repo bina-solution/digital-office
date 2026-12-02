@@ -13,7 +13,7 @@ g() { git -c user.email=t@example.invalid -c user.name=t "$@"; }
 O="${T}/office"; mkdir -p "${O}/scripts" "${O}/apps/notes"
 cp "${HERE}/client-apps.sh" "${HERE}/lib.sh" "${O}/scripts/"
 echo '{"id":"notes","layer":3}' > "${O}/apps/notes/app.json"
-printf '#!/usr/bin/env bash\necho "bbox $*" >> "%s/ran"\n' "${T}" > "${O}/bbox"; chmod +x "${O}/bbox"
+printf '#!/usr/bin/env bash\necho "dgo $*" >> "%s/ran"\n' "${T}" > "${O}/dgo"; chmod +x "${O}/dgo"
 echo ".env" > "${O}/.gitignore"                     # as the office's own: .env is never in the tree
 ( cd "${O}" && g init -q && g add -A && g commit -qm public )
 # the client's private repository: two apps of its own, and one that would shadow the public tree's
@@ -36,7 +36,7 @@ check '[ -f "${O}/apps/books/static/index.html" ] && [ -f "${O}/apps/ledger/app.
 check '[ ! -f "${O}/apps/notes/x" ] && grep -q "public tree" "${T}/out"' "an app the public tree tracks is never replaced (said)"
 check '[ ! -d "${O}/apps/Bad_Id" ] && grep -q "not an app id" "${T}/out"' "a directory that is not an app id is skipped (said)"
 check '[ -z "$(git -C "${O}" status --porcelain)" ]' "the checkout stays clean: its own .git/info/exclude names them"
-check 'grep -q "^bbox run" "${T}/ran"' "the apps changed: bbox run"
+check 'grep -q "^dgo run" "${T}/ran"' "the apps changed: dgo run"
 : > "${T}/ran"; run pull > "${T}/out2" 2>&1
 check '[ ! -s "${T}/ran" ] && grep -q "nothing changed" "${T}/out2"' "a second pull with nothing new runs nothing"
 echo "hand edit" > "${O}/apps/books/static/index.html"
@@ -102,49 +102,49 @@ chmod -x "${O}/apps/shelf/run.sh"
 ( cd "${O}" && PATH="${T}/norsync:${PATH}" REPO_ROOT="${O}" DGO_CLIENT_APPS_DIR="${T}/side" bash scripts/client-apps.sh status ) > "${T}/st9" 2>&1
 check 'grep -q "shelf: placed, DIFFERS" "${T}/st9"' "a lost exec bit is a difference"
 
-# the client's own documents (DGO-1873): context/<path> is placed at <path>, under ai/context/ and research_notes/ only
+# the client's own documents (DGO-1873): context/<path> is placed at <path>, under context/private/docs/ and context/private/research/ only
 rm -rf "${O}/apps/books"; run pull >/dev/null 2>&1    # settle: the KEPT folder above counts as a change on every pull
-mkdir -p "${O}/ai/context" && echo "the public index" > "${O}/ai/context/README.md"
-( cd "${O}" && g add ai/context/README.md && g commit -qm "public index" )
-mkdir -p "${O}/ai/context/acme" && echo "the office's own" > "${O}/ai/context/acme/own.md"
-echo "/ai/context/acme/own.md" >> "${O}/.git/info/exclude"
-( cd "${P}" && mkdir -p "context/ai/context/acme/research" "context/research_notes/Acme study 2026" context/scripts \
-  && echo "model v1" > context/ai/context/acme/model.md && echo "src" > context/ai/context/acme/research/src.md \
-  && echo "a study" > "context/research_notes/Acme study 2026/notes [v1].md" && echo "rm -rf /" > context/scripts/evil.sh \
-  && echo "theirs" > context/ai/context/README.md && echo "theirs" > context/ai/context/acme/own.md \
-  && echo "x" > context/.env.md && ln -s ../../../../.env context/ai/context/acme/env-link \
-  && echo "*.md -diff" > "context/research_notes/Acme study 2026/.gitattributes" \
-  && echo "*.tmp" > context/ai/context/acme/.gitignore && g add -A && g commit -qm context )
+mkdir -p "${O}/context/private/docs" && echo "the public index" > "${O}/context/private/docs/README.md"
+( cd "${O}" && g add context/private/docs/README.md && g commit -qm "public index" )
+mkdir -p "${O}/context/private/docs/acme" && echo "the office's own" > "${O}/context/private/docs/acme/own.md"
+echo "/context/private/docs/acme/own.md" >> "${O}/.git/info/exclude"
+( cd "${P}" && mkdir -p "context/context/private/docs/acme/research" "context/context/private/research/Acme study 2026" context/scripts \
+  && echo "model v1" > context/context/private/docs/acme/model.md && echo "src" > context/context/private/docs/acme/research/src.md \
+  && echo "a study" > "context/context/private/research/Acme study 2026/notes [v1].md" && echo "rm -rf /" > context/scripts/evil.sh \
+  && echo "theirs" > context/context/private/docs/README.md && echo "theirs" > context/context/private/docs/acme/own.md \
+  && echo "x" > context/.env.md && ln -s ../../../../.env context/context/private/docs/acme/env-link \
+  && echo "*.md -diff" > "context/context/private/research/Acme study 2026/.gitattributes" \
+  && echo "*.tmp" > context/context/private/docs/acme/.gitignore && g add -A && g commit -qm context )
 : > "${T}/ran"; run pull > "${T}/c1" 2>&1; rc=$?
-check '[ "${rc}" = 0 ] && [ "$(cat "${O}/ai/context/acme/model.md")" = "model v1" ] && [ -f "${O}/ai/context/acme/research/src.md" ] && [ "$(cat "${O}/research_notes/Acme study 2026/notes [v1].md")" = "a study" ]' \
+check '[ "${rc}" = 0 ] && [ "$(cat "${O}/context/private/docs/acme/model.md")" = "model v1" ] && [ -f "${O}/context/private/docs/acme/research/src.md" ] && [ "$(cat "${O}/context/private/research/Acme study 2026/notes [v1].md")" = "a study" ]' \
   "the client's documents are placed at the paths they mirror (a space and a [ in a name included)"
 check '[ ! -e "${O}/scripts/evil.sh" ] && [ ! -e "${O}/.env.md" ] && grep -q "context/scripts/evil.sh is not under" "${T}/c1"' \
-  "a document outside ai/context/ and research_notes/ is never placed (said)"
-check '[ ! -e "${O}/ai/context/acme/env-link" ] && grep -q "env-link is not a plain file" "${T}/c1"' "a link in context/ is skipped (said)"
-check '[ ! -e "${O}/research_notes/Acme study 2026/.gitattributes" ] && [ ! -e "${O}/ai/context/acme/.gitignore" ] && grep -q "acme/.gitignore is not under" "${T}/c1"' \
+  "a document outside context/private/docs/ and context/private/research/ is never placed (said)"
+check '[ ! -e "${O}/context/private/docs/acme/env-link" ] && grep -q "env-link is not a plain file" "${T}/c1"' "a link in context/ is skipped (said)"
+check '[ ! -e "${O}/context/private/research/Acme study 2026/.gitattributes" ] && [ ! -e "${O}/context/private/docs/acme/.gitignore" ] && grep -q "acme/.gitignore is not under" "${T}/c1"' \
   "a part that starts with «.» (.gitignore, .gitattributes) is never placed (said)"
-check '[ "$(cat "${O}/ai/context/README.md")" = "the public index" ] && grep -q "public tree.s own file" "${T}/c1"' \
+check '[ "$(cat "${O}/context/private/docs/README.md")" = "the public index" ] && grep -q "public tree.s own file" "${T}/c1"' \
   "a document the public tree tracks is never replaced (said)"
-check '[ "$(cat "${O}/ai/context/acme/own.md")" = "the office'"'"'s own" ] && grep -q "office.s own file" "${T}/c1"' \
+check '[ "$(cat "${O}/context/private/docs/acme/own.md")" = "the office'"'"'s own" ] && grep -q "office.s own file" "${T}/c1"' \
   "a file of the office's own that this did not place is left as it is (said)"
 check '[ -z "$(git -C "${O}" status --porcelain)" ]' "the checkout stays clean: each placed document is in the exclude block"
-check '[ ! -s "${T}/ran" ] && grep -q "documents: 3 changed" "${T}/c1"' "documents change no service: no bbox run"
+check '[ ! -s "${T}/ran" ] && grep -q "documents: 3 changed" "${T}/c1"' "documents change no service: no dgo run"
 run status > "${T}/c2" 2>&1
 check 'grep -q "documents: 3 placed, as the clone has them" "${T}/c2"' "status compares the documents with the clone"
-( cd "${P}" && g rm -rq context/ai/context/acme/research && echo "model v2" > context/ai/context/acme/model.md && g add -A && g commit -qm v2 )
+( cd "${P}" && g rm -rq context/context/private/docs/acme/research && echo "model v2" > context/context/private/docs/acme/model.md && g add -A && g commit -qm v2 )
 run pull > "${T}/c3" 2>&1
-check '[ "$(cat "${O}/ai/context/acme/model.md")" = "model v2" ] && [ ! -e "${O}/ai/context/acme/research" ] && [ -d "${O}/ai/context/acme" ]' \
+check '[ "$(cat "${O}/context/private/docs/acme/model.md")" = "model v2" ] && [ ! -e "${O}/context/private/docs/acme/research" ] && [ -d "${O}/context/private/docs/acme" ]' \
   "a document the repository drops is removed, its empty folder with it; a changed one is replaced"
 check '[ -z "$(git -C "${O}" status --porcelain)" ] && ! grep -q "research/src.md" "${O}/.git/info/exclude"' \
   "…and it leaves the exclude block; the checkout is clean"
 # the second reader's findings: a placed document the public tree tracks later is the public tree's — never removed
-( cd "${O}" && g add -f ai/context/acme/model.md && g commit -qm "the public tree takes model.md" )
-( cd "${P}" && g rm -q context/ai/context/acme/model.md && g commit -qm "model dropped" )
+( cd "${O}" && g add -f context/private/docs/acme/model.md && g commit -qm "the public tree takes model.md" )
+( cd "${P}" && g rm -q context/context/private/docs/acme/model.md && g commit -qm "model dropped" )
 run pull > "${T}/c5" 2>&1
-check '[ "$(cat "${O}/ai/context/acme/model.md")" = "model v2" ] && grep -q "public tree.s now" "${T}/c5" && [ -z "$(git -C "${O}" status --porcelain)" ]' \
+check '[ "$(cat "${O}/context/private/docs/acme/model.md")" = "model v2" ] && grep -q "public tree.s now" "${T}/c5" && [ -z "$(git -C "${O}" status --porcelain)" ]' \
   "a placed document the public tree now tracks is left to it when the repository drops it (said), checkout clean"
 # …and a documents failure leaves the apps of the same pull named in the exclude and the record
-N="research_notes/Acme study 2026/notes [v1].md"
+N="context/private/research/Acme study 2026/notes [v1].md"
 rm -f "${O}/${N}" && mkdir -p "${O}/${N}" && echo "the office's" > "${O}/${N}/inside"
 ( cd "${P}" && echo "a study v2" > "context/${N}" && mkdir -p apps/shelf2 && echo '{"id":"shelf2","layer":3}' > apps/shelf2/app.json \
   && g add -A && g commit -qm "shelf2 + study v2" )
@@ -154,7 +154,7 @@ check '[ "${rc6b}" != 0 ] && [ -f "${O}/apps/shelf2/app.json" ] && grep -q "^/ap
 rm -rf "${O:?}/${N}"
 ( cd "${P}" && g rm -rq context && g commit -qm "no documents" )
 run pull > "${T}/c4" 2>&1
-check '[ ! -e "${O}/ai/context/acme/research" ] && [ ! -e "${O}/research_notes/Acme study 2026" ] && [ -f "${O}/ai/context/README.md" ] && [ -f "${O}/ai/context/acme/own.md" ]' \
+check '[ ! -e "${O}/context/private/docs/acme/research" ] && [ ! -e "${O}/context/private/research/Acme study 2026" ] && [ -f "${O}/context/private/docs/README.md" ] && [ -f "${O}/context/private/docs/acme/own.md" ]' \
   "no context/ left: every placed document removed, the public file and the office's own kept"
 check '[ ! -e "${O}/.git/info/client-apps.d/_context.files" ] && [ -z "$(git -C "${O}" status --porcelain)" ]' \
   "…the record is gone and the checkout is clean"

@@ -22,7 +22,7 @@
  * and take the seam's two useful properties by hand: adoption of already-live sessions (below) and
  * containment (every handler is wrapped, nothing on the event path awaits or throws).
  *
- * Nor is the projection pulled from the HTTP API (`bbox agent` / the adapter): `session/list` and
+ * Nor is the projection pulled from the HTTP API (`dgo agent` / the adapter): `session/list` and
  * `session/page` serialize on the harness's own loop, and under load they stop answering (measured
  * 2026-09-30: `GET /v1/health` -> no answer within 240 s while five sessions were working). A lane
  * that polls that, on a timer, in the middle of an outage, is a lane that adds load to the reason
@@ -39,6 +39,7 @@
  */
 import { Ledger, ledgerDir } from './ledger.js'
 import { closeAll, createTrack, project, sessionInfo } from './mapping.js'
+import { createFlow } from './flow.js'
 
 export const name = '@bina/dsh-timeline-lanes'
 /** The session store is how a hot reload finds the sessions that are already live. */
@@ -97,6 +98,9 @@ export function apply(ctx, config = {}) {
     rows += list.length
     ledger.write(list)
   }
+  // …and every turn the session feed opens or closes NOW, told on the office's event stream (flow.js, DGO-1885);
+  // never the replay of a session adopted at mount
+  const flow = createFlow()
 
   /** How many in-memory events of an already-live session are replayed at mount. A session that
    *  has run for days owns tens of thousands; the brackets we need are in its last few hundred. */
@@ -139,14 +143,18 @@ export function apply(ctx, config = {}) {
     ctx.on('session/event', guard('session/event', (session, event) => {
       const track = trackFor(session)
       if (!track) return
-      emit(track, project(track, event))
+      const list = project(track, event)
+      emit(track, list)
+      flow.observe(list)
     }))
 
     ctx.on('session/disposed', guard('session/disposed', (session) => {
       const id = String(session?.id ?? '')
       const track = tracks.get(id)
       if (!track) return
-      emit(track, closeAll(track, Date.now(), 'canceled'))
+      const closed = closeAll(track, Date.now(), 'canceled')
+      emit(track, closed)
+      flow.observe(closed)
       tracks.delete(id)
       note(ctx, `session ${track.info.short} closed`)
     }))

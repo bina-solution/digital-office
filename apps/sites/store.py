@@ -9,7 +9,7 @@ model, the way `drive`'s tables are drive's) and would cost a hard dependency on
 app whose whole job is to tell you when something is DOWN. An app that watches your sites must not
 be the app that fails because a database it does not need is unreachable.
 
-The file lives in data/sites/state (the volume `sites_state` until DGO-2019; app.json), so `bbox data backup` covers it and
+The file lives in data/sites/state (the volume `sites_state` until DGO-2019; app.json), so `dgo data backup` covers it and
 reinstalling the app does not lose the history.
 
 Two nouns, and they are deliberately different
@@ -245,7 +245,7 @@ def event(sid: str | None, kind: str, message: str, meta: dict | None = None) ->
 
 # ── the fourth channel: every event above, also on `dgo:flow:sites` (flow.v1, DGO-1402) ───────────
 # Through the office's ONE publisher, platform-base/redis/flowpub.py, mounted read-only at /opt/dgo
-# (docker-compose.yml) — «כל מקביל» draws it as the row «אתרים», agents hear it (`./bbox sites flow`).
+# (docker-compose.yml) — «כל מקביל» draws it as the row «אתרים», agents hear it (`./dgo sites flow`).
 # `deploy_failed` becomes `site.deploy.failed`; only scalar facts of `meta` go out (a failure's detail is
 # a machine's output, and the stream is read by every agent). An image run without the mount publishes
 # nothing and works the same.

@@ -5,7 +5,7 @@
     python3 scripts/refactor/exposure-lint.py --strict    # waivers ignored: every known red is a finding
     python3 scripts/refactor/exposure-lint.py --self-test
 
-WHY THIS EXISTS. `ai/context/dgo-security-session.md` is the owner's own exported conversation
+WHY THIS EXISTS. `context/private/docs/dgo-security-session.md` is the owner's own exported conversation
 (6 October 2026, re-sent by him on 2026-10-09) and the standard this office's security layers are
 measured against. The pentest behind `rap-009` measured what that standard costs today: 19 host
 names served with 6 undeclared, `n8n.localhost` answering `200` with no sign-in, the engine socket
@@ -24,8 +24,8 @@ A live scan answers what is running NOW; this gate answers what the NEXT COMMIT 
 tree alone — no network, no Docker daemon, no `.env`, ~1 s. Its DENOMINATOR is every compose file
 this repo would put containers on a machine from, taken from git rather than from a hand-kept list
 (rule 8 step 2: the file count, not just the finding count) — `git ls-files`-tracked `compose.yml`
-and `docker-compose*.yml` under `apps/` (any depth), `platform-base/` (any depth) and
-`ops/devops-vps/` (the GHA runner's own stack). Every app counts, enabled or not: a gallery app that
+and `docker-compose*.yml` under `apps/` (any depth) and `platform-base/` (any depth) — `ops/devops-vps/`, the
+old GHA runner's stack, was the third root until nothing ran it and it was deleted (app-folders apf-203). Every app counts, enabled or not: a gallery app that
 ships here is one `enabled: true` away from running, which is the same reason G15 pins its images.
 `NOT_RUN_HERE` is the only thing outside that denominator, and it carries a reason per entry and an
 anti-rot check of its own.
@@ -71,15 +71,15 @@ doc only RECOMMENDS a thing, the gate counts it instead of failing (rule R3, and
       286-289  «Pin images by digest (image: x@sha256:...) and verify signatures with cosign, so an
                 image can't be swapped under the same tag.»
       448      «Images. Pin images by digest and scan them (Trivy or Docker Scout).»
-      The doc states digest pinning, and this gate still does NOT fail on it, for two measured
-      reasons that belong in the open rather than in a silent exception: (1) G15
-      (`image-pin-lint`) already owns "is every third-party image pinned at all"; (2) G15's own
-      docstring (:38-52) records that digest pinning is in DIRECT TENSION with the offline bundle —
+      The doc states digest pinning, and this gate does NOT fail on it, because G15
+      (`image-pin-lint`) owns it: since DGO-2540 (2026-11-25) every third-party `image:` and `FROM`
+      is pinned `name:tag@sha256:…`, and G15 warns about a reference with no digest and refuses one
+      under `--digests` (AGENTS.md rule 8, warned first). The old reason to leave digests out —
       `docker save`/`load` transfers RepoTags and not RepoDigests (moby#43570), so a compose file
-      pinned by digest stops resolving after an airgap `docker load` — and says «DO NOT SWITCH THIS
-      ON FOR THE SHIPPED COMPOSE FILES». So the count is printed every run, with the references, and
-      the exit status does not depend on it. Flip it to a failure the day `--digests` becomes
-      shippable, and only then.
+      pinned by digest stops resolving after an airgap `docker load` — is answered where the bundle
+      is made (G15's docstring: saved by the tag, run by the tag, attested in the manifest). So the
+      count is printed every run, with the references, and the exit status does not depend on it:
+      one gate fails on a missing digest, not two.
 
   R4  PRIVILEGED, AND ROOT WHERE THE IMAGE DECLARED OTHERWISE. Two shapes, two strengths.
       55       «…if you mount /var/run/docker.sock, run containers privileged, or mount host folders
@@ -94,10 +94,11 @@ doc only RECOMMENDS a thing, the gate counts it instead of failing (rule R3, and
           `0`, `0:0`) throws away the Dockerfile's own decision, and nothing else can. Measured
           2026-10-09: the tree has NO `user:` key anywhere, so the second shape is a pure guard —
           which is the point, because the first `user: root` is otherwise invisible. The first shape
-          has exactly one instance, and it is the one that shows why a justification is not a switch:
-          `ops/devops-vps/gha-runner/docker-compose.yml` runs `docker:27-dind` privileged, because a
-          Docker daemon inside a container cannot work without it — that one is in JUSTIFIED, with
-          the reason, and it stays visible on every run. `privileged` is also justified in the doc's
+          had exactly one instance, and it showed why a justification is not a switch:
+          `ops/devops-vps/gha-runner/docker-compose.yml` ran `docker:27-dind` privileged, because a
+          Docker daemon inside a container cannot work without it — it was in JUSTIFIED, with the
+          reason, visible on every run, until the stack was deleted (nothing ran it; apf-203). Today
+          the tree has none, and a new one asks for its reason the same way. `privileged` is also justified in the doc's
           own words for sensors («it starts in a privileged container, which suits a compose
           setup», :354), which is why the reason is asked for rather than the word banned.
       (b) COUNTED — "non-root user" is the one item of :437 the doc states inside a checklist and
@@ -154,7 +155,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 TREES = ("apps", "platform-base")
-DOC = "ai/context/dgo-security-session.md"
+DOC = "context/private/docs/dgo-security-session.md"
 
 #: Images built by THIS repo, and therefore pinned by the commit rather than by a digest. The rule
 #: is G15's, verbatim: a local tag, and the GHCR name CI pushes the same build to. Kept in step with
@@ -256,23 +257,23 @@ JUSTIFIED: dict[str, str] = {
         "/var/run/docker.sock inside) — a read-only mount would break import and nothing else here.",
     "apps/bina-claude/docker-compose.yml|bina-claude|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
         "Claude Code operates the office from inside the container the way Azaria does (DGO-1074, the "
-        "owner: «Claude will be able to use Bina DS's agents … via the CLI»): `./bbox agent` reads the "
+        "owner: «Claude will be able to use Bina DS's agents … via the CLI»): `./dgo agent` reads the "
         "other agent's action token with `docker exec` (POST /containers/{id}/exec — a write), and "
-        "`./bbox` / `./scripts/dc` run compose against the engine. `:ro` breaks both.",
+        "`./dgo` / `./scripts/dc` run compose against the engine. `:ro` breaks both.",
     "apps/bina-claude/docker-compose.yml|bina-claude-desktop|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
-        "the official Claude app's sessions run `./bbox` and `./scripts/dc` on the office themselves "
+        "the official Claude app's sessions run `./dgo` and `./scripts/dc` on the office themselves "
         "(DGO-1323, the owner: «אתה רץ בתוך הhp ואמור להיות לך גישה מלאה להריץ כל פקודה … עזריה היה רק כרשת "
         "ביטחון»): compose up/build and `docker exec` are writes, so `:ro` breaks the reason it exists. Root on "
-        "the host, accepted in his words as S28 (ai/context/dgo-security.md).",
+        "the host, accepted in his words as S28 (context/private/docs/dgo-security.md).",
     "apps/bina-ds/docker-compose.yml|bina-ds|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
-        "the agent's shell runs `./bbox run` — compose, i.e. the engine — from inside the container. "
+        "the agent's shell runs `./dgo run` — compose, i.e. the engine — from inside the container. "
         "It is the deliberate door described in the office's own operating model: `exec` on a "
         "machine is `POST /api/computers/<id>/exec`, and this container is that door's own tool.",
     "platform-base/follow-runner/docker-compose.yml|follow-runner|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
-        "the follow cycle's schedule on an office whose bbox runs only in containers (r030-205): its one "
+        "the follow cycle's schedule on an office whose dgo runs only in containers (r030-205): its one "
         "job is `docker run` of the cycle container (`POST /containers/create`, a write), which then runs "
-        "`./bbox run` — bina-ds's own door, for the same named call. The cycle runs in a container of its "
-        "own so the `bbox run` it causes cannot kill it (runner.sh). Off by default (platform.state.default.yaml).",
+        "`./dgo run` — bina-ds's own door, for the same named call. The cycle runs in a container of its "
+        "own so the `dgo run` it causes cannot kill it (runner.sh). Off by default (platform.state.default.yaml).",
     "apps/ci-runner/docker-compose.yml|ci-runner-agent|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
         "the office's GitHub runner as an app (DGO-1797): its jobs bring the stack up and run the gates on THIS "
         "office's engine — `docker compose up`, `docker run`, builds: writes. Docker-in-Docker (the devops-vps "
@@ -290,17 +291,6 @@ JUSTIFIED: dict[str, str] = {
     "apps/portainer/docker-compose.yml|portainer|${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock":
         "a container-management UI: start, stop, remove, exec are its interface. Disabled gallery "
         "app on this office; a read-only socket would make it a viewer, which is not what it is.",
-    # ── R4: the one `privileged: true` in the tree, and the reason a justification is asked for
-    #        instead of the word banned. This file is NOT this office's stack (it is the CI runner's,
-    #        under ops/devops-vps/), which is why it is in the denominator rather than untested: the
-    #        runner is the one place this repo deliberately runs a daemon inside a container.
-    "ops/devops-vps/gha-runner/docker-compose.yml|dind|privileged: true":
-        "`docker:27-dind` is a Docker daemon inside a container, which cannot work unprivileged — "
-        "and the file's own header says what it is for («GitHub Actions self-hosted runner … "
-        "DinD-isolated», with `cpus`/`mem_limit` caps so the website on that VPS keeps breathing). "
-        "The nested daemon's own API is not published to the host at all (no `ports:` on `dind`), "
-        "only onto the compose network the runner shares with it. Asked for, and answered, rather "
-        "than assumed — which is what this table is for.",
 }
 
 
@@ -326,7 +316,7 @@ def _trees() -> tuple[dict[str, str], dict[str, str], list[str]]:
     for rel in sorted(tracked):
         if rel != "compose.yml" and not compose_re.search(rel):
             continue
-        if not (rel == "compose.yml" or rel.startswith(("apps/", "platform-base/", "ops/devops-vps/"))):
+        if not (rel == "compose.yml" or rel.startswith(("apps/", "platform-base/"))):
             continue
         if rel in NOT_RUN_HERE:
             excluded.append(rel)
@@ -740,7 +730,7 @@ def main() -> int:
     print("G84 exposure-lint — what reaches a host interface, read from the compose files and their "
           "Dockerfiles.\n")
     print(f"read {len(compose_text)} compose file(s) and {services} service(s) — `compose.yml` and "
-          f"every tracked `docker-compose*.yml` under {'/, '.join(TREES)}/ and ops/devops-vps/ — plus "
+          f"every tracked `docker-compose*.yml` under {'/, '.join(TREES)}/ — plus "
           f"{len(dockerfiles)} Dockerfile(s).")
     print(f"  outside the denominator, named rather than silently skipped ({len(NOT_RUN_HERE)}):")
     for rel in NOT_RUN_HERE:
@@ -780,9 +770,8 @@ def main() -> int:
 
     print(f"\nADVISORY (counted, not enforced — the reasons are in the docstring):")
     print(f"  R3  {len(unpinned)} third-party image reference(s) with no `@sha256:` digest. The doc "
-          f"asks for digest pinning (:81, :286-289, :448) and this gate does not fail on it: G15 owns "
-          f"\"pinned at all\", and G15's own docstring records that a digest breaks the offline "
-          f"bundle (`docker load` drops RepoDigests).")
+          f"asks for digest pinning (:81, :286-289, :448) and this gate does not fail on it: G15 "
+          f"(image-pin-lint) warns about each one and refuses it under --digests (DGO-2540).")
     for image, where in unpinned[:6]:
         print(f"        {image}   [{where}]")
     if len(unpinned) > 6:

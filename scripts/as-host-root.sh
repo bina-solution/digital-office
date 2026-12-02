@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # as-host-root.sh <command…> — run a command as root ON THIS HOST, with the access the office already has.
 #
-#   bash scripts/as-host-root.sh bash scripts/apparmor-host.sh install     # what `./bbox apparmor install` runs
+#   bash scripts/as-host-root.sh bash scripts/apparmor-host.sh install     # what `./dgo apparmor install` runs
 #
 # WHY (DGO-1822, DGO-1848; issues/the-agents-handed-the-owner-a-root-command-they-could-run-themselves-and-his-
 # message-waited-half-an-hour.yaml). A host-policy step — the AppArmor profile, the laptop's power posture — needs
@@ -18,15 +18,15 @@
 # «This host's own engine», each checked, else refused (rc 3, why said, nothing run):
 #   - a local unix socket (DOCKER_HOST and the docker context name no ssh:// or tcp:// — a remote engine's root is
 #     another machine's, whatever its name);
-#   - Linux, and the engine's name is this host's (a VM's engine — the Mac's Lima, Docker Desktop — or bbox inside a
+#   - Linux, and the engine's name is this host's (a VM's engine — the Mac's Lima, Docker Desktop — or dgo inside a
 #     container answer to another name); not rootless (its root is the user);
 #   - and inside, before the command: the working directory is the SAME directory (device:inode) and the kernel the
 #     same boot (boot_id) — a namespace that only looks like this host runs nothing.
 # The helper image is pinned by digest (it runs as host root): pulled only when absent, and said when it cannot be.
 # Every use of step 3 is logged to the host's journal (logger -t dgo-as-host-root).
 #
-# WHAT IT IS NOT. Nothing calls it on its own: only the verbs that SAY they change the host (`bbox apparmor
-# install|uninstall`, `bbox host-power install|uninstall`). The command runs in the current directory, with PATH and
+# WHAT IT IS NOT. Nothing calls it on its own: only the verbs that SAY they change the host (`dgo apparmor
+# install|uninstall`, `dgo host-power install|uninstall`). The command runs in the current directory, with PATH and
 # the variables named in AS_ROOT_ENV (and DOCKER_HOST) — on the command line, so never a secret. What it starts
 # outside systemd ends with the helper container (the host verbs use systemctl).
 set -uo pipefail

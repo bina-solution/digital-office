@@ -1,0 +1,48 @@
+# platform-base/connections/protocols.yaml — what a SLOT in «סודות» can be: the one registry (v04b-302, DGO-2413).
+#
+# A slot is an outside service's place in the vault, DECLARED EMPTY by an agent (`POST /api/slots`,
+# `./dgo connections slot new <protocol> --origin …`) and FILLED by a person in the Secrets screen. The agent never
+# holds the value: it names the service, gives the person the slot's link, and waits for `slot.filled`.
+#
+# Each protocol says, as data:
+#   fields      its fields: the suffix of each env name, whether it is the primary (the secret the row resolves to),
+#               whether it is required for the slot to count as filled. Field names that carry PASSWORD/TOKEN/SECRET/
+#               _KEY are secret by the vault's own rule (app.py `_field_is_secret`) and are never shown or answered.
+#   address_suffix  the field that holds the sign-in address — FIXED at declaration: another address is another slot.
+#   autofill    whether the office browser's own password store may hold it. false: the value is typed at the moment
+#               of a task and never kept where a page the agent drives could read it.
+#
+# WHO READS a protocol's slots is not written here (gate G9: layer 1 never names an app). The app that uses them says
+# so in its OWN app.json — `{"id": "slot:<protocol>", "service": ["<its service>"]}` in `connections[]` — and the
+# compiler carries that into connections.consumers.yaml with every other declaration. A slot's value is revealed to
+# those services alone (`reveal_to`, verified by container id), fixed when the slot is declared; a request never widens
+# it, and a protocol no installed app reads is not declared at all (nothing to fill a slot for, and no one to hand it to).
+#
+# Adding a protocol is an entry here, no code. The instance protocols the apps already keep (drive_*, mail_*,
+# telegram_*, computer_ssh, git_*…) join this registry one app per round (v04b-302 is an item of rounds).
+protocols:
+  web_login:
+    title: Sign-in to a site
+    title_he: כניסה לאתר
+    kind: login
+    pillar: app-password
+    fields:
+      password: {suffix: _PASSWORD, primary: true, required: true}
+      username: {suffix: _USER, required: true}
+    address_suffix: _URL
+    autofill: false
+    wizard: שם משתמש וסיסמה, פעם אחת. הדפדפן של הלשכה מקליד אותם בזמן משימה, והסוכן לא רואה אותם
+  # ONE typed value with no address: an API key, a token, a connection code (DGO-2757, msg 2609). Declared by `id` for a
+  # row that already exists (the catalog's deepseek-key: its readers are its own apps' declarations), or by `label` for
+  # a new secret, revealed only to the apps that declare `slot:secret`. Declaring one mints its PICKUP: a link a person
+  # opens anywhere, pastes the value into and saves, and nothing comes back (app.py «A PICKUP»).
+  secret:
+    title: A secret (an API key, a token, a code)
+    title_he: סוד (מפתח, טוקן או קוד)
+    kind: secret
+    pillar: text-secret
+    fields:
+      value: {suffix: _SECRET, primary: true, required: true}
+    autofill: false
+    pickup: true
+    wizard: מדביקים את הסוד בקישור ושומרים, פעם אחת. הוא נשמר בסודות של הלשכה, ואף סוכן לא רואה אותו

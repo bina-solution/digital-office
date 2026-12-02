@@ -84,7 +84,7 @@
       const when = info.started_ts ? `${MF.day(info.started_ts)} · ${MF.clock(info.started_ts)}` : "";
       const len = info.started_ts && info.ended_ts ? MF.fmtLen(info.ended_ts - info.started_ts) : "";
       const hostUrl = MF.url("r/" + encodeURIComponent(room));
-      const join = st === "before" || st === "live" ? `<a class="btn" href="${esc(hostUrl)}" target="_blank" rel="noopener" title="פתיחת הפגישה בחלון חדש">${ic("video")}<span>${st === "live" ? "הצטרפות לפגישה" : "התחלת הפגישה"}</span></a>` : "";
+      const join = st === "before" || st === "live" ? `<a class="btn" href="${esc(hostUrl)}" target="_blank" rel="noopener" data-call title="פתיחת הפגישה בחלון חדש">${ic("video")}<span>${st === "live" ? "הצטרפות לפגישה" : "התחלת הפגישה"}</span></a>` : "";
       const title = info.title || room;
       return `<header class="mf-mh">
         <a class="mf-back" href="${esc(MF.url("flow/"))}" data-go title="כל הפגישות" aria-label="כל הפגישות">${ic("chevronR")}<span>פגישות</span></a>
@@ -164,7 +164,7 @@
             <div class="mf-door-ic">${ic("video")}</div>
             <h2>הפגישה עוד לא התחילה</h2>
             <p class="muted">כשהיא תתחיל, הדף הזה יראה אותה בשידור — כל מה שנאמר, ברגע שנאמר — ואחרי שתסתיים, את ההקלטה, התמלול, ההחלטות והמשימות. הכתובת לא משתנה.</p>
-            <div class="mf-door-acts"><a class="btn" href="${esc(MF.url("r/" + encodeURIComponent(room)))}" target="_blank" rel="noopener">${ic("video")}<span>התחלת הפגישה</span></a>${guest ? `<button class="btn ghost" type="button" data-guest="${esc(guest)}">${ic("link")}<span>קישור לאורחים</span></button>` : ""}</div>
+            <div class="mf-door-acts"><a class="btn" href="${esc(MF.url("r/" + encodeURIComponent(room)))}" target="_blank" rel="noopener" data-call>${ic("video")}<span>התחלת הפגישה</span></a>${guest ? `<button class="btn ghost" type="button" data-guest="${esc(guest)}">${ic("link")}<span>קישור לאורחים</span></button>` : ""}</div>
             <p class="muted small mf-watching"><span class="mf-pulse idle"></span>הדף בודק כל כמה שניות אם הפגישה התחילה</p>
           </section>
           ${info.prev ? `<section class="mf-card mf-prep">

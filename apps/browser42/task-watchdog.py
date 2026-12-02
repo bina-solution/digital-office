@@ -167,7 +167,7 @@ def mark_stale(path: Path, task: dict, current: int) -> bool:
         raw_first = task.get("first_activity_at")
         first_activity = int(raw_first) if raw_first else (created_at if stage != "allocated" else 0)
         failure = None
-        # FINAL-ARCHITECTURE clocks (see ai/context/browser42-final-architecture.md):
+        # FINAL-ARCHITECTURE clocks (see context/private/docs/browser42-final-architecture.md):
         # - a queued (allocated) task is NEVER killed by a wall clock; TOTAL_SECONDS is the
         #   maximum time a start may sit in the queue before the caller gives up on it.
         # - once a task has done ANY activity, the activity clock governs it: stalled iff

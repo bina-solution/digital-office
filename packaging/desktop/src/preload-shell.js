@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('dgo', {
     status: () => ipcRenderer.invoke('dgo:local-status'),
     start: () => ipcRenderer.invoke('dgo:local-start'),
     install: () => ipcRenderer.invoke('dgo:local-install'),
+    open: () => ipcRenderer.invoke('dgo:local-open'),        // this computer's office, at its first-admin page if any
   },
   on: (event, cb) => {
     if (EVENTS.has(event)) ipcRenderer.on(`dgo:${event}`, (_e, data) => cb(data));

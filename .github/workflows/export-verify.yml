@@ -3,7 +3,8 @@ name: export-verify
 # The public copy proven BEFORE it is pushed anywhere (DGO-975): scripts/release/public-export.py makes it
 # from this commit and must pass its own checks; a fresh `git clone` of that copy — not the private
 # checkout — then brings an office up as ci-verify.yml does (the CI .env, identity first, then the rest)
-# and passes scripts/ci-verify.sh. Nothing here pushes: publishing the copy stays a person's step.
+# and passes scripts/ci-verify.sh. Nothing here pushes: publishing the copy is the office's step after the readers
+# (scripts/release/push-public.sh, written in the Shabbat run's phase 9).
 #
 #   a push to mac-dgo or dgo-stable whose head commit says "[export-verify]"
 #
@@ -16,8 +17,8 @@ name: export-verify
 #
 # What comes up is the office's CORE — the console and app-management with everything they need (LANE_ROOTS,
 # the capability graph's closure: the sign-in, the database, connections) — not ci-verify's whole stack: that
-# one needs ~8 GB (ops/prejob_waitfree.sh) and the Dell keeps ~6 available beside its own office. The proof is
-# that core, from a fresh clone of the public copy: `bbox run` waits for every service healthy, and the console
+# one needs ~8 GB (apps/ci-runner/prejob.sh) and the Dell keeps ~6 available beside its own office. The proof is
+# that core, from a fresh clone of the public copy: `dgo run` waits for every service healthy, and the console
 # answers through the edge.
 
 on:
@@ -34,11 +35,11 @@ jobs:
       group: export-verify
       cancel-in-progress: false
     runs-on: [self-hosted, portable, ssd]
-    timeout-minutes: 240   # 60 waiting for memory, 120 for the box, the rest for the export and the sweeps, + up to 45 of ops/prejob_waitfree.sh
+    timeout-minutes: 240   # 60 waiting for memory, 120 for the box, the rest for the export and the sweeps, + up to 45 of apps/ci-runner/prejob.sh
     env:
       LANE_ROOTS: traefik,console,app-management   # the edge and the office's core, with their closure (scripts/ci/derive-services.sh)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0   # the export reads the commit through git
           persist-credentials: false
@@ -64,7 +65,7 @@ jobs:
 
       # the export parses every JavaScript file it changed, and a file it could not check fails it — the
       # Dell's runner has no node of its own (run 41541423988: "NOT CHECKED skipped: node (20 changed files)")
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
 
@@ -152,9 +153,10 @@ jobs:
                 echo "--- dockerd"; tail -n 20 /tmp/dockerd.log 2>/dev/null || true
               }
               trap "evidence; umount /ev/mnt 2>/dev/null || true" ERR
-              # the box'"'"'s own daemon, on bbox'"'"'s project socket too: bbox then finds its engine and starts none
-              DOCKER_MIN_API_VERSION=1.24 dockerd --data-root /ev/mnt/docker -H unix:///run/bbox-docker.sock \
-                -H unix:///var/run/docker.sock --pidfile /run/docker.pid > /tmp/dockerd.log 2>&1 &
+              # the box'"'"'s own daemon, on dgo'"'"'s project socket too (and the former one beside it, as the drop-in
+              # listens until cli-108): dgo then finds its engine and starts none
+              DOCKER_MIN_API_VERSION=1.24 dockerd --data-root /ev/mnt/docker -H unix:///run/dgo-docker.sock \
+                -H unix:///run/bbox-docker.sock -H unix:///var/run/docker.sock --pidfile /run/docker.pid > /tmp/dockerd.log 2>&1 &
               dpid=$!
               for _ in $(seq 60); do docker info >/dev/null 2>&1 && break; kill -0 "${dpid}" 2>/dev/null || break; sleep 1; done
               docker info >/dev/null 2>&1 || { echo "the box'"'"'s Docker did not start:" >&2; tail -n 30 /tmp/dockerd.log >&2; exit 1; }
@@ -165,17 +167,17 @@ jobs:
               GITHUB_ENV=/tmp/services.env bash scripts/ci/derive-services.sh
               SERVICES="$(sed -n "s/^SERVICES=//p" /tmp/services.env)"
               [ -n "${SERVICES}" ] || { echo "no services derived" >&2; exit 1; }
-              chmod +x bbox scripts/* 2>/dev/null || true
+              chmod +x dgo bbox scripts/* 2>/dev/null || true   # the command and its alias, until cli-108
               . ./scripts/lib.sh && ensure_network
               export BBOX_WAIT_TIMEOUT=900
               if grep -q "^DGO_IDENTITY=forward-auth$" .env; then
-                ./bbox run forward-auth
+                ./dgo run forward-auth
               else
-                ./bbox run authentik-postgres authentik-server authentik-worker authentik-bootstrap redis
+                ./dgo run authentik-postgres authentik-server authentik-worker authentik-bootstrap redis
               fi
               # shellcheck disable=SC2086 — a list of service names
-              ./bbox run --build ${SERVICES}
-              ./bbox run ${SERVICES}
+              ./dgo run --build ${SERVICES}
+              ./dgo run ${SERVICES}
               ./scripts/dc ps
               # the proof: every container of the core up and none unhealthy, and the console through the edge
               bad="$( { docker ps -a --filter health=unhealthy --format "{{.Names}}"; docker ps -a --filter status=exited --format "{{.Names}} {{.Status}}" | grep -v "Exited (0)"; } || true)"
@@ -183,7 +185,7 @@ jobs:
               code="$(curl -s -o /dev/null -w "%{http_code}" -H "Host: console.localhost" http://127.0.0.1/ || true)"
               echo "the console through the edge: HTTP ${code}"
               case "${code}" in 200|302|303|307) ;; *) echo "the console did not answer through the edge" >&2; evidence; exit 1 ;; esac
-              ./bbox reset --force --remove-orphans || true
+              ./dgo reset --force --remove-orphans || true
               kill "${dpid}" 2>/dev/null || true; wait "${dpid}" 2>/dev/null || true
               umount /ev/mnt || true
             '

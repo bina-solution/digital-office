@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// The review's findings F1–F4 (.claude/needs-azaria.md §2), each with the test the work order names.
+// The review's findings F1–F4 (context/private/agents/needs-azaria.md §2), each with the test the work order names.
 
 // edge stands in for traefik v3: the auth host is this service's own routes; any other host is asked
 // about at /auth/traefik first, and gets the app only on a 2xx — otherwise the auth answer verbatim,

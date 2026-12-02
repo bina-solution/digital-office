@@ -8,7 +8,7 @@
 #
 # HOW AN ENTRY IS ADDED (any agent of the office, any writer):
 #   1. Append an entry with the next id, `state: open`, and the words verbatim (quote marks as they were said).
-#   2. Open its item: ./bbox project-pln tasks new DGO "<a name for the subject>" --comment "<the words>"
+#   2. Open its item: ./dgo project-pln tasks new DGO "<a name for the subject>" --comment "<the words>"
 #      (or attach it to the item that already covers it), then set `item:` and `state: item`.
 #   3. Never edit `words` after the fact, and never delete an entry: a subject not taken is `state: declined`
 #      with `why:`.

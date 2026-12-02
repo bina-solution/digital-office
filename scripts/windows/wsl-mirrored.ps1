@@ -5,22 +5,22 @@
 #   networking nothing on the network reaches the distro at all, so a Windows office can only DIAL -
 #   and two offices that only dial cannot be paired (apps/dgo-extend/pair_api.py, DIAL_ONLY_HE).
 #   WSL's `mirrored` networking mode shares the machine's interfaces and ports with the distro. With
-#   it, `bbox run` declares the LAN address by itself (apps/dgo-extend/hooks/prepare) and opens the
+#   it, `dgo run` declares the LAN address by itself (apps/dgo-extend/hooks/prepare) and opens the
 #   port (firewall-converge.ps1). Without it the office says, on its own screen, that it only dials.
 #
-# WHY IT IS A VERB AND NOT PART OF `bbox run`
+# WHY IT IS A VERB AND NOT PART OF `dgo run`
 #   The mode is one line in %UserProfile%\.wslconfig - a file that belongs to the USER, not to this
 #   project, and governs EVERY WSL distro on the machine - and it takes effect only when WSL restarts,
 #   which stops everything running in WSL: this stack, other distros, Docker Desktop's backend. That
 #   is a decision. So it is asked for by name, says exactly what it will do, and does nothing without
-#   a typed YES. `bbox run` only reports the state; it never changes it.
+#   a typed YES. `dgo run` only reports the state; it never changes it.
 #
-#       bbox dialable             # say what is and what would change, ask, do it
-#       bbox dialable -Check      # report only; exit 1 when this machine cannot be dialed
-#       bbox dialable -Yes        # the YES was already given (an installer, a script)
-#       bbox dialable -NoRestart  # write the line, leave WSL running: it applies at WSL's next start
-#       bbox dialable -Undo       # put .wslconfig back as it was before this script, restart WSL
-#       bbox dialable -SelfTest   # the file-editing rules against fixtures; touches nothing
+#       dgo dialable             # say what is and what would change, ask, do it
+#       dgo dialable -Check      # report only; exit 1 when this machine cannot be dialed
+#       dgo dialable -Yes        # the YES was already given (an installer, a script)
+#       dgo dialable -NoRestart  # write the line, leave WSL running: it applies at WSL's next start
+#       dgo dialable -Undo       # put .wslconfig back as it was before this script, restart WSL
+#       dgo dialable -SelfTest   # the file-editing rules against fixtures; touches nothing
 #
 # WHAT IT OWNS
 #   One key, `networkingMode`, in the `[wsl2]` section. Every other line of the file - the memory cap,
@@ -236,16 +236,16 @@ if ($Undo) {
     if (Test-Path -LiteralPath $backup) {
         Copy-Item -LiteralPath $backup -Destination $ConfigPath -Force
         Remove-Item -LiteralPath $backup -Force
-        Write-Output "[wsl] $ConfigPath is back as it was before 'bbox dialable'."
+        Write-Output "[wsl] $ConfigPath is back as it was before 'dgo dialable'."
     } elseif (Test-Path -LiteralPath $backupNone) {
         Remove-Item -LiteralPath $ConfigPath -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $backupNone -Force
-        Write-Output "[wsl] $ConfigPath did not exist before 'bbox dialable' - removed."
+        Write-Output "[wsl] $ConfigPath did not exist before 'dgo dialable' - removed."
     } else {
         Write-Output "[wsl] nothing to undo: this script made no change it remembers ($backup is not there)."
         exit 0
     }
-    if (Restart-Wsl) { Write-Output "[wsl] WSL was restarted. Run 'bbox run' to start the stack again." }
+    if (Restart-Wsl) { Write-Output "[wsl] WSL was restarted. Run 'dgo run' to start the stack again." }
     else { Write-Output "[wsl] the change applies when WSL next starts (wsl --shutdown)." }
     exit 0
 }
@@ -255,7 +255,7 @@ $live = ""
 if ($configured -eq $Want) { $live = Get-LiveMode }
 if ($configured -eq $Want -and ($live -eq $Want -or $live -eq "")) {
     if ($live -eq $Want) {
-        Write-Output "[wsl] ok: WSL runs in mirrored networking - this office can be dialed ('bbox run' declares the address and opens the port)."
+        Write-Output "[wsl] ok: WSL runs in mirrored networking - this office can be dialed ('dgo run' declares the address and opens the port)."
     } else {
         Write-Output "[wsl] ok: $ConfigPath sets mirrored networking$(if ($scratch) { '' } else { ' (the running distro could not be asked)' })."
     }
@@ -283,7 +283,7 @@ if ($blocked.Count -gt 0) {
     exit 1
 }
 if ($Check) {
-    Write-Output "[wsl] 'bbox dialable' would set $Key=$Want under [wsl2] in $ConfigPath and restart WSL."
+    Write-Output "[wsl] 'dgo dialable' would set $Key=$Want under [wsl2] in $ConfigPath and restart WSL."
     exit 1
 }
 
@@ -292,7 +292,7 @@ $needsWrite = ($configured -ne $Want)
 Write-Output "[wsl] to make this office dialable, WSL has to run in 'mirrored' networking:"
 if ($needsWrite) {
     Write-Output "[wsl]   1. $ConfigPath gets one line, $Key=$Want, under [wsl2]. Nothing else in the file changes;"
-    Write-Output "[wsl]      the file as it is now is kept as $backup ('bbox dialable -Undo' restores it)."
+    Write-Output "[wsl]      the file as it is now is kept as $backup ('dgo dialable -Undo' restores it)."
 } else {
     Write-Output "[wsl]   1. (the line is already in $ConfigPath)"
 }
@@ -300,9 +300,9 @@ if ($scratch -or $NoRestart) {
     Write-Output "[wsl]   2. WSL is NOT restarted now: the line applies the next time WSL starts ('wsl --shutdown')."
 } else {
     Write-Output "[wsl]   2. WSL restarts. EVERYTHING running in WSL stops now: this stack, any other distro, and"
-    Write-Output "[wsl]      Docker Desktop if it runs on WSL. Nothing is deleted; 'bbox run' starts the stack again."
+    Write-Output "[wsl]      Docker Desktop if it runs on WSL. Nothing is deleted; 'dgo run' starts the stack again."
 }
-Write-Output "[wsl]   3. you run 'bbox run': it declares this machine's address and opens the tunnel's UDP port in the"
+Write-Output "[wsl]   3. you run 'dgo run': it declares this machine's address and opens the tunnel's UDP port in the"
 Write-Output "[wsl]      Windows firewall (one consent prompt)."
 # In mirrored mode the distro's ports ARE the machine's: a Windows program already listening on a port
 # the stack publishes keeps that service from starting. Said before, not discovered after.
@@ -338,7 +338,7 @@ if (-not $Yes) {
 if ($needsWrite) {
     if (-not (Test-Path -LiteralPath $backup) -and -not (Test-Path -LiteralPath $backupNone)) {
         if ($doc.exists) { Copy-Item -LiteralPath $ConfigPath -Destination $backup }
-        else { [IO.File]::WriteAllText($backupNone, "there was no .wslconfig before 'bbox dialable'`r`n") }
+        else { [IO.File]::WriteAllText($backupNone, "there was no .wslconfig before 'dgo dialable'`r`n") }
     }
     Write-Config $ConfigPath $doc (Set-Mode $doc.lines $Want)
     # (not `$check`: PowerShell names are case-blind, and that IS the -Check switch - the first run of
@@ -351,9 +351,9 @@ if ($needsWrite) {
     Write-Output "[wsl] written: $Key=$Want under [wsl2] in $ConfigPath."
 }
 if (Restart-Wsl) {
-    Write-Output "[wsl] WSL was restarted. Now run 'bbox run' - it brings the stack up in mirrored networking, and the"
+    Write-Output "[wsl] WSL was restarted. Now run 'dgo run' - it brings the stack up in mirrored networking, and the"
     Write-Output "[wsl] office's screen (linked offices) will show the address other offices dial."
 } else {
-    Write-Output "[wsl] WSL was not restarted: the line applies the next time WSL starts ('wsl --shutdown'), then 'bbox run'."
+    Write-Output "[wsl] WSL was not restarted: the line applies the next time WSL starts ('wsl --shutdown'), then 'dgo run'."
 }
 exit 0

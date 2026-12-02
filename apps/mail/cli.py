@@ -92,7 +92,7 @@ def ids_of(words):
 def named(flags, verb):
     """A write's mailbox: only the one -p names. The default may be a client's real Gmail."""
     if not flags.get("connection"):
-        sys.exit(f"mail: `{verb}` changes a mailbox — name it with -p <mailbox> (`bbox mail profile list`)")
+        sys.exit(f"mail: `{verb}` changes a mailbox — name it with -p <mailbox> (`dgo mail profile list`)")
     return flags["connection"]
 
 
@@ -105,7 +105,7 @@ def mailbox(flags):
     except ValueError:
         active = None
     if not active:
-        sys.exit("mail: no mailbox is selected — name one with -p <mailbox> (`bbox mail profile list`)")
+        sys.exit("mail: no mailbox is selected — name one with -p <mailbox> (`dgo mail profile list`)")
     print(f"mailbox: {active} (the office's default; -p names another)", file=sys.stderr)
     return active
 
@@ -164,7 +164,7 @@ def count(rest, at, default=10):
 
 
 def main(argv):
-    flags, rest = split(argv)          # `-p <mailbox>` may stand before the verb too: `bbox mail -p x inbox`
+    flags, rest = split(argv)          # `-p <mailbox>` may stand before the verb too: `dgo mail -p x inbox`
     verb, rest = (rest[0], rest[1:]) if rest else ("", [])
     if verb in ("profile", "profiles", "mailboxes") and (not rest or rest[0] in ("list", "ls")):
         profile_list()

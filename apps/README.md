@@ -1,6 +1,6 @@
 # The apps of DGO · האפליקציות של הלשכה
 
-Every app of this release, from its own manifest (`app.json` — its title, in English and Hebrew, and what it is). Each folder also holds the app's brief, `AGENT.md`: how it is operated. On a running office, `./bbox context <app>` says what an app is and does there now, and `./bbox apps enable <app>` turns one on.
+Every app of this release, from its own manifest (`app.json` — its title, in English and Hebrew, and what it is). Each folder also holds the app's brief, `AGENT.md`: how it is operated. On a running office, `./dgo context <app>` says what an app is and does there now, and `./dgo apps enable <app>` turns one on.
 
 ## The core — every office has these (`platform-base/`)
 
@@ -10,11 +10,11 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 | [`authentik`](../platform-base/authentik/) | Authentik · משתמשים וכניסה | Identity, SSO and access control |
 | [`autoheal`](../platform-base/autoheal/) | Autoheal · ריפוי עצמי | Restarts containers Docker has marked unhealthy |
 | [`bina-ui`](../platform-base/bina-ui/) | Bina UI · ספריית ממשק | Shared UI components — tables, design tokens |
-| [`connections`](../platform-base/connections/) | Connections · חיבורים ומפתחות | The credential plane — keys, connections, OAuth broker |
+| [`connections`](../platform-base/connections/) | Secrets · סודות | The office's secrets — keys, passwords, connections, the OAuth broker, and a link to paste a new secret from anywhere |
 | [`console`](../platform-base/console/) | Console · המרכז | The unified business-system shell |
 | [`containers`](../platform-base/containers/) | Containers · מכולות | The engine every container app runs on — on every OS |
 | [`data-management`](../platform-base/data-management/) | Data Management · ניהול נתונים | The platform's data inventory, full backup and restore |
-| [`follow-runner`](../platform-base/follow-runner/) | Follow · מעקב אחרי הגרסה היציבה | An office whose bbox runs inside containers takes dgo-stable by itself, every 30 minutes, health-checked and rolled back |
+| [`follow-runner`](../platform-base/follow-runner/) | Follow · מעקב אחרי הגרסה היציבה | An office whose dgo runs inside containers takes dgo-stable by itself, every 30 minutes, health-checked and rolled back |
 | [`forward-auth`](../platform-base/forward-auth/) | Forward-auth · זהות וכניסה | The identity and forward-auth service — one Go binary, replacing authentik (core-006) |
 | [`glitchtip`](../platform-base/glitchtip/) | GlitchTip · מעקב שגיאות | Sentry-compatible error tracking |
 | [`https-redirect`](../platform-base/https-redirect/) | HTTPS redirect · הפניה ל-HTTPS | Port 80 answers 308 to https on a server office — and serves nothing |
@@ -33,6 +33,7 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 | [`any-concurrency`](any-concurrency/) | Any Concurrency · כל מקביל | Deployment-wide concurrency observability |
 | [`apitools`](apitools/) | API Tools · כלי מסמכים | OCR, value extraction, Hebrew speech-to-text and the document ledger |
 | [`archify`](archify/) | Archify · ארכיטקטורה | The office's diagrams — architecture, sequences and lifecycles rendered from sources kept in the repository |
+| [`azaria-group`](azaria-group/) | Azaria group · עזריה בקבוצה | The office's group on Telegram (WhatsApp next): see it, keep Azaria in it answering, manage who may speak and the door's requests, and scheduled reports — the same app in every office |
 | [`bina-claude`](bina-claude/) | Claude Desktop · קלוד דסקטופ | The official Claude Desktop app inside the office, with ONE sign-in per instance — its screen in the console, and the CLI, the API and the flow on that same sign-in. Another instance is another Claude account |
 | [`bina-ds`](bina-ds/) | Azaria · עזריה | The office agent — a Hebrew-native DeepSeek Harness that follows and acts across every app |
 | [`browser42`](browser42/) | Browser42 · דפדפן | Shared stealth browser for automation and QA, with a shared clipboard and a live view |
@@ -49,6 +50,7 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 | [`domains`](domains/) | Domains · דומיינים | The business's domains — registry expiry, DNS hosts and registrars behind one interface, and the records the world actually resolves |
 | [`drive`](drive/) | Files · קבצים | Every file of the business in one place — documents, photos, recordings, meetings and videos; every app and agent reads and writes here |
 | [`drive-google`](drive-google/) | Google Drive · Google Drive | The engine of «Files» that connects Google Drive accounts — signed in with Google, or a service account folders are shared with; shown inside «Files» |
+| [`drive-host`](drive-host/) | This computer's files · קבצי המחשב | The engine of «Files» that shows the computer's real folders — the DGO folder and the main directory that holds it; admin only, shown inside «Files» |
 | [`drive-local`](drive-local/) | Office storage · אחסון הלשכה | The engine of «Files» that keeps the files on the office's own server — storage, index, profiles and share links; shown inside «Files» |
 | [`element`](element/) | Element · אלמנט | Element, the official Matrix client, inside the office: its screen in the console, and the CLI and the API on the owner's account (chat.v1). |
 | [`entities`](entities/) | Entities · ישויות | Everyone the business works with — people and organizations — in one place, each with its roles: customer, supplier, company, salesperson, contact. Documents and the whole office take them from here |
@@ -56,12 +58,13 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 | [`git`](git/) | Version control · ניהול גרסאות | An abstraction over the VCS APIs — GitHub/GitLab accounts, a local forge (Forgejo) that hosts and DISPLAYS every repository, mirrors of external repos, and code pushes acting as the owner |
 | [`github-hooks`](github-hooks/) | GitHub webhook intake · קליטת אירועי GitHub | The public door GitHub posts events to: keeps each delivery as it came and answers at once, knowing no secret and no account; the git app verifies and records |
 | [`google-workspace-agent`](google-workspace-agent/) | Google Workspace Agent · סוכן Google Workspace | MCP servers exposing Google Drive, Sheets and Gmail to n8n AI agents, plus an integration health probe. Automation only — this app owns no container. |
-| [`hello-bina`](hello-bina/) | Hello Bina · שלום בינה | A third-party sample app — one tiny static page |
+| [`hello-bina`](hello-bina/) | Hello Bina · שלום לשכה | A third-party sample app — one tiny static page |
 | [`image-store`](image-store/) | Image registry · מאגר התמונות | The images the line's proof built, by digest, so that every office pulls them instead of building: the origin on the machine that builds, and on every other office a mirror that pulls from it over the link |
 | [`indox`](indox/) | INDOX · מסמכים נכנסים | End-to-end incoming-document processing — sync, extract, file and browse |
 | [`lan-console`](lan-console/) | Console on the LAN · הקונסול ברשת המקומית | This office's console at its LAN address, for a phone on the same Wi-Fi, with the same sign-in |
 | [`mail`](mail/) | Mail · מייל | The whole mail capability — local mailbox, external-provider adapters, one abstraction API, and a UI |
 | [`meet`](meet/) | Video meetings · פגישות לשכה | The office's video meetings — Jitsi Meet in Hebrew, from a browser or a phone; hosts sign in with the office account, guests join by link |
+| [`meet-zoom`](meet-zoom/) | Zoom · זום | The Zoom meeting provider — every recorded Zoom meeting of the account enters the office's own meetings: the recording, the transcript and the work item, as any other meeting |
 | [`my-docs`](my-docs/) | Documents · מסמכים | Business document ledger — invoices and documents |
 | [`n8n`](n8n/) | Automations · אוטומציות | The automation engine — schedules, triggers, workflows |
 | [`newsflow`](newsflow/) | NewsFlow · זרימת חדשות | Every news item that matters to BINA Solutions — collected through the office browser, organised by category, in one place |
@@ -70,6 +73,7 @@ Every app of this release, from its own manifest (`app.json` — its title, in E
 | [`office-routes`](office-routes/) | Network · ניהול רשת | The office's own routes — what is reachable, from where, and at which address. Closed by default; opened from this screen. |
 | [`ollama`](ollama/) | Ollama · מודלים מקומיים | Run local LLMs on your own hardware |
 | [`openhands`](openhands/) | OpenHands · סוכן קוד | Autonomous coding agent |
+| [`openmontage`](openmontage/) | OpenMontage · סטודיו וידאו | The office's video production: screen capture, motion graphics, captions and rendering — OpenMontage, free on the machine; every paid engine off until approved |
 | [`operatives`](operatives/) | Operative Collective · אוסף האופרטיבים | Every action the office can do, as one short plain-text recipe each: where it runs, and the one a request needs |
 | [`portainer`](portainer/) | Portainer · Portainer | Docker container management |
 | [`project-pln`](project-pln/) | Projects · ניהול פרויקטים | Self-hosted Plane — projects, work items, cycles and modules, with no cloud dependency |

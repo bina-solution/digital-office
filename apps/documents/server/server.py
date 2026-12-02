@@ -42,6 +42,9 @@ TYPES = core.load_types()
 SYNC_SECONDS = max(30, int(os.environ.get("DOCUMENTS_SYNC_SECONDS", "300")))
 _sync_lock = threading.Lock()
 EVENTS_PER_SYNC = 20
+#: the loop's memory of each provider's change number at its last whole read (core.sync `revs`): in memory, so a
+#: restart, a deploy or a new mapping always begins with one whole read
+REVS: dict = {}
 
 
 SYMBOL = {"ILS": "₪", "USD": "$", "EUR": "€", "GBP": "£"}
@@ -61,11 +64,13 @@ def _announce(rec: dict, kind: str):
           {"id": rec["id"], "provider": rec["provider"], "direction": rec["direction"]})
 
 
-def run_sync(provider_id: str | None = None, accept_shrink: bool = False) -> list:
+def run_sync(provider_id: str | None = None, accept_shrink: bool = False, gate: bool = False) -> list:
+    """gate: the loop's pass — a provider whose change number has not moved is not read (core.sync `revs`)."""
     with _sync_lock:
         providers = core.resolve(provider_id)
         before = {s["provider"]: (s["ok"], s["error"]) for s in INDEX.status()}
-        report = core.sync(INDEX, providers, on_event=_announce, accept_shrink=accept_shrink, budget=EVENTS_PER_SYNC)
+        report = core.sync(INDEX, providers, on_event=_announce, accept_shrink=accept_shrink, budget=EVENTS_PER_SYNC,
+                           revs=REVS if gate else None)
         after = {s["provider"]: (s["ok"], s["error"]) for s in INDEX.status()}
     # a failure is told when it STARTS (or says something new), and its end once — not every round: an office without
     # INDOX would otherwise push 288 failures a day into a stream of 1000
@@ -90,7 +95,7 @@ def _loop():
     time.sleep(3)
     while True:
         try:
-            run_sync()
+            run_sync(gate=True)
         except core.Refused as e:                         # no binding, or a provider the binding names that does not
             print(f"documents: no sync — {e.detail}", flush=True)   # exist: said every round, never silent
         except Exception as e:                            # noqa: BLE001 — the loop must outlive one bad sync

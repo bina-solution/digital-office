@@ -18,7 +18,8 @@ python-Levenshtein
 # protected) without the master-side stall.
 gunicorn==23.0.0
 python-dotenv>=1.0.0
-sentry-sdk[flask]>=2.0.0
+# below 3: sentry-sdk 3 refuses send_default_pii (src/api/__init__.py) and collects user data by default
+sentry-sdk[flask]>=2.0.0,<3
 # doc-gen: model -> realistic Hebrew PDF/PNG rendering (also OCR-coord tooling)
 pymupdf>=1.26
 # doc_data business-document store — Postgres/Supabase source of truth

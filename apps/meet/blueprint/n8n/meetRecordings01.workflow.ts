@@ -17,7 +17,7 @@ import { workflow, node, links } from '@n8n-as-code/transformer';
 // WHY (DGO-834, the owner 2026-10-21): «every time something it saved, so it would create a plain
 // ticket with video … and tag it … and then also give the full transcription there … everything
 // ready on our plane». Declared with the app it serves, like INDOX's automations (app.json
-// `blueprints.n8n`), and imported by `./bbox n8n push meet`.
+// `blueprints.n8n`), and imported by `./dgo n8n push meet`.
 //
 // TWO TRANSCRIPTS, NO TRANSLATION (DGO-955, the owner 2026-10-22, MEET-13: «לא צריך לתרגם פגישות …
 // פשוט צריך לתמלל בשתי השפות … אנחנו רוצים בשפה שהדברים נאמרו»). Every recording is transcribed
@@ -55,7 +55,11 @@ import { workflow, node, links } from '@n8n-as-code/transformer';
     active: true,
     isArchived: false,
     tags: ['app:meet', 'role:recordings'],
-    settings: { errorWorkflow: 'errorHandler01', executionOrder: 'v1' },
+    // A successful run is not kept (DGO-2203): a run that submits a recording holds its audio (73 MB) as binary data,
+    // and n8n keeps a kept run's binary data on disk for EXECUTIONS_DATA_MAX_AGE (168 h) — measured on vps1,
+    // 2026-11-25: 1,321 MB written in 24 h by this workflow, ~9 GB at steady state on a 99 GB disk at 95 %. Plane is
+    // this workflow's record (its item per recording), and a run that fails is still kept with its data.
+    settings: { errorWorkflow: 'errorHandler01', executionOrder: 'v1', saveDataSuccessExecution: 'none' },
 })
 export class MeetRecordingsWorkflow {
     @node({
@@ -782,7 +786,7 @@ try {
   });
   if (!plane) throw new Error('meet-start says no Plane address: apps/meet/hooks/prepare derives MEET_PLANE_API_URL from the link registry');
   const project = rows(await api('GET', '/projects/?per_page=100')).find((p) => p.identifier === 'MEET');
-  if (!project) throw new Error('Plane has no project MEET: ./bbox project-pln plan meetings creates it');
+  if (!project) throw new Error('Plane has no project MEET: ./dgo project-pln plan meetings creates it');
   const P = '/projects/' + project.id;
   const labelIds = {};
   for (const l of rows(await api('GET', P + '/labels/?per_page=100'))) labelIds[l.name] = l.id;

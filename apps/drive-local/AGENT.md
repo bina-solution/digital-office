@@ -9,7 +9,7 @@ the files of every profile of the office's storage (`admin`, `user2`…): the in
 
 - **ui** — inside «קבצים»: each profile is a drive under «כוננים»; «ניהול פרופילים» makes, renames,
   suspends and removes profiles (its `/engine/*` routes, handed over by «קבצים»).
-- **cli** — `./bbox drive …` (every verb takes `-p <profile>`); `./bbox drive-local status` says whether
+- **cli** — `./dgo drive …` (every verb takes `-p <profile>`); `./dgo drive-local status` says whether
   the engine answers and lists its accounts.
 - **api** — `drive-engine.v1` at `http://drive-local:8988` (`GET /ops`, `POST /v1/accounts|describe|call/<m>`,
   `GET /v1/content|download`, `PUT /v1/store|op_upload`): «קבצים»'s, not yours. Agents and apps use

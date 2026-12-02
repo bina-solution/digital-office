@@ -78,6 +78,7 @@ const BINA_ICONS = {
   // "there is more behind this" — the desktop dock's overflow door (Feather's more-horizontal)
   more:      '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   x:         '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  search:    '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   tick:      '<polyline points="20 6 9 17 4 12"/>',
   palette:   '<circle cx="13.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="10.5" r="2.5"/><circle cx="8.5" cy="7.5" r="2.5"/><circle cx="6.5" cy="12.5" r="2.5"/><path d="M12 2a10 10 0 1 0 0 20 2 2 0 0 0 2-2 2 2 0 0 1 2-2h1a4 4 0 0 0 4-4 10 10 0 0 0-9-10z"/>',
   // bina-ds (the office agent) — three candidates so the tile can be re-pointed from app.json alone.
@@ -131,6 +132,11 @@ const BINA_ICONS = {
   // design. Keyed to app.json icon:"browser".
   browser:   '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20"/><path d="M6 4v4"/><path d="M10 4v4"/>',
   settings:  '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  // `video` and `phone` — the approved demo's (digital-office/website/site/demo/pixel.html; msg 2388, DGO-1883): the
+  // office's meetings are a camera, its Android device a phone. Each had the computer's `monitor`, so five tiles of
+  // the drawer were one screen. Keyed to app.json icon:"video" (meet) and icon:"phone" (android-emulator).
+  video:     '<path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+  phone:     '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
 };
 /* @bina-icons:end */
 /* @bina-said:start */
@@ -411,7 +417,7 @@ async function loadContext() {
   // with what it costs; the engine's own reason stays one hover away.
   // What it does NOT cost any more: a linked office's new app becomes a tile by itself (the
   // projection asks the control plane — measured here 2026-10-05 23:46, macbook/hello-bina). The
-  // sentence went on saying tiles wait for a `bbox run` for a day after that stopped being true.
+  // sentence went on saying tiles wait for a `dgo run` for a day after that stopped being true.
   // …and the button the sentence speaks of says the same thing: it was drawn exactly like its
   // enabled neighbour, right over a note that it does nothing here.
   $("btnAdd").disabled = !!h.error;
@@ -906,7 +912,7 @@ document.addEventListener("click", async (ev) => {
    (`fillForm`); `/` is the list of them. The route holds the office's ID, and the reader resolves it
    against the list the app already reads (`api/office`) — the id is what a person copies, and the
    object it names is looked up rather than baked into the link.
-   See ai/context/build-your-first-app.md § "the address is the state". */
+   See context/dgo/build-your-first-app.md § "the address is the state". */
 const MOUNT = new URL(document.baseURI).pathname.replace(/\/+$/, "");
 const routeOf = () => {
   const p = location.pathname;

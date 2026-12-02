@@ -491,7 +491,8 @@ func TestEveryLinkRefusalIsFlasks(t *testing.T) {
 			continue
 		}
 		for _, aid := range []string{"drive", "traefik", "nope"} { // installable, core, unknown: the refusal comes first
-			q := exchange{Method: rt.method, Path: strings.ReplaceAll(rt.rule, "<aid>", aid), Headers: door}
+			// a template's install (`<tid>`, DGO-1920) is asked under the same names as an app's routes
+			q := exchange{Method: rt.method, Path: strings.NewReplacer("<aid>", aid, "<tid>", aid).Replace(rt.rule), Headers: door}
 			if b, ok := bodies[rt.fn]; ok {
 				q.Body, q.ContentType = []byte(b), "application/json"
 			}

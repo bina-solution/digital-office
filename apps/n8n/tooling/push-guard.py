@@ -23,7 +23,7 @@ TWO QUESTIONS, both asked before anything is imported:
      credential is guarded too), or published on an origin branch, or unknown here while origin cannot be asked.
      That is the 17:24 case on any line. A commit only this machine has, or one no origin branch holds (a probe's,
      another history's), is said and not refused (live_question).
-  2. BEHIND: the office's branch is `DGO_BRANCH` (the environment's, else .env's, as .claude/hooks/
+  2. BEHIND: the office's branch is `DGO_BRANCH` (the environment's, else .env's, as scripts/claude-hooks/
      office-branch.py reads it). The push is refused when HEAD lacks commits that `origin/<branch>` (asked of
      origin first, best effort, never prompting) or the local `<branch>` has: a worktree left at an older commit
      is behind its branch as much as a checkout that was never pulled.
@@ -52,7 +52,7 @@ WHY = ("on 2026-11-09 a push from a checkout that lacked newer work put twelve w
 TRUE = ("1", "true", "yes")
 
 
-LAST_WINS = ("DGO_BRANCH",)    # read as .claude/hooks/office-branch.py reads it; every other key as lib.sh does
+LAST_WINS = ("DGO_BRANCH",)    # read as scripts/claude-hooks/office-branch.py reads it; every other key as lib.sh does
 
 
 def parse_env(text):
@@ -133,8 +133,9 @@ def live_stamps(env, pg, ids=None):
            "left(string_agg(translate(name, E'\\t\\n\\r', '   '), ', ' order by name), 160) "
            f"from workflow_entity where meta->>'dgoCommit' is not null {only}group by 1, 2")
     try:
-        # the password travels in the environment (`-e PGPASSWORD` with no value), never on a command line
-        r = subprocess.run(["docker", "exec", "-e", "PGPASSWORD", pg, "psql",
+        # the password travels in the environment (`-e PGPASSWORD` with no value), never on a command line; 127.0.0.1,
+        # trusted on n8n's own Postgres and on the platform's sql that holds n8n's database on a new office (DGO-2542)
+        r = subprocess.run(["docker", "exec", "-e", "PGPASSWORD", pg, "psql", "-h", "127.0.0.1",
                             "-U", env.get("POSTGRES_USER", "postgres"), "-d", env.get("POSTGRES_DB", "postgres"),
                             "-tA", "-F", "\t", "-c", sql], capture_output=True, text=True, timeout=60,
                            stdin=subprocess.DEVNULL, env=dict(os.environ, PGPASSWORD=env.get("POSTGRES_PASSWORD", "")))
@@ -262,7 +263,7 @@ def check(repo, pg=None, env=None, environ=None, fetch=True, stamps=None, live="
         return 0, "push-guard OVERRIDDEN (N8N_PUSH_BEHIND_OK: " + override + "): " + " ".join(refuse + said)
     return REFUSED, "\n".join(refuse + [f"  ({s})" for s in said] + [
         f"Nothing was imported. Why this is refused: {WHY}.",
-        f"Work on {branch or 'this office’s branch'} comes in with `git pull --ff-only` (or `bbox update`)."] + (
+        f"Work on {branch or 'this office’s branch'} comes in with `git pull --ff-only` (or `dgo update`)."] + (
         ["Work from another office's line reaches this one through dgo-stable as a batch commit, never as that "
          "commit, so these rows never become this checkout's history: once the same work is on this line, push "
          "once with N8N_PUSH_BEHIND_OK naming why — the import stamps those rows with this line."] if lived else []) +
@@ -322,7 +323,7 @@ def live_workflows(env, pg, ids):
            "left join workflow_history h on h.\"versionId\" = w.\"activeVersionId\" "
            f"where w.id in ({quoted})")
     try:
-        r = subprocess.run(["docker", "exec", "-e", "PGPASSWORD", pg, "psql", "-U", env.get("POSTGRES_USER", "postgres"),
+        r = subprocess.run(["docker", "exec", "-e", "PGPASSWORD", pg, "psql", "-h", "127.0.0.1", "-U", env.get("POSTGRES_USER", "postgres"),
                             "-d", env.get("POSTGRES_DB", "postgres"), "-tA", "-F", "\t", "-c", sql],
                            capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
                            env=dict(os.environ, PGPASSWORD=env.get("POSTGRES_PASSWORD", "")))

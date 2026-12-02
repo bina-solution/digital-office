@@ -26,13 +26,13 @@ Port 5432 of the [edge router](/en/apps/traefik) belongs to n8n's database, not 
 
 ## Backup
 
-`./bbox export` keeps it with the office's other data, and `./bbox import` brings it back. See [Backup](/en/backup) and [Data management](/en/apps/data-management).
+`./dgo export` keeps it with the office's other data, and `./dgo import` brings it back. See [Backup](/en/backup) and [Data management](/en/apps/data-management).
 
 **A copy of the folder does not back it up.** The data is in the engine's volume, outside the folder.
 
 ## What does not work yet today
 
-- **On Ubuntu 26.04, on kernel 7.0.0-42,** the database does not start: the computer's AppArmor prevents the processes inside the container from sending signals to each other. `./bbox apparmor status` checks whether your computer is in that state. `./bbox apparmor install` installs a profile that solves it without weakening the computer. It is an action for the owner, with `sudo`. The fault is still open.
+- **On Ubuntu 26.04, on kernel 7.0.0-42,** the database does not start: the computer's AppArmor prevents the processes inside the container from sending signals to each other. `./dgo apparmor status` checks whether your computer is in that state. `./dgo apparmor install` installs a profile that solves it without weakening the computer. It is an action for the owner, with `sudo`. The fault is still open.
 
 ## Going further
 

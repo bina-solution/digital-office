@@ -18,7 +18,7 @@ python `open(…'.env', 'w'|'a')`, lib.sh's `env_set`, and any run of scripts/ci
 Also `mv .env` away, `$PWD/.env` and `$(pwd)/.env`, `<>` and pathlib's `write_text`.
 What it cannot see: a path held in a variable (`> "$E"`); a here-document whose BODY is a program that writes
 .env (`python3 - <<PY … open(".env","w")`, the shape env_set has — bodies are skipped, as data); and what the
-processes baseline starts write — its `bbox run` child appends what a manual `bbox run` does (a missing
+processes baseline starts write — its `dgo run` child appends what a manual `dgo run` does (a missing
 PERFORMANCE_PROFILE, a hook's own keys), none of them a credential it rotates. G72 runs this file
 (scripts/test_*.py) wherever the gates run.
 """

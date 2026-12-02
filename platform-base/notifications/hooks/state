@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what this app holds, one `<name> <value>` per line:  ./bbox notifications state
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo notifications state
 #: The rows of every table of notifications.db, and the fingerprint of the web-push key (vapid.pem: a new key cuts
 #: off every phone that subscribed). The data move (platform/manager/datahome.py, DGO-2019) reads it before it moves
 #: data/notifications and again after, and sends the store back to its volume when anything went missing.

@@ -1,6 +1,6 @@
-# signal — Signal Desktop wrapped as an app of the office (DGO-1264; ai/context/wrapped-official-app.md).
+# signal — Signal Desktop wrapped as an app of the office (DGO-1264; context/dgo/wrapped-official-app.md).
 # The SCREEN only: Signal has no official headless side (signal-cli is third-party), so there is no adapter
-# (G108 KNOWN). Two services and one volume, from apps/_template-wrapped:
+# (G108 KNOWN). Two services and one volume, from platform-base/app-management/templates/wrapped:
 #   signal-desktop       Signal Desktop under Selkies: the screen (routing.service in app.json). amd64 only
 #   signal-desktop-home  one shot that makes the desktop's folder in the volume before the desktop mounts it
 #   signal_home          the ONE volume (data.volumes): `desktop` is the desktop's home — its database, its key in

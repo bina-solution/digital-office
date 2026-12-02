@@ -26,17 +26,17 @@ The commands only read:
 
 | Command | What it shows |
 |---|---|
-| `./bbox notifications list` | The latest messages (default: 20). `--unread` shows only what was not read |
-| `./bbox notifications show <id>` | One message, in full |
-| `./bbox notifications unread` | How many messages were not read |
-| `./bbox notifications stats` | How many messages there are, by source and by level |
-| `./bbox notifications verify` | Whether the app is healthy |
-| `./bbox notifications flow` | The events, the latest and continuing in real time |
+| `./dgo notifications list` | The latest messages (default: 20). `--unread` shows only what was not read |
+| `./dgo notifications show <id>` | One message, in full |
+| `./dgo notifications unread` | How many messages were not read |
+| `./dgo notifications stats` | How many messages there are, by source and by level |
+| `./dgo notifications verify` | Whether the app is healthy |
+| `./dgo notifications flow` | The events, the latest and continuing in real time |
 
 ## How to check it works
 
 - The «Notifications» tile opens and shows the board.
-- `./bbox notifications verify` passes.
+- `./dgo notifications verify` passes.
 
 ## Going further
 

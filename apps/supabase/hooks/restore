@@ -8,7 +8,7 @@
 # rows are restored into a schema several migrations old and 887 of them are silently dropped —
 # measured, and the reason this hook exists separately from platform-base/postgres's.
 #
-# `bbox run` would also start these services, but it runs AFTER `bbox import`, which is too late: the
+# `dgo run` would also start these services, but it runs AFTER `dgo import`, which is too late: the
 # import is where the data lands. An app starting the services it owns is the established pattern
 # here (platform-base/authentik/hooks/prepare does exactly this, and says why).
 set -uo pipefail

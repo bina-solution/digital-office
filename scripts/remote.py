@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""bbox remote — the apps of a LINKED office, and one authenticated call through the link.
+"""dgo remote — the apps of a LINKED office, and one authenticated call through the link.
 
-The contract is `ai/context/dgo-remote-apps.md` §6–7. An app of another office is never copied here:
+The contract is `context/private/docs/dgo-remote-apps.md` §6–7. An app of another office is never copied here:
 it runs there, and this office gives it THREE faces, all of them derived from the same `remote:`
 block the compiler renders:
 
@@ -11,16 +11,16 @@ block the compiler renders:
 
 This CLI is the fourth face — the terminal and the agent:
 
-    bbox remote                       the linked offices and the apps they publish
-    bbox remote <office>              one office
-    bbox remote <office> <alias>      one app: its two doors, its edge host, its auth declaration
-    bbox remote <office> <alias> <p>  one authenticated request through the link
+    dgo remote                       the linked offices and the apps they publish
+    dgo remote <office>              one office
+    dgo remote <office> <alias>      one app: its two doors, its edge host, its auth declaration
+    dgo remote <office> <alias> <p>  one authenticated request through the link
 
 `<p>` is a PATH, never a URL. The host is derived from the office, the alias and the port the
 SERVING office published — a caller that can name the host can name any host, and the whole point of
 the alias is that there is exactly one door per remote app. A token never appears in a URL and never
 on a command line: it is read from this office's vault by NAME, through the engine — the same trust
-`bbox agent` already uses — and the name comes from what the serving office published about its own
+`dgo agent` already uses — and the name comes from what the serving office published about its own
 app (`api.auth: bearer:vault:<instance>`).
 
 TWO KINDS OF "INSIDE", and the CLI picks by asking rather than by assuming:
@@ -57,7 +57,22 @@ from bbox_agent import client as agentcli  # noqa: E402
 
 #: The office network — the shared external network every app is attached to (root `compose.yml`).
 #: It is not an app's; it is the platform's, and the network alias this CLI depends on lives on it.
-NETWORK = "traefik-network"
+#: Its docker NAME is the default unless this office names its own (an office beside another stack on one
+#: engine, DGO-2368) — then it is what the compiler wrote, read by scripts/shared_network.py, never .env.
+
+
+def office_network() -> str:
+    """This office's network by its docker name (scripts/shared_network.py), or a RemoteError: an overlay that is
+    there and names nothing would leave the default, and beside another stack its first container is not ours.
+    Imported HERE, not at the top: the delegated run carries this file's source and bbox_agent's alone
+    (`_module_sources`), and only the host side, where the checkout is, ever asks for the network."""
+    from shared_network import office_network as _office_network
+    try:
+        return _office_network(REPO)
+    except ValueError as e:
+        raise RemoteError(str(e))
+
+
 #: Set on the delegated run. Its presence means "you are already where the alias resolves".
 ENV_IN_NETWORK = "BBOX_REMOTE_IN_NETWORK"
 #: The resolution the outer run made and the delegated run must not redo (it has no checkout).
@@ -103,7 +118,7 @@ for name, text in p["modules"].items():
     f.write_text(text, encoding="utf-8")
 sys.path.insert(0, str(d))
 os.environ.update(p["env"])
-sys.argv = ["bbox remote"] + p["argv"]
+sys.argv = ["dgo remote"] + p["argv"]
 exec(compile(p["src"], "remote.py", "exec"),
      {"__name__": "__main__", "__file__": p["file"]})
 '''
@@ -138,8 +153,8 @@ def _require_repo() -> None:
 # ── the engine ──────────────────────────────────────────────────────────────────
 def _docker(args: list, timeout: float = 60.0, input_text: str = None) -> subprocess.CompletedProcess:
     # the time limit is kept inside the engine's guest on a Mac, so a call that runs out frees its ssh session there
-    # (bbox_agent._engine_cmd, DGO-1783); this side waits a little longer. `bbox remote` itself already runs inside
-    # the guest (bbox hands itself across), where _engine_cmd adds nothing.
+    # (bbox_agent._engine_cmd, DGO-1783); this side waits a little longer. `dgo remote` itself already runs inside
+    # the guest (dgo hands itself across), where _engine_cmd adds nothing.
     return subprocess.run(agentcli._engine_cmd(["docker", *args], guest_timeout=timeout), capture_output=True,
                           text=True, timeout=timeout + agentcli.GUEST_GRACE, input=input_text)
 
@@ -152,13 +167,14 @@ def _runner() -> str:
     and uses the first one that actually runs python3 — an image without an interpreter is skipped by
     measurement, not by a list of names that goes stale.
     """
+    network = office_network()
     try:
-        p = _docker(["ps", "--filter", f"network={NETWORK}", "--format", "{{.Names}}"], timeout=60)
+        p = _docker(["ps", "--filter", f"network={network}", "--format", "{{.Names}}"], timeout=60)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise RemoteError(f"the office engine is not answering ({type(e).__name__}: {e})")
     names = [n.strip() for n in p.stdout.split() if n.strip()]
     if not names:
-        raise RemoteError(f"no running container is attached to {NETWORK} — cannot reach the link "
+        raise RemoteError(f"no running container is attached to {network} — cannot reach the link "
                           f"from this host")
     problems = []
     for name in sorted(names):
@@ -286,7 +302,7 @@ def registry_record(office: str, alias: str) -> dict:
 
 def state_remote_app(office: str, alias: str) -> dict:
     """The `remote:` entry of `platform.state.yaml` for one app — the fallback when the registry has
-    not been rendered yet (a checkout that has never run `bbox reconcile`). It carries the doors but
+    not been rendered yet (a checkout that has never run `dgo reconcile`). It carries the doors but
     not the catalog's auth declaration, which is exactly the difference the two readers report."""
     _require_repo()
     for entry in agentcli._remote_blocks():
@@ -479,7 +495,7 @@ def resolve(office: str, alias: str, use_api: bool) -> dict:
         raise RemoteError(
             f"{alias}.{office} is not declared in this office — it is not in the compiled registry "
             f"(no link, an exclusion, or no render yet). Ask the link plane what it DOES hold: "
-            f"`bbox remote`", EXIT_USAGE)
+            f"`dgo remote`", EXIT_USAGE)
     port = doors["api_port"] if use_api else doors["port"]
     if not port:
         raise RemoteError(f"{alias}.{office} has no {'API' if use_api else 'UI'} door published"
@@ -493,7 +509,7 @@ def resolve(office: str, alias: str, use_api: bool) -> dict:
             "auth": auth, "instances": instances, "source": doors["source"]}
 
 
-# The office that names THIS office: `bbox remote . <app> <path>` (DGO-1245). A dot, because no office id can be one
+# The office that names THIS office: `dgo remote . <app> <path>` (DGO-1245). A dot, because no office id can be one
 # (an id starts with a letter or a digit) — `local` can: an office with no identity is called that by default.
 LOCAL = "."
 VAULT_CAPABILITY = "secrets"   # connections' vault: read by NAME through the vault reader, never by a generic call
@@ -606,7 +622,7 @@ def cmd_offices(args) -> int:
     print(f"this office: {home.get('id')}  domain={home.get('domain')}  "
           f"slot={home.get('slot')}  {home.get('fingerprint') or ''}")
     if not items:
-        print("no linked offices — a link is DECLARED, never discovered: `./bbox help` lists the link "
+        print("no linked offices — a link is DECLARED, never discovered: `./dgo help` lists the link "
               "verbs, and the office UI has a connected-offices screen")
         return 0
     for item in items:
@@ -645,7 +661,7 @@ def cmd_office(args) -> int:
 
 
 def cmd_local_app(args) -> int:
-    """`bbox remote . <app>` (`bbox <app> api`): where this office's app answers, and the ops it declares (DGO-1244)."""
+    """`dgo remote . <app>` (`bbox <app> api`): where this office's app answers, and the ops it declares (DGO-1244)."""
     m = local_manifest(args.alias)
     doors = local_doors(m)
     ops = [o for o in (m.get("ops") if isinstance(m.get("ops"), list) else []) if isinstance(o, dict)]
@@ -661,9 +677,9 @@ def cmd_local_app(args) -> int:
     for o in ops:
         s = o.get("summary") if isinstance(o.get("summary"), dict) else {}
         print(f"  op          {str(o.get('id')):<16} {o.get('method', '')} {o.get('path', '')}  "
-              f"({o.get('access', '')}{', bbox ' + m['id'] + ' ' + o['verb'] if o.get('verb') else ''})"
+              f"({o.get('access', '')}{', dgo ' + m['id'] + ' ' + o['verb'] if o.get('verb') else ''})"
               f"  {s.get('en') or ''}")
-    print(f"\n  call it:    bbox {m['id']} api <METHOD> <path>"
+    print(f"\n  call it:    dgo {m['id']} api <METHOD> <path>"
           + ("   (several doors: --capability <name>)" if len(doors) > 1 else ""))
     return 0
 
@@ -696,7 +712,7 @@ def cmd_app(args) -> int:
               "there; the tile, the router and the alias are gone here")
     if app.get("ok") is False:
         print("  note        the office did not answer on the last pull")
-    print(f"\n  call it:    bbox remote {args.office} {args.alias} <path>")
+    print(f"\n  call it:    dgo remote {args.office} {args.alias} <path>")
     return 0
 
 
@@ -817,10 +833,10 @@ def _argv_for(args) -> list:
 
 # ── CLI ─────────────────────────────────────────────────────────────────────────
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="bbox remote", add_help=True,
+    ap = argparse.ArgumentParser(prog="dgo remote", add_help=True,
                                  description="the apps of a linked office, and one call through "
-                                             "the link (ai/context/dgo-remote-apps.md §6–7)")
-    ap.add_argument("office", nargs="?", help="a linked office id (see `bbox remote`)")
+                                             "the link (context/private/docs/dgo-remote-apps.md §6–7)")
+    ap.add_argument("office", nargs="?", help="a linked office id (see `dgo remote`)")
     ap.add_argument("alias", nargs="?", help="the app's alias there — one office may publish two "
                                              "apps, and a local app may share the alias")
     ap.add_argument("path", nargs="?", help="a PATH on that app, e.g. /v1/sessions or /healthz")

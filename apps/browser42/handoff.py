@@ -35,15 +35,15 @@ account chooser opened in this browser's own display, and he kept seeing «Sign 
 לא עובד לא פותח לי שום דפדפן»). So a hand-off is also a RECORD, /data/handoffs/<slug>.json: who asked
 (`for`, the app), where it stands (`needed` → `done` | `failed`), one sentence for the person, and an
 episode id. Never an address: a sign-in's query carries its state on the way out and its one-time code
-on the way back. `bbox b42 open <app> <url>` writes `needed`; whoever finishes the errand writes the end
-(`bbox b42 handoff <slug> --done | --failed <sentence>`); every console that shows this browser reads
+on the way back. `dgo b42 open <app> <url>` writes `needed`; whoever finishes the errand writes the end
+(`dgo b42 handoff <slug> --done | --failed <sentence>`); every console that shows this browser reads
 the list (here, or the task runner's GET /v1/handoffs across a link) and brings the browser to the
 person while it is `needed`, and the app back to him when it is `done`.
 
 The limit, stated once: noVNC shows a whole SCREEN, not a tab. The promise this route makes is "the
 right tab in front, with its group's name on the strip" — never "only that page".
 
-CLI (inside browser42-browser; `bbox b42 handoff <slug>` is the host-side hand):
+CLI (inside browser42-browser; `dgo b42 handoff <slug>` is the host-side hand):
     python3 /handoff.py link <slug>     → {"ok": true, "slug", "url", "tab_id", "group_id", "page"}
     python3 /handoff.py record <slug> needed|done|failed [--for <app>] [--sentence <text>]
                                         → {"ok": true, "handoff": {slug, for, state, sentence, id, …}}
@@ -187,8 +187,8 @@ def slug_from_path(path: str):
 
 
 def group_record(slug: str, data: Path | None = None):
-    """What names the window: a session group's manifest (groups/<slug>/group.json — `bbox b42 group`)
-    or a task's record (tasks/<slug>/task.json — `bbox b42 task start`); both carry the tab id. None
+    """What names the window: a session group's manifest (groups/<slug>/group.json — `dgo b42 group`)
+    or a task's record (tasks/<slug>/task.json — `dgo b42 task start`); both carry the tab id. None
     when no such slug was ever opened here: a closed session group leaves no manifest, a task's record
     stays (finished or not)."""
     root = DATA if data is None else data
@@ -265,7 +265,7 @@ def write_record(slug: str, state: str, app: str | None = None, sentence: str | 
     written whole (a temporary file renamed over the old one): a console reading mid-write sees the old
     record or the new one, never half of either."""
     if not SLUG.match(slug or ""):
-        raise RecordError(f"'{slug}' is not a slug — lowercase kebab-case, as `bbox b42 groups` lists them")
+        raise RecordError(f"'{slug}' is not a slug — lowercase kebab-case, as `dgo b42 groups` lists them")
     if state not in STATES:
         raise RecordError(f"'{state}' is not a state; a hand-off is {', '.join(STATES)}")
     if app is not None and not SLUG.match(app):
@@ -752,7 +752,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         record = group_record(slug)
         if record is None and waiting(slug):
-            # `bbox b42 open` records the hand-off BEFORE it wakes the browser and opens the tab, so the
+            # `dgo b42 open` records the hand-off BEFORE it wakes the browser and opens the tab, so the
             # person is brought here at once (a cold browser takes up to 69 s): until the tab is there,
             # the page says so and reloads itself into it — never a 404 in front of him (DGO-1336). It
             # does NOT wake the browser itself: the opener is waking it, and two get_or_launch calls at
@@ -763,7 +763,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"ok": False, "error": {
                 "code": "no_such_group",
                 "message": f"no group or task '{slug}' was ever opened here — a closed session group leaves no "
-                           f"manifest, while a task's record stays even when it is finished (bbox b42 groups)"}})
+                           f"manifest, while a task's record stays even when it is finished (dgo b42 groups)"}})
             return
         result = perform(slug, record)
         print(json.dumps({"handoff": result}, ensure_ascii=False, sort_keys=True), flush=True)
@@ -805,13 +805,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def cmd_link(slug: str) -> int:
-    """`bbox b42 handoff <slug>` — the address for the person, and what it will bring to the front."""
+    """`dgo b42 handoff <slug>` — the address for the person, and what it will bring to the front."""
     if not SLUG.match(slug or ""):
         print(json.dumps({"ok": False, "error": {"code": "usage", "message": "handoff <slug> — a lowercase kebab-case group or task slug"}}))
         return 2
     record = group_record(slug)
     if record is None:
-        print(json.dumps({"ok": False, "error": {"code": "no_such_group", "message": f"no group or task '{slug}' was ever opened here (bbox b42 groups)"}}))
+        print(json.dumps({"ok": False, "error": {"code": "no_such_group", "message": f"no group or task '{slug}' was ever opened here (dgo b42 groups)"}}))
         return 2
     print(json.dumps({"ok": True, "slug": slug, "url": handoff_link(slug), "tab_id": record.get("tab_id"),
                       "group_id": group_id_of(record), "page": record.get("url"), "state": record.get("state")},
@@ -820,7 +820,7 @@ def cmd_link(slug: str) -> int:
 
 
 def cmd_record(args: list) -> int:
-    """`bbox b42 handoff <slug> --done | --failed <sentence> [--episode <id>]` (and `bbox b42 open`, which
+    """`dgo b42 handoff <slug> --done | --failed <sentence> [--episode <id>]` (and `dgo b42 open`, which
     writes `needed`). Exit 3 = superseded: the episode named is no longer the open one."""
     slug, state = (args + ["", ""])[:2]
     given = {"--for": None, "--sentence": None, "--episode": None}

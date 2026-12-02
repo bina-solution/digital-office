@@ -13,7 +13,7 @@ app pulls `postgres` in.
 
 **It runs no container of its own.** Its manifest has no `compose`: the runtime is the office's engine, and
 how the office gets one is the one thing that differs per OS. Which backend each OS has follows the research of
-DGO-1725 (`reports/DGO as an operating system.md`, «Containers run at native speed only while data stays inside
+DGO-1725 (`context/private/reports/DGO as an operating system.md`, «Containers run at native speed only while data stays inside
 the guest» and «Android can host the office; an iPhone can only reach it»): one long-lived Linux guest wherever
 the host is not Linux, the Docker Engine API as the contract the compiler and `scripts/dc` speak, and the office's
 data on the guest's own disk, never on a host share.
@@ -21,8 +21,8 @@ data on the guest's own disk, never on a host share.
 | OS | the engine today | the research's choice | who provides it |
 |---|---|---|---|
 | Linux | Docker 28.5.2 on the host | the same API, on containerd 2.x + crun + cgroups v2; the 28.5.2 pin retired by fixing traefik | `debian-install.sh`, bbox's `need_docker` |
-| macOS | the Lima/vz guest's Docker | Lima on VZ, kept (Apple's per-container VMs only as an isolation option) | `packaging/macos/engine.sh`, `bbox engine` |
-| Windows | the WSL distro's Docker | DGO's own WSL2 distro, its disk sparse with its own trims, mirrored networking | `bbox.cmd` |
+| macOS | the Lima/vz guest's Docker | Lima on VZ, kept (Apple's per-container VMs only as an isolation option) | `packaging/macos/engine.sh`, `dgo engine` |
+| Windows | the WSL distro's Docker | DGO's own WSL2 distro, its disk sparse with its own trims, mirrored networking | `dgo.cmd` |
 | Android | the office's machine with Docker: QEMU (TCG), AVF where granted | AVF with DGO's guest kernel where the phone has non-protected pKVM (a one-time grant), QEMU TCG elsewhere | the app's `EngineService`, started by the native core |
 | iOS | none | none possible (no hypervisor, no JIT): the app reaches offices running elsewhere | — |
 

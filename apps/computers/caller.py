@@ -20,7 +20,7 @@ it is, in one of four ways — and each way is a FACT the network gives, not a h
   token     an office SERVICE: `Authorization: Bearer <COMPUTERS_EXEC_TOKEN>` — minted once into the vault
             and .env (app.json `contributes.connection_providers`), held only by the apps whose own app.json
             declares the connection.
-  loopback  this container itself: the bbox hooks run here (`docker exec computers …`).
+  loopback  this container itself: the dgo hooks run here (`docker exec computers …`).
 
 The address is the TCP peer's: the app runs uvicorn with `--no-proxy-headers`, so `X-Forwarded-For` cannot
 make a container "loopback" or "the console" (the second reader, 2026-11-03).

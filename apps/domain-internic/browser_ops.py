@@ -1,6 +1,6 @@
 """domains.browser_ops — HOW an abstract domain operation becomes browser actions.
 
-This is the layer the app was missing. `writeRecord(zone, A, www, 93.184.216.7)` is a sentence about
+This is the layer the app was missing. `writeRecord(zone, A, www, 93.184.216.3)` is a sentence about
 domains; a control panel knows nothing about it and offers buttons, labels and a table. Something has
 to translate, and that something is this file. It is deliberately NOT a pile of hardcoded selectors:
 
@@ -579,7 +579,7 @@ class ZoneEditor:
 
         It exists for the SELF-TEST against a fixture panel. In production the owner logs in by hand
         in the office browser and no app ever holds their password — the credential-free half of the
-        contract is the point of the whole design (ai/context/browser-session-connection.md §0).
+        contract is the point of the whole design (context/dgo/browser-session-connection.md §0).
         """
         def run() -> dict:
             page = self.page()

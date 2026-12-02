@@ -5,7 +5,7 @@
 #     bash scripts/test_follow.sh
 #
 # A throwaway origin (bare) with dgo-stable and the office branch o-dgo, and the office's checkout cloned from it.
-# Everything follow.sh would ask of a live office is played by a stub: the gates (a file of green shas), `bbox run`
+# Everything follow.sh would ask of a live office is played by a stub: the gates (a file of green shas), `dgo run`
 # (an exit code, what it does to the services, and optionally something worse), the services (a file; a marker makes
 # reading them fail), the enabled apps (read from platform.state.yaml) and the notice centre (a file of rows). Each
 # case states the shape it reproduces. Needs bash 4, git, flock and pkill; no engine, no network.
@@ -15,7 +15,7 @@ T="$(mktemp -d)"
 trap 'rm -rf "${T}"' EXIT
 # follow.sh runs from a copy it makes in $TMPDIR, and the killed-cycle cases below kill by that copy's name. The
 # test's own TMPDIR keeps the kill to the test's cycles: with /tmp, a run on vps1 killed vps1's live cycle in the
-# middle of its take's `bbox run` and left 16 apps Created (2026-11-03 02:35:52).
+# middle of its take's `dgo run` and left 16 apps Created (2026-11-03 02:35:52).
 mkdir -p "${T}/tmp"; export TMPDIR="${T}/tmp"
 fails=0
 say() { printf '%s  %s\n' "$1" "$2"; }
@@ -39,7 +39,7 @@ cat "${STUB}/green" 2>/dev/null
 EOF
 cat > "${T}/bin/run" <<'EOF'
 #!/bin/sh
-# bbox run: records itself, leaves the services as health.<take|rollback> says, does what do.<take> says
+# dgo run: records itself, leaves the services as health.<take|rollback> says, does what do.<take> says
 echo "$1" >> "${STUB}/runs"
 echo "$1:${BBOX_PREBUILT:-unset}" >> "${STUB}/prebuilt"
 echo "$1:${BBOX_DISK_ADMITTED:-unset}" >> "${STUB}/admitted"
@@ -162,16 +162,25 @@ cat > "${T}/bin/build" <<'EOF'
 #!/bin/sh
 echo "$*" >> "${STUB}/built"; [ ! -f "${STUB}/build.fail" ]
 EOF
+cat > "${T}/bin/span" <<'EOF'
+#!/bin/sh
+# any-concurrency's ingest (span_send): each span a take pushes, one JSON per line
+cat >> "${STUB}/spans"
+EOF
 chmod +x "${T}/bin/"*
 export DGO_FOLLOW_ENGINE_CMD="${T}/bin/engine" DGO_FOLLOW_CONFIG_CMD="${T}/bin/config" \
-       DGO_FOLLOW_BUILD_CMD="${T}/bin/build"
+       DGO_FOLLOW_BUILD_CMD="${T}/bin/build" DGO_FOLLOW_SPAN_CMD="${T}/bin/span"
 export STUB="${T}/stub"
 export DGO_FOLLOW_LINE_CMD="${T}/bin/line"
 unset DGO_FOLLOW_LINE_WAIT_MIN
 export DGO_FOLLOW_GREEN_CMD="${T}/bin/green" DGO_FOLLOW_RUN_CMD="${T}/bin/run" DGO_FOLLOW_HEALTH_CMD="${T}/bin/health" \
        DGO_FOLLOW_MODEL_CMD="${T}/bin/model" DGO_FOLLOW_NOTIFY_CMD="${T}/bin/notify" DGO_FOLLOW_BUSY_CMD="${T}/bin/busy" \
        DGO_FOLLOW_OLD_IMAGES_CMD="${T}/bin/old" DGO_FOLLOW_DEPS_CMD="${T}/bin/deps" DGO_FOLLOW_INSPECT_CMD="${T}/bin/inspect" \
-       DGO_FOLLOW_WHEN_IDLE_CMD="${T}/bin/whenidle" DGO_FOLLOW_MAX_LOAD=100000 DGO_FOLLOW_SETTLE=0
+       DGO_FOLLOW_WHEN_IDLE_CMD="${T}/bin/whenidle" DGO_FOLLOW_SETTLE=0
+# the machine's own load is no reason to put a cycle off (C2), so no case lifts a ceiling; a writer is waited for 1 s,
+# looked at every 1 s, unless a case says otherwise (28)
+export DGO_FOLLOW_WRITER_WAIT_S=1 DGO_FOLLOW_WRITER_POLL_S=1
+unset DGO_FOLLOW_MAX_LOAD
 unset DGO_FOLLOW_COPY DGO_FOLLOW_LOCKED DGO_FOLLOW_VIA_PROBE_S   # a runner's own bound would hide .env's (5d)
 export PYTHONIOENCODING=utf-8   # this file runs python (5d's doors) and holds Hebrew: UTF-8 io on Windows too (G10)
 export DGO_FOLLOW_DISK_CMD="${T}/bin/disk"
@@ -532,28 +541,28 @@ ok "…its green job succeeded and only re-ask waits for the runner: green, and 
 rm -rf "${STUB}/gh"
 
 # 5c. an office with no credential of its own follows THROUGH a linked office's git app (DGO_FOLLOW_VIA): fetched from
-# and pushed to the address resolved this cycle; origin itself is never reached. `bbox remote` is played by a stub
+# and pushed to the address resolved this cycle; origin itself is never reached. `dgo remote` is played by a stub
 # that answers as the real one does — the link's DOOR (registry.link_port 9005) apart from the app's own port (8978) —
 # and git's insteadOf maps exactly the door's URL to a local repository, so a URL built from the wrong port fetches
 # nothing.
 printf '#!/bin/sh\n[ -e "%s/via.down" ] && exit 1\n[ "$1 $2 $3 $4" = "remote peer git-accounts --json" ] || exit 2\necho '"'"'{"office": "peer", "app": {"alias": "git-accounts", "port": 8978}, "registry": {"link_port": 9005}}'"'"'\n' \
-  "${STUB}" > "${T}/bin/bbox"; chmod +x "${T}/bin/bbox"
+  "${STUB}" > "${T}/bin/dgo"; chmod +x "${T}/bin/dgo"
 fresh; h="$(head_of)"; g="$(stable code.txt two green)"; git clone -q --mirror "${T}/origin.git" "${T}/via.git"
 git -C "${O}" remote set-url origin "${T}/nowhere.git"
 git -C "${O}" config "url.${T}/via.git.insteadOf" "http://git-accounts.peer:9005/git/gh/acc/o/r.git"
-printf 'DGO_FOLLOW_VIA=peer\n' >> "${O}/.env"; DGO_FOLLOW_BBOX="${T}/bin/bbox" follow
+printf 'DGO_FOLLOW_VIA=peer\n' >> "${O}/.env"; DGO_FOLLOW_BBOX="${T}/bin/dgo" follow
 ok "via, without DGO_FOLLOW_VIA_PATH: blocked, nothing fetched, the owner told" \
    '[ "$(head_of)" = "${h}" ] && [ "$(st LAST_RESULT)" = blocked ] && grep -q "DGO_FOLLOW_VIA_PATH" "${STUB}/notices"'
-printf 'DGO_FOLLOW_VIA_PATH=/git/gh/acc/o/r.git\n' >> "${O}/.env"; touch "${STUB}/via.down"; DGO_FOLLOW_BBOX="${T}/bin/bbox" follow
+printf 'DGO_FOLLOW_VIA_PATH=/git/gh/acc/o/r.git\n' >> "${O}/.env"; touch "${STUB}/via.down"; DGO_FOLLOW_BBOX="${T}/bin/dgo" follow
 ok "via, its git app not published: nothing fetched, and said" '[ "$(head_of)" = "${h}" ] && grep -q "cannot be reached" <<<"$(st LAST_DETAIL)"'
-rm -f "${STUB}/via.down"; DGO_FOLLOW_BBOX="${T}/bin/bbox" follow
+rm -f "${STUB}/via.down"; DGO_FOLLOW_BBOX="${T}/bin/dgo" follow
 ok "via: taken from the linked office, at its door, and pushed there" \
    'has "${g}" && [ "$(git -C "${T}/via.git" rev-parse o-dgo)" = "$(head_of)" ] && grep -q "door :9005" "${T}/out"'
 ok "via: origin/o-dgo says it was pushed" '[ "$(git -C "${O}" rev-parse origin/o-dgo)" = "$(head_of)" ]'
-DGO_FOLLOW_BBOX="${T}/bin/bbox" follow
+DGO_FOLLOW_BBOX="${T}/bin/dgo" follow
 ok "via: then current" '[ "$(runs)" = "take " ] && [ "$(st LAST_RESULT)" = current ]'
 g2="$(stable other.txt z)"; git -C "${T}/via.git" fetch -q "${T}/origin.git" "+refs/heads/dgo-stable:refs/heads/dgo-stable"
-git -C "${T}/via.git" update-ref refs/green/dgo-stable "${g2}"; DGO_FOLLOW_GREEN_CMD= DGO_FOLLOW_BBOX="${T}/bin/bbox" follow
+git -C "${T}/via.git" update-ref refs/green/dgo-stable "${g2}"; DGO_FOLLOW_GREEN_CMD= DGO_FOLLOW_BBOX="${T}/bin/dgo" follow
 ok "via: refs/green/dgo-stable comes through the linked office too" 'has "${g2}" && [ "$(git -C "${T}/via.git" rev-parse o-dgo)" = "$(head_of)" ]'
 ok "via: the ref is kept in the follower's own namespace, not as a remote branch" \
    'git -C "${O}" rev-parse -q --verify refs/follow/green/dgo-stable >/dev/null && ! git -C "${O}" rev-parse -q --verify refs/remotes/origin/green/dgo-stable >/dev/null'
@@ -565,31 +574,31 @@ ok "via: the ref is kept in the follower's own namespace, not as a remote branch
 # door's URL maps to a repository that does not exist, so it never answers; «peer» is the live one, as in 5c, and
 # «peer2» (door :9007) a second live one, for the order.
 printf '#!/bin/sh\ncase "$1 $2 $3 $4" in\n  "remote dead git-accounts --json") echo '"'"'{"office": "dead", "app": {"alias": "git-accounts", "port": 8978}, "registry": {"link_port": 9006}}'"'"' ;;\n  "remote peer git-accounts --json") [ -e "%s/via.down" ] && exit 1; echo '"'"'{"office": "peer", "app": {"alias": "git-accounts", "port": 8978}, "registry": {"link_port": 9005}}'"'"' ;;\n  "remote peer2 git-accounts --json") echo '"'"'{"office": "peer2", "app": {"alias": "git-accounts", "port": 8978}, "registry": {"link_port": 9007}}'"'"' ;;\n  *) exit 2 ;;\nesac\n' \
-  "${STUB}" > "${T}/bin/bbox"; chmod +x "${T}/bin/bbox"
+  "${STUB}" > "${T}/bin/dgo"; chmod +x "${T}/bin/dgo"
 fresh; h="$(head_of)"; g="$(stable code.txt two green)"; git clone -q --mirror "${T}/origin.git" "${T}/via.git"
 git -C "${O}" remote set-url origin "${T}/nowhere.git"
 git -C "${O}" config "url.${T}/via.git.insteadOf" "http://git-accounts.peer:9005/git/gh/acc/o/r.git"
 git -C "${O}" config "url.${T}/nowhere.git.insteadOf" "http://git-accounts.dead:9006/git/gh/acc/o/r.git"
 # …with a trailing comment on the declaration, and a probe bound that is not a number (the default applies)
 printf 'DGO_FOLLOW_VIA=dead peer   # the dead one first\nDGO_FOLLOW_VIA_PATH=/git/gh/acc/o/r.git\n' >> "${O}/.env"
-DGO_FOLLOW_VIA_PROBE_S=20s DGO_FOLLOW_BBOX="${T}/bin/bbox" follow
+DGO_FOLLOW_VIA_PROBE_S=20s DGO_FOLLOW_BBOX="${T}/bin/dgo" follow
 ok "via list: the first office is published but does not answer — taken from the second, at its door, pushed there" \
    'has "${g}" && [ "$(git -C "${T}/via.git" rev-parse o-dgo)" = "$(head_of)" ] && grep -q "dead.s git app, at its door :9006, does not answer" "${T}/out" && grep -q "through the git app of peer, at its door :9005" "${T}/out" && grep -q "DGO_FOLLOW_VIA_PROBE_S=20s is not" "${T}/out"'
 ok "via list: the office that served is recorded — the state, the take's own line, and \`status\`" \
    '[ "$(st LAST_VIA)" = peer ] && grep -q "took .*, through peer" "${O}/data/follow/log" && follow status && grep -q "last fetched through the git app of peer" "${T}/out"'
-touch "${STUB}/via.down"; n0="$(notices)"; DGO_FOLLOW_BBOX="${T}/bin/bbox" follow
+touch "${STUB}/via.down"; n0="$(notices)"; DGO_FOLLOW_BBOX="${T}/bin/dgo" follow
 ok "via list: none answers — one skipped cycle that names them both and what each said, nobody told" \
    '[ "$(st LAST_RESULT)" = skipped ] && grep -q "the git app of dead, peer cannot be reached" <<<"$(st LAST_DETAIL)" && grep -q "dead: exit" <<<"$(st LAST_DETAIL)" && grep -q "peer: not published" <<<"$(st LAST_DETAIL)" && [ "$(notices)" = "${n0}" ]'
 fresh; h="$(head_of)"; g="$(stable code.txt two green)"; git clone -q --mirror "${T}/origin.git" "${T}/via.git"
 git -C "${O}" remote set-url origin "${T}/nowhere.git"
 git -C "${O}" config "url.${T}/via.git.insteadOf" "http://git-accounts.peer:9005/git/gh/acc/o/r.git"
 git -C "${O}" config "url.${T}/nowhere.git.insteadOf" "http://git-accounts.dead:9006/git/gh/acc/o/none.git"
-printf 'DGO_FOLLOW_VIA=dead,peer:/git/gh/acc/o/r.git\n' >> "${O}/.env"; DGO_FOLLOW_BBOX="${T}/bin/bbox" follow
+printf 'DGO_FOLLOW_VIA=dead,peer:/git/gh/acc/o/r.git\n' >> "${O}/.env"; DGO_FOLLOW_BBOX="${T}/bin/dgo" follow
 ok "via list: an office with no path of its own and no DGO_FOLLOW_VIA_PATH is a declaration missing — blocked, told" \
    '[ "$(head_of)" = "${h}" ] && [ "$(st LAST_RESULT)" = blocked ] && grep -q "<office>:/git/gh/" "${STUB}/notices"'
 # the first DGO_FOLLOW_VIA line of .env is the one read (lib.sh _env_raw), so the declaration is rewritten, not appended
 { grep -v '^DGO_FOLLOW_VIA=' "${O}/.env"; printf 'DGO_FOLLOW_VIA="dead:/git/gh/acc/o/none.git peer:/git/gh/acc/o/r.git"\n'; } > "${T}/env.next"
-mv "${T}/env.next" "${O}/.env"; DGO_FOLLOW_BBOX="${T}/bin/bbox" follow
+mv "${T}/env.next" "${O}/.env"; DGO_FOLLOW_BBOX="${T}/bin/dgo" follow
 ok "via list: each office's own path, the list quoted in .env — the one that answers at its own path is taken" \
    'has "${g}" && [ "$(git -C "${T}/via.git" rev-parse o-dgo)" = "$(head_of)" ]'
 # both answer: the order decides (peer2's door maps to the same live repository as peer's)
@@ -597,16 +606,16 @@ fresh; g="$(stable code.txt two green)"; git clone -q --mirror "${T}/origin.git"
 git -C "${O}" remote set-url origin "${T}/nowhere.git"
 git -C "${O}" config --add "url.${T}/via.git.insteadOf" "http://git-accounts.peer:9005/git/gh/acc/o/r.git"
 git -C "${O}" config --add "url.${T}/via.git.insteadOf" "http://git-accounts.peer2:9007/git/gh/acc/o/r.git"
-printf 'DGO_FOLLOW_VIA=peer2 peer\nDGO_FOLLOW_VIA_PATH=/git/gh/acc/o/r.git\n' >> "${O}/.env"; DGO_FOLLOW_BBOX="${T}/bin/bbox" follow
+printf 'DGO_FOLLOW_VIA=peer2 peer\nDGO_FOLLOW_VIA_PATH=/git/gh/acc/o/r.git\n' >> "${O}/.env"; DGO_FOLLOW_BBOX="${T}/bin/dgo" follow
 ok "via list: when both answer, the first is the one used" \
    'has "${g}" && [ "$(st LAST_VIA)" = peer2 ] && grep -q "through the git app of peer2, at its door :9007" "${T}/out" && ! grep -q "through the git app of peer," "${T}/out"'
 # an office's own path that does not start with / is a declaration to fix, not «no path of its own»
 fresh; h="$(head_of)"; printf 'DGO_FOLLOW_VIA=peer:git/gh/acc/o/r.git\nDGO_FOLLOW_VIA_PATH=/git/gh/acc/o/r.git\n' >> "${O}/.env"
-DGO_FOLLOW_BBOX="${T}/bin/bbox" follow
+DGO_FOLLOW_BBOX="${T}/bin/dgo" follow
 ok "via list: «office:git/…» (no leading /) is blocked and told, never read as the shared path" \
    '[ "$(head_of)" = "${h}" ] && [ "$(st LAST_RESULT)" = blocked ] && grep -q "must start with /" <<<"$(st LAST_DETAIL)" && grep -q "נתיב לא תקין" "${STUB}/notices"'
 # …and with no DGO_FOLLOW_VIA_PATH beside it, it is still THAT (not «no path of its own»): the bad entry is asked first
-fresh; h="$(head_of)"; printf 'DGO_FOLLOW_VIA=peer:git/gh/acc/o/r.git\n' >> "${O}/.env"; DGO_FOLLOW_BBOX="${T}/bin/bbox" follow
+fresh; h="$(head_of)"; printf 'DGO_FOLLOW_VIA=peer:git/gh/acc/o/r.git\n' >> "${O}/.env"; DGO_FOLLOW_BBOX="${T}/bin/dgo" follow
 ok "via list: «office:git/…» with no DGO_FOLLOW_VIA_PATH is still named as a bad path" \
    '[ "$(head_of)" = "${h}" ] && [ "$(st LAST_RESULT)" = blocked ] && grep -q "must start with /" <<<"$(st LAST_DETAIL)"'
 # a door that accepts and never answers — the MacBook's at 02:12Z, out of memory — is passed over within its bound
@@ -640,7 +649,7 @@ fresh; g="$(stable code.txt two green)"; git clone -q --mirror "${T}/origin.git"
 git -C "${O}" remote set-url origin "${T}/nowhere.git"
 git -C "${O}" config "url.${T}/via.git.insteadOf" "http://git-accounts.peer:9005/git/gh/acc/o/r.git"
 printf 'DGO_FOLLOW_VIA=peer\nDGO_FOLLOW_VIA_PATH=/git/gh/acc/o/r.git\n' >> "${O}/.env"
-DGO_FOLLOW_VIA_PROBE_S=08 DGO_FOLLOW_BBOX="${T}/bin/bbox" follow
+DGO_FOLLOW_VIA_PROBE_S=08 DGO_FOLLOW_BBOX="${T}/bin/dgo" follow
 ok "via list: a probe bound of 08 is not a number to it — the default applies and the cycle takes" \
    'has "${g}" && [ "$(st LAST_VIA)" = peer ]'
 # a door that ANSWERS the probe (its list of refs) and then goes silent on the pack — the MacBook's from 10:09Z on
@@ -694,6 +703,7 @@ ok "unhealthy: only the rollback runs as going back on purpose (the deploy ledge
 ok "unhealthy: the rollback is never refused for the disk (admitted), the take asked like any job" '[ "$(tr "\n" " " < "${STUB}/admitted")" = "take:unset rollback:1 " ]'
 ok "unhealthy: origin/o-dgo untouched" '[ "$(origin_of o-dgo)" = "${h}" ]'
 ok "unhealthy: told once, with the service, healthy again" '[ "$(notices)" = 1 ] && grep -q "web running unhealthy" "${STUB}/notices" && grep -q "healthy again" "${STUB}/notices"'
+ok "unhealthy: the log's line says it is whole again, as the notice does" 'grep -Eq "unhealthy, rolled back to [0-9a-f]+, healthy again$" <<<"$(st LAST_DETAIL)"'
 DGO_FOLLOW_STALE_S=0 follow
 ok "unhealthy: the same commit waits, no new run or notice, no stale alarm" '[ "$(head_of)" = "${h}" ] && [ "$(runs)" = "take rollback " ] && [ "$(notices)" = 1 ] && [ "$(st LAST_RESULT)" = waiting ]'
 rm -f "${STUB}/health.take"; g2="$(stable code.txt three green)"; follow
@@ -745,6 +755,8 @@ printf 'web running healthy\ndb running -\ninit done -\nbroker exited -\nside ex
 printf 'web\ndb\ninit\nbroker\nside\n' > "${STUB}/model"; printf 'side broker\n' > "${STUB}/deps"; follow
 ok "rolled back for web: the report names the leaning sidecar still down, not «healthy again»" \
    '[ "$(head_of)" = "${h}" ] && grep -q "side exited" "${STUB}/notices" && ! grep -q "healthy again" "${STUB}/notices"'
+ok "rolled back for web: the log's line names what is still down too" \
+   'grep -q "rolled back to [0-9a-f]*; still not healthy: side exited" <<<"$(st LAST_DETAIL)" && ! grep -q "healthy again" <<<"$(st LAST_DETAIL)"'
 # …while the very same fall with no broken dependency under it is the take's: rolled back
 fresh; h="$(head_of)"; stable code.txt two green >/dev/null
 printf 'web running healthy\ndb running -\ninit done -\nbroker exited -\nside running healthy\n' > "${STUB}/health"
@@ -752,15 +764,15 @@ printf 'web running healthy\ndb running -\ninit done -\nbroker exited -\nside ex
 printf 'web\ndb\ninit\nbroker\nside\n' > "${STUB}/model"; printf 'side web\n' > "${STUB}/deps"; cp "${STUB}/health" "${STUB}/health.rollback"; follow
 ok "the same fall on a dependency that was good: rolled back, named" '[ "$(head_of)" = "${h}" ] && grep -q "side exited" "${STUB}/notices"'
 
-# 7b. AN APP SWITCHED DURING THE TAKE is «switched», never «lost» (the king's decision, 2026-11-20). `bbox run` compiles
+# 7b. AN APP SWITCHED DURING THE TAKE is «switched», never «lost» (the king's decision, 2026-11-20). `dgo run` compiles
 # the CHECKOUT's platform.state.yaml; DGO-2123's proof on vps1 switched image-store off in it while the take of 113
 # ran, the take counted its two services as lost, and a good version was rolled back with a failure row for the owner.
 # The owner's own switch on his console is the same act. App `s` (two services) is committed on the office branch; the
-# checkout declares it on or off, uncommitted, as `bbox apps` and the console leave it; `do.take` switches it mid-take.
+# checkout declares it on or off, uncommitted, as `dgo apps` and the console leave it; `do.take` switches it mid-take.
 switched_app() {   # [on|off] — app s on the office branch; the checkout declares it so when asked (else: does not name it)
   mkdir -p "${O}/apps/s" && printf 'services:\n  s-web:\n    image: s\n  s-side:\n    image: t\n' > "${O}/apps/s/docker-compose.yml"
   git -C "${O}" add apps/s && git -C "${O}" commit -qm "app s" && git -C "${O}" push -q origin o-dgo
-  # the two states as `bbox apps enable|disable` writes them: OFF is said in so many words. `zz`, off too and sorting
+  # the two states as `dgo apps enable|disable` writes them: OFF is said in so many words. `zz`, off too and sorting
   # after s, is an app the catalog no longer knows (retired): its unknown answer must never silence s's (third reading)
   printf 'apps:\n  a: { state: enabled }\n  e: { enabled: false }\n  s: { state: disabled, by: cli }\n  zz: { state: disabled }\n\nremote:\n  fetched: 1\n' > "${STUB}/state.off"
   printf 'apps:\n  a: { state: enabled }\n  e: { enabled: false }\n  s: { state: enabled, by: cli }\n  zz: { state: disabled }\n\nremote:\n  fetched: 1\n' > "${STUB}/state.on"
@@ -804,7 +816,7 @@ printf 'cp "${STUB}/state.off" "${REPO_ROOT}/platform.state.yaml"\n' > "${STUB}/
 cp "${STUB}/health" "${STUB}/health.rollback"; follow
 ok "switched off but still compiled in, and broken: rolled back, named — no spare" \
    '[ "$(head_of)" = "${h}" ] && grep -q "s-web running unhealthy" "${STUB}/notices"'
-# …switched off just BEFORE the take, its containers still being stopped when the baseline is read (`bbox apps disable`
+# …switched off just BEFORE the take, its containers still being stopped when the baseline is read (`dgo apps disable`
 # writes the state and renders, then stops them one by one: the second reader's window): off by the owner's word, so
 # its services are spared and the take kept — and nothing was switched WHILE it ran, so its line names no switch
 fresh; switched_app off; g="$(stable code.txt two green)"
@@ -849,9 +861,9 @@ ok "unreadable services: rolled back" '[ "$(head_of)" = "${h}" ] && [ "$(origin_
 fresh; h="$(head_of)"; stable code.txt two green >/dev/null; : > "${STUB}/health"; follow
 ok "zero services before: not taken, no run" '[ "$(head_of)" = "${h}" ] && [ "$(runs)" = "" ] && [ "$(st LAST_RESULT)" = skipped ]'
 
-# 9. bbox run itself fails: rolled back the same way
+# 9. dgo run itself fails: rolled back the same way
 fresh; h="$(head_of)"; stable code.txt two green >/dev/null; echo 1 > "${STUB}/rc.take"; follow
-ok "bbox run exit 1: rolled back and told" '[ "$(head_of)" = "${h}" ] && grep -q "bbox run exited 1" "${STUB}/notices"'
+ok "dgo run exit 1: rolled back and told" '[ "$(head_of)" = "${h}" ] && grep -q "dgo run exited 1" "${STUB}/notices"'
 
 # ── the office's own work ──────────────────────────────────────────────────────────────────────────
 # 10. an uncommitted change in a file the target changes: nothing merged, the change intact, told once over two cycles
@@ -872,6 +884,54 @@ fresh; h="$(head_of)"; g="$(stable code.txt two green)"; printf 'z\n' > "${O}/st
 ok "staged changes: not merged, not a failed target" '[ "$(head_of)" = "${h}" ] && [ -z "$(st FAILED_TARGET)" ] && grep -q staged "${STUB}/notices"'
 git -C "${O}" reset -q staged.txt; follow
 ok "staged changes: taken once unstaged" 'has "${g}"'
+
+# 12w. THE WRITER (C2): a fresh staged change is a writer at work, its commit most often minutes away, and the take waits
+#      for it instead of losing its half hour. Committed during the wait: the take goes on, the writer's commit under it,
+#      nothing told, the wait said once in the log. Still staged once the wait is over (declared in .env, with a
+#      comment): refused, told and blocked as before. A dry run never waits.
+fresh; g="$(stable code.txt two green)"; printf 'z\n' > "${O}/staged.txt"; git -C "${O}" add staged.txt
+DGO_FOLLOW_WRITER_WAIT_S=60 follow & fp=$!
+for _ in $(seq 1 150); do grep -q "waiting up to 60s for the writer" "${O}/data/follow/log" 2>/dev/null && break; sleep 0.2; done
+# …the cycle reads the index every second: a commit that meets its index.lock tries again
+for _ in 1 2 3 4 5; do git -C "${O}" commit -qm "a session's own commit" 2>/dev/null && break; sleep 0.3; done
+c="$(head_of)"; wait "${fp}"
+ok "a writer commits during the wait: the take goes on, its commit under it, nothing told, the wait said once" \
+   'has "${g}" && has "${c}" && [ "$(git -C "${O}" log -1 --format=%s "${c}")" = "a session'"'"'s own commit" ] && [ "$(runs)" = "take " ] && [ "$(st LAST_RESULT)" = took ] && ! grep -q "שינויים מוכנים לקומיט" "${STUB}/notices" && [ "$(grep -c "for the writer" "${O}/data/follow/log")" = 1 ] && grep -q "committed or gone after [0-9]*s — the take goes on" "${T}/out"'
+fresh; h="$(head_of)"; g="$(stable code.txt two green)"; printf 'z\n' > "${O}/staged.txt"; git -C "${O}" add staged.txt
+printf 'DGO_FOLLOW_WRITER_WAIT_S=3   # seconds\n' >> "${O}/.env"; t0="$(date +%s)"; DGO_FOLLOW_WRITER_WAIT_S= follow; t1="$(date +%s)"
+ok "still staged after the wait (3 s, from .env): refused as before — told, blocked, nothing merged, not a failed target" \
+   '[ "$(head_of)" = "${h}" ] && [ "$(st LAST_RESULT)" = blocked ] && [ "$(st LAST_DETAIL)" = "staged changes in the checkout" ] && [ -z "$(st FAILED_TARGET)" ] && grep -q "שינויים מוכנים לקומיט" "${STUB}/notices" && [ "$(grep -c "waiting up to 3s for the writer" "${O}/data/follow/log")" = 1 ] && [ $((t1 - t0)) -ge 3 ] && [ "$(runs)" = "" ]'
+fresh; g="$(stable code.txt two green)"; printf 'z\n' > "${O}/staged.txt"; git -C "${O}" add staged.txt
+t0="$(date +%s)"; DGO_FOLLOW_WRITER_WAIT_S=60 follow --dry-run; t1="$(date +%s)"
+ok "…a dry run does not wait: it says it would, and writes nothing" \
+   '[ $((t1 - t0)) -lt 30 ] && grep -q "would first wait up to 60s for their writer" "${T}/out" && [ ! -e "${O}/data/follow/state" ] && ! has "${g}"'
+fresh; g="$(stable code.txt two green)"; DGO_FOLLOW_WRITER_WAIT_S=08 follow
+ok "…a writer wait that is no 1–99999 s: said, the default applies; nothing staged, so taken at once" \
+   'has "${g}" && grep -q "DGO_FOLLOW_WRITER_WAIT_S=08 is not 1–99999 seconds — the default applies" "${T}/out"'
+
+# 12s. STALE GIT LOCKS (C2): git never clears a dead writer's lock — 17 h of «in flight» on 11-18/19, and 19 minutes of
+#      no commits on the HP on 11-28 behind HEAD.lock and logs/HEAD.lock left by a killed gc. One older than
+#      DGO_FOLLOW_STALE_LOCK_S (3600) is removed, said in the log with its age, and the cycle goes on; a fresh one is a
+#      writer at work: kept, «in flight» as before. MERGE_HEAD is a state, never a lock: kept however old. A dry run
+#      only says it.
+aged() { touch -d "@$(( $(date +%s) - 7200 ))" "$@"; }
+fresh; g="$(stable code.txt two green)"; gd="${O}/.git"; mkdir -p "${gd}/logs" "${gd}/refs/heads"
+: > "${gd}/index.lock"; : > "${gd}/HEAD.lock"; : > "${gd}/logs/HEAD.lock"; : > "${gd}/refs/heads/o-dgo.lock"
+aged "${gd}/index.lock" "${gd}/HEAD.lock" "${gd}/logs/HEAD.lock" "${gd}/refs/heads/o-dgo.lock"; follow
+ok "stale git locks (2 h old): each removed, said in the log with its age, and the cycle goes on — taken" \
+   '[ ! -e "${gd}/index.lock" ] && [ ! -e "${gd}/HEAD.lock" ] && [ ! -e "${gd}/logs/HEAD.lock" ] && [ ! -e "${gd}/refs/heads/o-dgo.lock" ] && has "${g}" && [ "$(grep -c "removed a stale git lock: .*, 120 min old" "${O}/data/follow/log")" = 4 ] && grep -q "removed a stale git lock: .*\.git/index.lock, 120 min old" "${O}/data/follow/log"'
+fresh; h="$(head_of)"; g="$(stable code.txt two green)"; : > "${O}/.git/index.lock"; follow
+ok "…a fresh index.lock: kept, the cycle skipped «in flight» as before" \
+   '[ -e "${O}/.git/index.lock" ] && [ "$(head_of)" = "${h}" ] && grep -q "in flight" <<<"$(st LAST_DETAIL)" && ! grep -q "stale git lock" "${O}/data/follow/log"'
+fresh; h="$(head_of)"; g="$(stable code.txt two green)"; git -C "${O}" rev-parse HEAD > "${O}/.git/MERGE_HEAD"; aged "${O}/.git/MERGE_HEAD"; follow
+ok "…an old MERGE_HEAD is a state, not a lock: kept, skipped «in flight»" \
+   '[ -e "${O}/.git/MERGE_HEAD" ] && [ "$(head_of)" = "${h}" ] && grep -q "in flight" <<<"$(st LAST_DETAIL)"'
+fresh; g="$(stable code.txt two green)"; : > "${O}/.git/index.lock"; aged "${O}/.git/index.lock"; follow --dry-run
+ok "…a dry run only says it would remove a stale lock" \
+   '[ -e "${O}/.git/index.lock" ] && grep -q "would remove a stale git lock: .*\.git/index.lock, 120 min old" "${T}/out" && [ ! -e "${O}/data/follow/state" ]'
+fresh; : > "${O}/.git/index.lock"; aged "${O}/.git/index.lock"; printf 'DGO_FOLLOW_STALE_LOCK_S=86400  # a day\n' >> "${O}/.env"; follow
+ok "…the age is declared in .env (a day, with a comment): a 2 h lock is kept" '[ -e "${O}/.git/index.lock" ] && grep -q "in flight" <<<"$(st LAST_DETAIL)"'
+rm -f "${O}/.git/index.lock"
 
 # 12a. LEFT WORK (DGO-1782: the HP stopped updating itself on 11-04, behind files staged on 11-03 and changed by sessions
 # that died). A file untouched for DGO_FOLLOW_KEEP_AFTER is left work; a recent one is still refused (10, 12).
@@ -1014,6 +1074,73 @@ fresh; ( cd "${O}" && sed -i 's/fetched: 1/fetched: 2/' platform.state.yaml && p
 git -C "${T}/side" rev-parse HEAD >> "${STUB}/green"; follow
 ok "platform state and the office's code both conflict: aborted, unchanged, the code told" '[ "$(head_of)" = "${h}" ] && [ ! -e "${O}/.git/MERGE_HEAD" ] && [ -z "$(git -C "${O}" diff --name-only HEAD)" ] && grep -q code.txt "${STUB}/notices"'
 
+# 14g. THE LINE STOPS TRACKING platform.state.yaml (C18, v040-919): its commit removes the file from the index, and
+#      .gitignore names it, as the line's does. Every office still tracks it, and each keeps its own file, byte for
+#      byte, out of its index: (a) unmodified here, git deleted it; (b) modified here, the modify/delete conflict tracked
+#      it again (keep_own_state's `git add`); (c) missing here, its deletion was committed first. Real git throughout.
+untrack_line() {   # path… — a green commit on dgo-stable that stops tracking the paths (git rm --cached), .gitignore
+  # naming platform.state.yaml as the line's does; prints its sha
+  [ -d "${T}/side" ] || git clone -q -b dgo-stable "${T}/origin.git" "${T}/side"
+  ( cd "${T}/side" && git pull -q origin dgo-stable && git rm -q --cached -- "$@" \
+    && { grep -qx /platform.state.yaml .gitignore || printf '/platform.state.yaml\n' >> .gitignore; } \
+    && git add .gitignore && git commit -qm "stable: $* leave git" && git push -q origin dgo-stable )
+  git -C "${T}/side" rev-parse HEAD >> "${STUB}/green"
+  git -C "${T}/side" rev-parse HEAD
+}
+untracked_here() { [ -z "$(git -C "${O}" ls-files -- "$1")" ] && ! git -C "${O}" cat-file -e "HEAD:$1" 2>/dev/null; }
+# (a) unmodified here
+fresh; touch -d '2026-01-02 03:04:05' "${O}/platform.state.yaml"; cp -p "${O}/platform.state.yaml" "${T}/own"
+printf 'cp "${REPO_ROOT}/platform.state.yaml" "${STUB}/state-at-run"\n' > "${STUB}/do.take"
+g="$(untrack_line platform.state.yaml)"; follow
+ok "the line untracks the state, unmodified here: taken, one run, the office's file kept byte for byte, its time too" \
+   'has "${g}" && [ "$(st LAST_RESULT)" = took ] && [ "$(runs)" = "take " ] && cmp -s "${T}/own" "${O}/platform.state.yaml" && [ "$(stat -c %Y "${O}/platform.state.yaml")" = "$(stat -c %Y "${T}/own")" ]'
+ok "…out of the office's index, its pushed branch tracks it no more, nothing left over" \
+   'untracked_here platform.state.yaml && [ "$(origin_of o-dgo)" = "$(head_of)" ] && ! git -C "${T}/origin.git" cat-file -e o-dgo:platform.state.yaml 2>/dev/null && [ -z "$(git -C "${O}" status --porcelain)" ] && [ -z "$(ls -A "${O}/data/follow" | grep "^kept\.")" ]'
+ok "…there when the take's render ran, and said in the log" 'cmp -s "${T}/own" "${STUB}/state-at-run" && grep -q "kept, untracked: platform.state.yaml" "${O}/data/follow/log"'
+# (b) modified here: committed on the office's branch, and changed again since (the console's write)
+fresh; ( cd "${O}" && sed -i 's/fetched: 1/fetched: 2/' platform.state.yaml && git commit -qam "office: fetched 2" && git push -q origin o-dgo )
+sed -i 's/fetched: 2/fetched: 5/' "${O}/platform.state.yaml"; cp -p "${O}/platform.state.yaml" "${T}/own"
+g="$(untrack_line platform.state.yaml)"; follow
+ok "…modified here (the modify/delete conflict): taken, one run, the office's own file kept byte for byte" \
+   'has "${g}" && [ "$(st LAST_RESULT)" = took ] && [ "$(runs)" = "take " ] && cmp -s "${T}/own" "${O}/platform.state.yaml"'
+ok "…and never tracked again: out of the index and of the merge, said in its commit, no warning row" \
+   'untracked_here platform.state.yaml && [ -z "$(git -C "${O}" status --porcelain)" ] && grep -q "no longer tracked, this office.s own copies kept untracked: platform.state.yaml" <<<"$(git -C "${O}" log -1 --format=%s)" && took_told "${g}"'
+# (c) missing here (tracked, gone from disk)
+fresh; git -C "${O}" show HEAD:platform.state.yaml > "${T}/own"; rm "${O}/platform.state.yaml"
+g="$(untrack_line platform.state.yaml)"; follow
+ok "…missing here: taken, HEAD's copy put back (ensure_state's own rule), out of the index, its deletion never committed" \
+   'has "${g}" && [ "$(st LAST_RESULT)" = took ] && [ "$(runs)" = "take " ] && cmp -s "${T}/own" "${O}/platform.state.yaml" && untracked_here platform.state.yaml && ! grep -q "own platform state" <<<"$(git -C "${O}" log --format=%s)"'
+# …and an office with no copy anywhere (its branch removed the file too): the line's rule (14c) — nothing taken, nothing
+#    ran, none made up. Its own `dgo run` makes one (ensure_state: the default on a first run).
+fresh; ( cd "${O}" && git rm -q platform.state.yaml && git commit -qm "office: no state" && git push -q origin o-dgo ); h="$(head_of)"
+g="$(untrack_line platform.state.yaml)"; follow
+ok "…no copy anywhere: nothing taken, nothing ran, the target not blamed, none made up" \
+   '[ "$(head_of)" = "${h}" ] && [ "$(st LAST_RESULT)" = skipped ] && [ -z "$(st FAILED_TARGET)" ] && [ -z "$(runs)" ] && [ ! -e "${O}/platform.state.yaml" ]'
+# …and a take of it that is rolled back leaves the office's state as it found it: tracked again (the commit before
+#    tracks it), with what was written to it while the take ran — git's copy never put over it (state_kept)
+fresh; sed -i 's/fetched: 1/fetched: 2/' "${O}/platform.state.yaml"
+printf 'web running unhealthy\ndb running -\ninit done -\n' > "${STUB}/health.take"; cp "${STUB}/health" "${STUB}/health.rollback"
+{ cat "${O}/platform.state.yaml"; printf '# switched while the take ran\n'; } > "${STUB}/state.switched"
+printf 'cp "${STUB}/state.switched" "${REPO_ROOT}/platform.state.yaml"\n' > "${STUB}/do.take"
+g="$(untrack_line platform.state.yaml)"; follow
+ok "…rolled back: tracked again, the office's file as it was, with the write made during the take" \
+   '! has "${g}" && [ "$(runs)" = "take rollback " ] && git -C "${O}" ls-files --error-unmatch platform.state.yaml >/dev/null 2>&1 && grep -q "fetched: 2" "${O}/platform.state.yaml" && grep -q "switched while the take ran" "${O}/platform.state.yaml"'
+
+# 14h. …and ANY file the target stops tracking that .gitignore names (C19: 13 tracked-but-ignored files, generated ones
+#      among them — traefik's zz-https.yaml, which every render writes again, and whose `hsts` the routers name): kept
+#      byte for byte through the take, out of the index, and the take goes on. Here the render has just written it
+#      again (changed here, minutes ago): no obstacle. A file the target deletes that .gitignore does not name: deleted.
+fresh; ( cd "${O}" && mkdir -p cfg && printf 'hsts: v1\n' > cfg/zz-https.yaml && printf '/cfg/zz-https.yaml\n' >> .gitignore \
+  && git add -f cfg/zz-https.yaml .gitignore && git commit -qm "office: a generated file, tracked though ignored" \
+  && git push -q origin HEAD:o-dgo HEAD:dgo-stable )
+printf 'hsts: v2, rendered here\n' > "${O}/cfg/zz-https.yaml"; cp -p "${O}/cfg/zz-https.yaml" "${T}/gen"
+printf '[ -e "${REPO_ROOT}/cfg/zz-https.yaml" ] && cp "${REPO_ROOT}/cfg/zz-https.yaml" "${STUB}/gen-at-run"\n' > "${STUB}/do.take"
+g="$(untrack_line cfg/zz-https.yaml other.txt)"; follow
+ok "an ignored generated file the target untracks: taken, one run, kept byte for byte, out of the index" \
+   'has "${g}" && [ "$(st LAST_RESULT)" = took ] && [ "$(runs)" = "take " ] && cmp -s "${T}/gen" "${O}/cfg/zz-https.yaml" && untracked_here cfg/zz-https.yaml'
+ok "…there when the take's render ran; the deleted file .gitignore does not name: gone, as ever" \
+   'cmp -s "${T}/gen" "${STUB}/gen-at-run" && [ ! -e "${O}/other.txt" ] && [ -z "$(git -C "${O}" status --porcelain)" ]'
+
 # 15. dgo-stable would change WHICH apps run here (another office's state): undone before anything runs, told
 fresh; h="$(head_of)"
 ( cd "${T}" && git clone -q -b dgo-stable "${T}/origin.git" side && cd side \
@@ -1063,6 +1190,21 @@ fresh; c1="$(stable carried.txt v1)"
   && git add carried.txt other.txt && git commit -qm "office: carried + its own" && git push -q origin o-dgo ); h="$(head_of)"
 stable other.txt stable >/dev/null; stable carried.txt v2 green >/dev/null; follow
 ok "carried and own together: stopped, nothing taken, told the files" '[ "$(head_of)" = "${h}" ] && [ ! -e "${O}/.git/MERGE_HEAD" ] && [ "$(cat "${O}/other.txt")" = office ] && grep -q other.txt "${STUB}/notices"'
+# 16c. the mirror: dgo-stable carried the OFFICE's file by content (a cherry-pick of the office's commit), and the office
+#      wrote it again since — dgo-stable's version is an older copy of the office's own, so the office's newer one is
+#      kept (the HP and batch 156, 2026-11-28: five such conflicts while hp-dgo went on writing the same files)
+fresh
+( cd "${O}" && printf 'mine v1\n' > mine.txt && git add mine.txt && git commit -qm "office: its file" && git push -q origin o-dgo )
+stable mine.txt 'mine v1' >/dev/null
+( cd "${O}" && printf 'mine v2\n' > mine.txt && git commit -qam "office: its file again" && git push -q origin o-dgo )
+g="$(stable code.txt two green)"; follow
+ok "the office's newer copy: taken, its own version kept, the rest of the target in" 'has "${g}" && [ "$(cat "${O}/mine.txt")" = "mine v2" ] && [ "$(cat "${O}/code.txt")" = two ] && [ "$(origin_of o-dgo)" = "$(head_of)" ]'
+ok "the office's newer copy: the merge says it kept it" 'grep -q "an older copy of this office.s own, this office.s newer versions kept: mine.txt" <<<"$(git -C "${O}" log -1 --format=%s)"'
+# …while a file the target changed ON ITS OWN beside it still stops the take
+fresh
+( cd "${O}" && printf 'mine v1\n' > mine.txt && git add mine.txt && git commit -qm "office: its file" && git push -q origin o-dgo ); h0="$(head_of)"
+stable mine.txt 'line v1' green >/dev/null; follow
+ok "the target's own different text: stopped, nothing taken" '[ "$(head_of)" = "${h0}" ] && [ ! -e "${O}/.git/MERGE_HEAD" ] && [ "$(cat "${O}/mine.txt")" = "mine v1" ]'
 # …and when the commit that holds the office's version sits on a MERGE's second side: the release line puts a batch on
 # dgo-stable through another line's merge of it (batch 34: first parent the Mac's merge of c89acf4f), and that merge
 # equals its first parent for the path, so git's default history drops the side that carried it — vps1-dgo stopped on
@@ -1086,12 +1228,99 @@ fresh; stable code.txt old green >/dev/null; follow
 stable code.txt new green >/dev/null; follow
 ok "a deliberate revert to an old dgo-stable version: stopped, kept" '[ "$(head_of)" = "${h}" ] && [ "$(cat "${O}/code.txt")" = one ] && grep -q code.txt "${STUB}/notices"'
 
+# 16d. THE TAKE, PREDICTED FIRST (DGO-2637). On 2026-11-28 at 10:27 the HP's cycle merged a take that could not settle IN
+#      ITS LIVE CHECKOUT, its abort failed, and the conflict markers in bbox and follow.sh broke every `./dgo` there
+#      until a session aborted the merge by hand. A conflict that nothing settles is now found by `git merge-tree`, in
+#      git's object store alone: the take is refused with no merge ever started — every file as it was, bytes, mode
+#      and time (the office's own unsaved change and an untracked file beside it too), the index too, no MERGE_HEAD, no
+#      ORIG_HEAD — and failed, told and waited on as a conflicted take is.
+#      A git on PATH that writes down the cycle's calls; with STUB/old-git it is a git before 2.38 (its merge-tree knows
+#      no --write-tree); with STUB/lock.hold, another writer's .git/index.lock appears as the cycle aborts its merge, and
+#      goes after the seconds the file holds — or never («keep»).
+mkdir -p "${T}/gitwrap"
+real_git="$(command -v git)"   # the real git, baked in now: the wrapper is first on PATH and must not find itself
+cat > "${T}/gitwrap/git" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "${T}/gitargs"
+case " \$* " in
+  *" merge-tree "*) [ -e "\${STUB}/old-git" ] && { echo "usage: git merge-tree <base-tree> <branch1> <branch2>" >&2; exit 129; } ;;
+  *" merge --abort "*)
+    if [ -e "\${STUB}/lock.hold" ] && [ ! -e "\${STUB}/lock.done" ]; then
+      : > "\${STUB}/lock.done"; : > "${T}/office/.git/index.lock"; w="\$(cat "\${STUB}/lock.hold")"
+      [ "\${w}" = keep ] || ( sleep "\${w}"; rm -f "${T}/office/.git/index.lock" ) >/dev/null 2>&1 &
+    fi ;;
+esac
+exec "${real_git}" "\$@"
+EOF
+chmod +x "${T}/gitwrap/git"
+snap() { ( cd "${O}" && find . -path ./.git -prune -o -path ./data -prune -o -type f -printf '%p %m %T@\n' | LC_ALL=C sort \
+           && find . -path ./.git -prune -o -path ./data -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum \
+           && git ls-files -s && git rev-parse HEAD ) | sha256sum; }
+fresh; ( cd "${O}" && printf 'office\n' > code.txt && git commit -qam "office: code" && git push -q origin o-dgo ); h="$(head_of)"
+printf 'mine, unsaved\n' > "${O}/other.txt"; printf 'scratch\n' > "${O}/scratch.txt"; s="$(snap)"
+g="$(stable code.txt stable green)"; rm -f "${T}/gitargs"; PATH="${T}/gitwrap:${PATH}" follow
+ok "a take nothing settles, predicted: refused, every file as it was, no merge ever started" \
+   '[ "$(head_of)" = "${h}" ] && [ "$(snap)" = "${s}" ] && [ ! -e "${O}/.git/MERGE_HEAD" ] && [ ! -e "${O}/.git/ORIG_HEAD" ] && grep -q -- " merge-tree --write-tree " "${T}/gitargs" && ! grep -Eq -- " merge (-q|--abort)" "${T}/gitargs"'
+ok "…failed as a conflicted take: its one log line, the failed target, today's notice" \
+   '[ "$(st LAST_RESULT)" = failed ] && [ "$(st FAILED_TARGET)" = "${g}" ] && [ "$(st FAILED_HEAD)" = "${h}" ] && [ -z "$(st TAKING)" ] && [ "$(grep -c "would conflict" "${O}/data/follow/log")" = 1 ] && tail -1 "${O}/data/follow/log" | grep -q "failed the take of $(git -C "${O}" rev-parse --short "${g}") would conflict in code.txt — not attempted$" && [ "$(notices)" = 1 ] && grep -q "conflicts in code.txt — aborted; o-dgo is unchanged" "${STUB}/notices"'
+PATH="${T}/gitwrap:${PATH}" follow
+ok "…and waited on, the branch unchanged: still nothing touched" '[ "$(snap)" = "${s}" ] && tail -1 "${O}/data/follow/log" | grep -q "waiting for a newer one" && [ "$(notices)" = 1 ]'
+# 16e. …while a take whose every predicted conflict settles (here: the line's older copy of this office's own file,
+#      newer_here) is merged as before: predicted, then merged in the checkout, settled and taken
+fresh
+( cd "${O}" && printf 'mine v1\n' > mine.txt && git add mine.txt && git commit -qm "office: its file" && git push -q origin o-dgo )
+stable mine.txt 'mine v1' >/dev/null
+( cd "${O}" && printf 'mine v2\n' > mine.txt && git commit -qam "office: its file again" && git push -q origin o-dgo )
+g="$(stable code.txt two green)"; rm -f "${T}/gitargs"; PATH="${T}/gitwrap:${PATH}" follow
+ok "a take whose predicted conflicts all settle: merged as before, the office's newer copy kept" \
+   'has "${g}" && [ "$(st LAST_RESULT)" = took ] && [ "$(cat "${O}/mine.txt")" = "mine v2" ] && grep -q "this office.s newer versions kept: mine.txt" <<<"$(git -C "${O}" log -1 --format=%s)" && grep -q -- " merge-tree --write-tree " "${T}/gitargs" && grep -q -- " merge -q " "${T}/gitargs" && ! grep -q "not attempted" "${O}/data/follow/log"'
+# 16f. AN ABORT THAT MEETS ANOTHER WRITER'S LOCK (DGO-2637). Where no prediction can be read (a git before 2.38) the take
+#      merges in the checkout as before, and its conflict is aborted. A session's `git add` that holds .git/index.lock at
+#      that moment failed the HP's abort on 2026-11-28; the abort now waits for the lock to go and tries again
+fresh; ( cd "${O}" && printf 'office\n' > code.txt && git commit -qam "office: code" && git push -q origin o-dgo ); h="$(head_of)"
+g="$(stable code.txt stable green)"; touch "${STUB}/old-git"; echo 2 > "${STUB}/lock.hold"; rm -f "${T}/gitargs"
+PATH="${T}/gitwrap:${PATH}" follow
+ok "no prediction (an older git): merged in the checkout as before, the conflict aborted, the branch whole" \
+   '[ "$(head_of)" = "${h}" ] && [ ! -e "${O}/.git/MERGE_HEAD" ] && [ -z "$(git -C "${O}" diff --name-only HEAD)" ] && [ "$(cat "${O}/code.txt")" = office ] && grep -q -- " merge -q " "${T}/gitargs" && [ "$(st LAST_RESULT)" = failed ] && grep -q "^merge of .* conflicts in code.txt" <<<"$(st LAST_DETAIL)" && [ "$(st FAILED_TARGET)" = "${g}" ]'
+ok "…its abort met another writer's index.lock: waited for it to go, tried again, aborted" \
+   '[ -e "${STUB}/lock.done" ] && [ ! -e "${O}/.git/index.lock" ] && [ "$(grep -c -- " merge --abort" "${T}/gitargs")" -ge 2 ] && grep -Eq "the merge.s abort waited [0-9]+s for another writer.s .git/index.lock — aborted$" "${O}/data/follow/log"'
+# …and a lock that does not go within DGO_FOLLOW_LOCK_WAIT_S: «abort failed», mid-merge as before — and the lock is
+# still there: the cycle never removes another writer's lock
+fresh; ( cd "${O}" && printf 'office\n' > code.txt && git commit -qam "office: code" && git push -q origin o-dgo )
+stable code.txt stable green >/dev/null; touch "${STUB}/old-git"; echo keep > "${STUB}/lock.hold"
+DGO_FOLLOW_LOCK_WAIT_S=2 PATH="${T}/gitwrap:${PATH}" follow
+ok "…a lock that stays past the wait: «abort failed» as before, and the lock left to its writer" \
+   '[ "$(st LAST_RESULT)" = blocked ] && [ "$(st LAST_DETAIL)" = "mid-merge, abort failed" ] && [ -e "${O}/.git/index.lock" ] && [ -e "${O}/.git/MERGE_HEAD" ] && grep -q "abort waited 2s for .git/index.lock, and failed$" "${O}/data/follow/log"'
+# 16h. THE TAKE ON «כל מקביל» (C25): every heavy thing there is named with its reason, and the take showed only as a
+#      docker span of follow-cycle-* — so a take pushes ONE span of its own (id follow:<office>), its stage and why,
+#      closed by the cycle's line. A good take: predicted, merging, bringing the office up, then closed as a success
+spans_one() { [ -s "${STUB}/spans" ] && ! grep -qv '^{"id":"follow:test","src":"follow",' "${STUB}/spans"; }
+span_last() { tail -1 "${STUB}/spans"; }
+fresh; g="$(stable code.txt two green)"; follow; s="$(git -C "${O}" rev-parse --short "${g}")"
+ok "a take's span: one id, its stages with their reasons, closed as a success by the take's line" \
+   'has "${g}" && spans_one && grep -qF "taking ${s} — predicted clean\"" "${STUB}/spans" && grep -qF "merging ${s} into o-dgo\"" "${STUB}/spans" && grep -qF "bringing the office up on ${s}\"" "${STUB}/spans" && span_last | grep -qF "\"status\":\"success\"" && span_last | grep -qF "took — dgo-stable ${s} into o-dgo" && span_last | grep -q "\"e\":[0-9]"'
+# …a take refused unmerged: «not attempted — would conflict in …», closed as an error; no stage after it
+fresh; ( cd "${O}" && printf 'office\n' > code.txt && git commit -qam "office: code" && git push -q origin o-dgo )
+stable code.txt stable green >/dev/null; follow
+ok "…a take predicted not to settle: «not attempted — would conflict in code.txt», closed as an error" \
+   'spans_one && [ "$(wc -l < "${STUB}/spans")" = 1 ] && span_last | grep -qF "not attempted — would conflict in code.txt \"" && span_last | grep -qF "\"status\":\"error\""'
+# …a take that waits for the writer of staged changes: «held — a session at work in …», then closed with its line
+fresh; stable code.txt two green >/dev/null; printf 'z\n' > "${O}/staged.txt"; git -C "${O}" add staged.txt; follow
+ok "…a take held for a session at work: said, then closed with the cycle's line" \
+   'spans_one && grep -qF "held — a session at work in staged.txt " "${STUB}/spans" && span_last | grep -qF "blocked — staged changes in the checkout" && span_last | grep -qF "\"status\":\"error\""'
+# …and an ingest that cannot be reached (the real push, to a closed port) fails nothing: the take is taken
+fresh; g="$(stable code.txt two green)"
+DGO_FOLLOW_SPAN_CMD="" ANY_CONCURRENCY_SPANS_URL="http://127.0.0.1:9/ingest/span" follow
+ok "…an ingest that cannot be reached: the take is taken all the same" 'has "${g}" && [ "$(st LAST_RESULT)" = took ] && [ ! -e "${STUB}/spans" ]'
+
 # ── a take that did not end cleanly ────────────────────────────────────────────────────────────────
 # 17. the rollback is refused (a file the take moved was changed meanwhile): never "current", retried, then settled
 fresh; h="$(head_of)"; g="$(stable code.txt two green)"
 printf 'web running unhealthy\ndb running -\ninit done -\n' > "${STUB}/health.take"; cp "${STUB}/health" "${STUB}/health.rollback"
 printf 'printf "edited\\n" > "${REPO_ROOT}/code.txt"\n' > "${STUB}/do.take"; follow
 ok "refused rollback: told, the take stays open" '[ "$(head_of)" != "${h}" ] && grep -q "refused by git" "${STUB}/notices" && [ -n "$(st TAKING)" ]'
+ok "refused rollback: the notice and the log's line name the file that holds it" \
+   'grep -q "files it moves: code.txt)" "${STUB}/notices" && grep -q "rollback was refused — local changes in code.txt$" <<<"$(st LAST_DETAIL)"'
 n1="$(notices)"; follow
 ok "refused rollback: the next cycle is not current, no all-clear, no second row" '[ "$(st LAST_RESULT)" != current ] && [ "$(notices)" = "${n1}" ] && ! grep -q "^info" "${STUB}/notices"'
 git -C "${O}" checkout -q -- code.txt; follow
@@ -1133,12 +1362,39 @@ ok "killed in the push: the next cycle keeps it, its push pending" \
 follow
 ok "killed in the push: the cycle after pushes it" '[ "$(origin_of o-dgo)" = "$(head_of)" ] && [ -z "$(st PUSH_PENDING)" ]'
 
-# 19. a commit lands on top during the take: nothing pushed, sticky until a session clears it
+# 19. a commit lands on top during the take: nothing pushed and told by that cycle. A take never VERIFIED stays sticky
+#     until a session clears it; one verified healthy is finished by the next cycle — the commits on top are the
+#     sessions' own (the HP, where a dozen sessions commit all day, parked every take here: DGO-1887, DGO-2145)
 fresh; h="$(head_of)"; g="$(stable code.txt two green)"
 printf '( cd "${REPO_ROOT}" && printf "agent\\n" > agent.txt && git add agent.txt && git commit -qm agent )\n' > "${STUB}/do.take"; follow
 ok "HEAD moved during the take: not pushed, told" '[ "$(origin_of o-dgo)" = "${h}" ] && grep -q "landed on top" "${STUB}/notices"'
+m="$(st MERGED)"; v="$(st VERIFIED)"
+ok "HEAD moved: the take was verified healthy before HEAD was read" '[ -n "${m}" ] && [ "${v}" = "${m}" ]'
+sed -i 's/^VERIFIED=.*/VERIFIED=/' "${O}/data/follow/state"   # …as a take stopped before its health check would be
 rm -f "${STUB}/do.take"; n1="$(notices)"; follow
-ok "HEAD moved: the next cycle stays stopped, no second row" '[ "$(st LAST_RESULT)" = blocked ] && [ "$(notices)" = "${n1}" ] && [ "$(runs)" = "take " ]'
+ok "HEAD moved, never verified: the next cycle stays stopped, no second row" '[ "$(st LAST_RESULT)" = blocked ] && [ "$(notices)" = "${n1}" ] && [ "$(runs)" = "take " ]'
+# …a `clear` that cannot write the cycle's state (the cycle runs as root, the session does not — the HP, DGO-1887) says
+# so and fails; it never says «forgotten» over a take that is still open
+if [ "$(id -u)" != 0 ]; then
+  chmod a-w "${O}/data/follow"
+  REPO_ROOT="${O}" bash "${HERE}/follow.sh" clear > "${T}/out" 2>&1; rc=$?
+  chmod u+w "${O}/data/follow"
+  ok "HEAD moved: a \`follow clear\` that cannot write fails and says so" '[ "${rc}" != 0 ] && grep -q "NOTHING was forgotten" "${T}/out" && ! grep -q "are forgotten" "${T}/out" && [ -n "$(st TAKING)" ]'
+fi
+# …verified (as the take wrote it): the next cycle finishes it — taken, the merge (never HEAD) pending its push, and the
+# one after pushes it and is current
+sed -i "s/^VERIFIED=.*/VERIFIED=${v}/" "${O}/data/follow/state"; follow
+ok "HEAD moved, verified: the next cycle finishes the take, its merge pending" \
+   '[ "$(st LAST_RESULT)" = took ] && grep -q "verified by an earlier cycle; 1 commit(s) of the office.s own on top, its push pending" <<<"$(st LAST_DETAIL)" && [ -z "$(st TAKING)" ] && [ "$(st PUSH_PENDING)" = "${m}" ] && [ "$(runs)" = "take " ]'
+follow
+ok "HEAD moved, verified: the cycle after pushes the merge, not HEAD, and is current" \
+   '[ "$(st LAST_RESULT)" = current ] && [ "$(origin_of o-dgo)" = "${m}" ] && [ "$(head_of)" != "${m}" ] && [ -z "$(st PUSH_PENDING)" ]'
+# …and when a session pushed HEAD (which holds the merge) before that cycle, the pending merge counts as pushed: it is
+# never pushed over the newer tip (refused, every cycle, the row never cleared — the second reader of DGO-2145)
+git -C "${O}" push -q origin HEAD:refs/heads/o-dgo; t1="$(head_of)"
+printf 'PUSH_PENDING=%s\n' "${m}" >> "${O}/data/follow/state"; follow
+ok "a pending merge origin already holds under a session's newer push: counted as pushed, nothing forced" \
+   '[ "$(st LAST_RESULT)" = current ] && [ -z "$(st PUSH_PENDING)" ] && [ "$(origin_of o-dgo)" = "${t1}" ]'
 REPO_ROOT="${O}" bash "${HERE}/follow.sh" clear >/dev/null 2>&1; follow
 ok "HEAD moved: after \`follow clear\`, following again" '[ "$(st LAST_RESULT)" = current ]'
 
@@ -1149,7 +1405,7 @@ ok "push refused: taken, told, pending" 'has "${g}" && [ "$(origin_of o-dgo)" !=
 rm -f "${STUB}/reject"; follow
 ok "push refused: pushed by the next cycle, the row closed" '[ "$(origin_of o-dgo)" = "$(head_of)" ] && grep -q "^info" <<<"$(tail -1 "${STUB}/notices")" && ! grep -q "המשרד התעדכן" "${STUB}/notices"'
 
-# ── ready-made images (DGO-2123: research_notes/CICD 2026-11/images.md) ───────────────────────────────
+# ── ready-made images (DGO-2123: context/private/research/CICD 2026-11/images.md) ───────────────────────────────
 # named_images <sha> [<more entries>] — the line's proof named images for this commit: refs/images/dgo-stable on
 # origin, images.json — x, built from apps/x, and whatever more entries are given (`,"y":{…}`)
 named_images() {
@@ -1227,8 +1483,17 @@ ok "dry run: nothing healed" '[ ! -e "${STUB}/heals" ]'
 # 21b. a heavy job holds the slot: the cycle is put off, and nothing is healed under it (that job's own `up` rejoins)
 fresh; mkdir -p "${O}/data/.locks"; ( flock "${O}/data/.locks/heavy" sleep 20 ) & hp=$!; sleep 1; follow
 ok "a heavy job holds the slot: put off, nothing healed under it" '[ ! -e "${STUB}/heals" ] && grep -q "heavy job holds the slot" <<<"$(st LAST_DETAIL)"'
+wait "${hp}" 2>/dev/null
+# …and an office that declares a wait (DGO_FOLLOW_SLOT_WAIT, the HP: DGO-1887) waits for a short job and then takes; a
+# job longer than the wait still puts the cycle off, said as before
+fresh; g="$(stable code.txt two green)"; mkdir -p "${O}/data/.locks"; ( flock "${O}/data/.locks/heavy" sleep 4 ) & hp=$!; sleep 1
+DGO_FOLLOW_SLOT_WAIT=30 follow; wait "${hp}" 2>/dev/null
+ok "a declared slot wait: a short job is waited out, then the take" 'has "${g}" && [ "$(st LAST_RESULT)" = took ] && grep -q "waiting up to 30s" "${T}/out"'
+fresh; g="$(stable code.txt two green)"; mkdir -p "${O}/data/.locks"; ( flock "${O}/data/.locks/heavy" sleep 20 ) & hp=$!; sleep 1
+DGO_FOLLOW_SLOT_WAIT=5 follow
+ok "a declared slot wait: a longer job still puts the cycle off" '! has "${g}" && grep -q "heavy job holds the slot" <<<"$(st LAST_DETAIL)"'
 kill "${hp}" 2>/dev/null; wait "${hp}" 2>/dev/null
-# 21c. `bbox follow heal` (the boot timer at 3 and 8 minutes; the runner's first minutes): the heal and nothing after
+# 21c. `dgo follow heal` (the boot timer at 3 and 8 minutes; the runner's first minutes): the heal and nothing after
 #      it, never under a heavy job, never beside a cycle (DGO-1393)
 fresh; b="$(git -C "${O}" rev-parse refs/remotes/origin/dgo-stable)"; h="$(head_of)"; stable code.txt two green >/dev/null; follow heal
 ok "follow heal: healed; nothing fetched, merged, run or recorded" \
@@ -1242,9 +1507,9 @@ ok "follow heal beside a cycle: leaves at once, nothing healed (the cycle healed
 
 # 21d. A TAKE GETS ITS GAP (DGO-2164). A CI job holds the slot one job after another; a cycle that only skipped on it
 # took only when its minute fell between two jobs. Now take(), once its own checks pass, holds heavy.want, which the
-# runner's agent honours between jobs. `bbox ci-runner status` is played by a stub whose listener stops exactly while
+# runner's agent honours between jobs. `dgo ci-runner status` is played by a stub whose listener stops exactly while
 # that lock is held (unless STUB/runner.busy), and the CI job lets the slot go the moment a take holds it (as a job
-# ends) — no timing races. A wrapper around the run stub records whether the lock was held when `bbox run` ran.
+# ends) — no timing races. A wrapper around the run stub records whether the lock was held when `dgo run` ran.
 cat > "${T}/bin/bbox-want" <<'EOF'
 #!/bin/sh
 [ "$1 $2" = "ci-runner status" ] || exit 2
@@ -1268,7 +1533,7 @@ ci_job() {   # a CI job holds the slot — with prejob.sh's holder line — unti
   sleep 0.5
 }
 want_follow() { RUN_REAL="${T}/bin/run" DGO_FOLLOW_RUN_CMD="${T}/bin/run-want" DGO_FOLLOW_BBOX="${T}/bin/bbox-want" \
-                DGO_FOLLOW_GAP_POLL_S=1 DGO_FOLLOW_GAP_WAIT_S="${GAPW:-30}" DGO_FOLLOW_GAP_SETTLE_S=3 follow "$@"; }
+                DGO_FOLLOW_GAP_POLL_S=1 DGO_FOLLOW_GAP_WAIT_S="${GAPW:-30}" follow "$@"; }
 want_free() {   # heavy.want held by nobody, within 3 s (its holder notices the cycle's end within a second)
   local i; for i in $(seq 1 15); do
     { [ ! -e "${O}/data/.locks/heavy.want" ] || flock -n "${O}/data/.locks/heavy.want" true; } && return 0; sleep 0.2
@@ -1289,8 +1554,8 @@ fresh; g="$(stable code.txt two green)"; touch "${STUB}/runner.busy"; ci_job; GA
 ok "…the runner never stands aside within the bound: no take, the lock let go, said" \
    '! has "${g}" && [ "$(runs)" = "" ] && want_free && grep -q "no gap within 3s" <<<"$(st LAST_DETAIL)"'
 fresh; g="$(stable code.txt two green)"; ci_job; DGO_FOLLOW_MAX_LOAD=0 want_follow; done_job
-ok "…the load never settles after the job: no take, the lock let go, said" \
-   '! has "${g}" && [ "$(runs)" = "" ] && want_free && grep -q "the load stayed over its ceiling" <<<"$(st LAST_DETAIL)"'
+ok "…the load the job leaves behind holds nothing (C2): the old ceiling of 0, every load over it, is unread — taken, no settling" \
+   'has "${g}" && [ "$(runs)" = "take " ] && want_free && grep -q "the slot is free after [0-9]*s — the take goes on" "${T}/out" && ! grep -q "load settled\|load stayed" "${T}/out"'
 fresh; g="$(stable code.txt two green)"; touch "${STUB}/runner.busy"; ci_job; GAPW=60 want_follow & fp=$!
 for _ in $(seq 1 50); do pgrep -f "tail --pid=[0-9]" >/dev/null && break; sleep 0.2; done   # past its exec, not the bash -c
 cp=""   # the cycle the holder watches — only one whose command line is THIS test's copy of follow.sh, never another's
@@ -1300,10 +1565,10 @@ done
 [ -n "${cp}" ] && kill -9 "${cp}" 2>/dev/null; wait "${fp}" 2>/dev/null; done_job
 ok "…the cycle killed while it waits (kill -9): the lock goes with it, nothing taken" '[ -n "${cp}" ] && want_free && ! has "${g}"'
 fresh; g="$(stable code.txt two green)"; mkdir -p "${O}/data/.locks"
-printf 'bbox run take | pid 1 on h | since 2026-11-22 12:00:00 UTC\n' > "${O}/data/.locks/heavy.holder"
+printf 'dgo run take | pid 1 on h | since 2026-11-22 12:00:00 UTC\n' > "${O}/data/.locks/heavy.holder"
 ( flock "${O}/data/.locks/heavy" sleep 6 ) & hp=$!; sleep 0.5; want_follow; done_job
 ok "a heavy job that is not CI on the slot: put off as before, nothing asked of the runner" \
-   '! has "${g}" && grep -q "heavy job holds the slot: bbox run take" <<<"$(st LAST_DETAIL)" && [ ! -e "${O}/data/.locks/heavy.want" ] && [ ! -e "${STUB}/runner" ]'
+   '! has "${g}" && grep -q "heavy job holds the slot: dgo run take" <<<"$(st LAST_DETAIL)" && [ ! -e "${O}/data/.locks/heavy.want" ] && [ ! -e "${STUB}/runner" ]'
 fresh; g="$(stable code.txt two green)"; mkdir -p "${O}/data/follow"
 printf 'TAKING=%s %s\n' "$(head_of)" "${g}" > "${O}/data/follow/state"; ci_job; want_follow; done_job
 ok "…a CI job on the slot while a take is open: put off as before (its settling may need the slot), nothing asked" \
@@ -1332,16 +1597,15 @@ ok "locked: leaves at once, nothing written" 'grep -q "another follow cycle is r
 fresh; stable code.txt two >/dev/null; follow; DGO_FOLLOW_STALE_S=0 follow; DGO_FOLLOW_STALE_S=0 follow
 ok "put off for a day: told once" '[ "$(notices)" = 1 ] && grep -q "יותר מיממה" "${STUB}/notices"'
 
-# 26. the load ceiling: declared in .env (quoted, with a comment) it holds; a ceiling below any load skips; not a
-# number → the CPU count, said (DGO-1299: the HP sat above its 6 CPUs all day and never took a green dgo-stable)
-fresh; stable code.txt two green >/dev/null
-printf 'DGO_FOLLOW_MAX_LOAD="100000"  # the HP\n' >> "${O}/.env"; DGO_FOLLOW_MAX_LOAD= follow
-ok "load ceiling from .env: taken" '[ "$(cat "${O}/code.txt")" = two ]'
-fresh; stable code.txt two green >/dev/null; h="$(head_of)"
-printf 'DGO_FOLLOW_MAX_LOAD=0\n' >> "${O}/.env"; DGO_FOLLOW_MAX_LOAD= follow
-ok "load ceiling 0 from .env: skipped" '[ "$(head_of)" = "${h}" ] && grep -q "skipped load" "${O}/data/follow/log"'
+# 26. the load is no ceiling (C2). It used to be one (DGO-1299: the HP sat above its 6 CPUs all day and never took a
+# green dgo-stable), and each office then declared its own, until the HP's 24 was itself under its working load. An
+# office's old declaration is unread: 0 in .env and in the environment — every load over it — still takes, unsaid.
+fresh; g="$(stable code.txt two green)"
+printf 'DGO_FOLLOW_MAX_LOAD=0\n' >> "${O}/.env"; DGO_FOLLOW_MAX_LOAD=0 follow
+ok "a high load never skips: an old ceiling of 0, in .env and the environment, is unread — taken" \
+   'has "${g}" && [ "$(runs)" = "take " ] && ! grep -q "skipped load" "${O}/data/follow/log" && ! grep -q MAX_LOAD "${T}/out"'
 fresh; printf 'DGO_FOLLOW_MAX_LOAD=abc\n' >> "${O}/.env"; DGO_FOLLOW_MAX_LOAD= follow
-ok "load ceiling not a number: said" 'grep -q "is not a number" "${T}/out"'
+ok "…and nothing is said of it, not even when it is no number" '! grep -q "is not a number" "${T}/out"'
 
 # 27. the line itself (DGO-1895: batches 66–68 queued 37 h and more behind the Dell's one runner, offline, said only in a
 #     coordinator's notes): a gates run of dgo-stable queued over an hour is told ONCE, in a row of its own, and closed
@@ -1424,6 +1688,111 @@ gh_follow
 ok "…and nothing listed once closed and none waits" '[ "$(notices)" = 3 ]'
 fresh; stable code.txt two >/dev/null; gh_case online; printf '{"runners":[]}' > "${STUB}/gh/runners"; gh_follow
 ok "…no runner registered at all (GitHub removes one offline 14 days): rung, said as that" '[ "$(notices)" = 1 ] && grep -q "^error | קו השחרור עומד: שרת הבדיקות כבוי (none registered) — test | .*; offline: none registered\. " "${STUB}/notices"'
+
+# 28. the cycle's own git never starts git's gc or maintenance (C2): on 2026-11-28 the HP's fetch started a detached
+#     `git gc --auto`, the cycle's container exited under it, and .git/HEAD.lock stayed — no commit there for 19 minutes.
+#     A git on PATH that writes down its arguments: every call on the checkout carries both, the fetch and the merge too.
+mkdir -p "${T}/gitlog"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' "${T}/gitargs" "$(command -v git)" > "${T}/gitlog/git"
+chmod +x "${T}/gitlog/git"
+fresh; g="$(stable code.txt two green)"; rm -f "${T}/gitargs"; PATH="${T}/gitlog:${PATH}" follow
+ok "the cycle's git runs with gc.auto=0 and maintenance.auto=false: every call on the checkout, its fetch and merge too" \
+   'has "${g}" && w="$(grep -F -- "-C ${O} " "${T}/gitargs")" && grep -q -- "-C ${O} fetch " <<<"${w}" && grep -q -- "-C ${O} merge " <<<"${w}" && ! grep -vF -- "-c gc.auto=0 -c maintenance.auto=false" <<<"${w}" | grep -q .'
+
+# ── a declared hold (DGO-2126) ─────────────────────────────────────────────────────────────────────
+# 29. A HELD OFFICE TAKES NOTHING. A client office was held only by emptying DGO_FOLLOW, and `status` then said «not
+#     following», as for an office never set up. .env DGO_FOLLOW_HOLD=<reason>[ until <UTC ISO>] holds it now: a green
+#     target ahead is not fetched, merged, run or rebuilt; the heal goes on; the cycle's line says held; the log and a
+#     row of its own in the notice centre are told once, not every cycle — again only when the hold says something new.
+fresh; b="$(git -C "${O}" rev-parse refs/remotes/origin/dgo-stable)"; h="$(head_of)"; g="$(stable code.txt two green)"
+printf "DGO_FOLLOW_HOLD='release 0.3.4 window'\n" >> "${O}/.env"; follow
+ok "held: a green target ahead is not fetched, merged or run; the heal goes on" \
+   '[ "$(head_of)" = "${h}" ] && [ "$(git -C "${O}" rev-parse refs/remotes/origin/dgo-stable)" = "${b}" ] && [ "$(runs)" = "" ] && [ "$(cat "${STUB}/heals" 2>/dev/null)" = heal ]'
+ok "held: the cycle says it, and its line is «held», with the hold for the herd" \
+   'grep -q "held: release 0.3.4 window (by hand)" "${T}/out" && [ "$(st LAST_RESULT)" = held ] && [ "$(st LAST_DETAIL)" = "release 0.3.4 window (by hand)" ] && [ "$(st HOLD)" = "release 0.3.4 window" ] && [ -z "$(st HOLD_UNTIL)" ]'
+ok "held: told once, in a row of its own, and once in the log" \
+   '[ "$(notices)" = 1 ] && grep -q "^info | העדכון העצמי מושהה — test | held: release 0.3.4 window (by hand)\. .* | hold:test$" "${STUB}/notices" && [ "$(grep -c "held: release 0.3.4 window (by hand)$" "${O}/data/follow/log")" = 1 ]'
+follow; follow
+ok "held: two more cycles — nothing taken, nothing said again" \
+   '[ "$(head_of)" = "${h}" ] && [ "$(runs)" = "" ] && [ "$(notices)" = 1 ] && [ "$(grep -c "held:" "${O}/data/follow/log")" = 1 ] && [ "$(st LAST_RESULT)" = held ]'
+sed -i "s/^DGO_FOLLOW_HOLD=.*/DGO_FOLLOW_HOLD='release 0.3.5 window'/" "${O}/.env"; follow
+ok "held, its reason changed: said again, once, in the same row" \
+   '[ "$(notices)" = 2 ] && tail -1 "${STUB}/notices" | grep -q "held: release 0.3.5 window (by hand)\. .* | hold:test$" && [ "$(grep -c "held:" "${O}/data/follow/log")" = 2 ] && [ "$(head_of)" = "${h}" ]'
+# 29a. …the notice centre down: not marked told, so the next cycle tells it; the log said it once
+fresh; printf "DGO_FOLLOW_HOLD='quiet week'\n" >> "${O}/.env"; : > "${STUB}/notify.fail"; follow; rm -f "${STUB}/notify.fail"; follow
+ok "held, the notice centre down: told by the next cycle, the log said it once" \
+   '[ "$(notices)" = 1 ] && grep -q "| hold:test$" "${STUB}/notices" && [ "$(grep -c "held: quiet week (by hand)$" "${O}/data/follow/log")" = 1 ]'
+# 29b. a client office on the public release (5a's shape: DGO_FOLLOW IS DGO_BRANCH): origin's new version is not taken
+fresh; sed -i 's/^DGO_FOLLOW=.*/DGO_FOLLOW=o-dgo/' "${O}/.env"; git -C "${O}" remote set-url --push origin "${T}/no-right.git"
+git clone -q -b o-dgo "${T}/origin.git" "${T}/peer"
+( cd "${T}/peer" && printf 'v\n' > version.txt && git add version.txt && git commit -qm "version one" && git push -q origin o-dgo )
+h="$(head_of)"; printf "DGO_FOLLOW_HOLD='the client deploys by hand'\n" >> "${O}/.env"; follow
+ok "held, a client office on the public release: its new version is not fetched or taken" \
+   '[ "$(head_of)" = "${h}" ] && [ "$(git -C "${O}" rev-parse refs/remotes/origin/o-dgo)" = "${h}" ] && [ "$(runs)" = "" ] && [ "$(st LAST_RESULT)" = held ]'
+# 29c. `until`: a time to come holds, said with its end; a time that passed holds no more, and the green target is taken;
+#      a hold said before whose time then passed is said ended once, its row closed, and the take is in that same cycle
+fresh; g="$(stable code.txt two green)"; printf "DGO_FOLLOW_HOLD='release window until 2099-01-01T00:00Z'\n" >> "${O}/.env"; follow
+ok "until a time to come: held, its end said" \
+   '[ "$(head_of)" = "$(origin_of o-dgo)" ] && [ "$(runs)" = "" ] && [ "$(st LAST_DETAIL)" = "release window (until 2099-01-01T00:00Z)" ] && [ "$(st HOLD_UNTIL)" = 2099-01-01T00:00Z ]'
+sed -i 's/2099-01-01/2020-01-01/' "${O}/.env"; follow
+ok "…its time passed: ended in the log once, its row closed, and the green target taken in the same cycle" \
+   'has "${g}" && [ "$(runs)" = "take " ] && [ "$(grep -c "hold ended: release window (until 2099-01-01T00:00Z) — its time passed (until 2020-01-01T00:00Z)$" "${O}/data/follow/log")" = 1 ] && grep -q "^info | המשרד מתעדכן שוב לבד — test | hold ended: release window (until 2099-01-01T00:00Z) — its time passed .* | hold:test$" "${STUB}/notices" && [ -z "$(st HOLD)" ] && [ -z "$(st HOLD_TOLD)" ]'
+fresh; g="$(stable code.txt two green)"; printf "DGO_FOLLOW_HOLD='release window until 2020-01-01T00:00Z'\n" >> "${O}/.env"; follow
+ok "until a time that passed, never said: no hold — taken, nothing said of it" \
+   'has "${g}" && [ "$(st LAST_RESULT)" = took ] && ! grep -q "hold" "${O}/data/follow/log" && ! grep -q "| hold:test$" "${STUB}/notices"'
+fresh; g="$(stable code.txt two green)"; printf "DGO_FOLLOW_HOLD='release until tomorrow'\n" >> "${O}/.env"; follow
+ok "an until that is no time: held by hand, and said" \
+   '[ "$(head_of)" = "$(origin_of o-dgo)" ] && [ "$(runs)" = "" ] && grep -q "held: release (by hand: its until «tomorrow» is no UTC ISO time)" "${T}/out"'
+# 29d. `status` names the hold beside DGO_FOLLOW: a held office is visibly not one that does not follow
+fresh; u="$(date -u -d '+5 hours 30 minutes' '+%Y-%m-%dT%H:%MZ')"
+printf "DGO_FOLLOW_HOLD='release 0.3.4 window until %s'\n" "${u}" >> "${O}/.env"; follow status
+ok "status: a hold with an end — its reason, its end, the hours left, on the line after DGO_FOLLOW" \
+   'grep -A1 "declared: DGO_FOLLOW=dgo-stable " "${T}/out" | grep -q "^\[follow\] hold: release 0.3.4 window — until ${u} (5 h left)$"'
+sed -i '/^DGO_FOLLOW_HOLD=/d' "${O}/.env"; printf 'DGO_FOLLOW_HOLD=the client deploys by hand # DGO-2126\n' >> "${O}/.env"; follow status
+ok "status: a hold by hand (written bare, with a comment)" 'grep -q "^\[follow\] hold: the client deploys by hand — by hand$" "${T}/out"'
+sed -i '/^DGO_FOLLOW_HOLD=/d' "${O}/.env"; printf "DGO_FOLLOW_HOLD='old window until 2020-01-01T00:00Z'\n" >> "${O}/.env"; follow status
+ok "status: a hold whose time passed is said ended, not held" \
+   'grep -q "hold: ended at 2020-01-01T00:00Z — «old window» holds no more" "${T}/out" && ! grep -q "— until\|— by hand" "${T}/out"'
+sed -i '/^DGO_FOLLOW_HOLD=/d' "${O}/.env"; follow status
+ok "status: no hold, no hold line" '! grep -q "hold" "${T}/out"'
+# 29e. the verbs. `hold` writes the key through lib.sh's .env writer (quoted, so a shell that sources .env reads one
+#      value) and reads it back; the cycle then holds; `release` removes it, .env byte for byte as it was, and the next
+#      cycle says the hold ended and takes. `release` with no hold says so and changes nothing; a hold that could not be
+#      read back as written (an end that passed or is no time, a quote in the reason) is refused before .env is written.
+fresh; chmod 600 "${O}/.env"; cp -p "${O}/.env" "${T}/env.before"; u="$(date -u -d '+3 hours' '+%Y-%m-%dT%H:%MZ')"
+want="DGO_FOLLOW_HOLD='release 0.3.4 window until ${u}'"
+follow hold "release 0.3.4 window" --until "${u}"
+ok "hold: the key written once, quoted; the rest of .env as it was, its mode kept; said" \
+   '[ "$(grep -c "^DGO_FOLLOW_HOLD=" "${O}/.env")" = 1 ] && grep -qxF "${want}" "${O}/.env" && [ "$(grep -v "^DGO_FOLLOW_HOLD=" "${O}/.env")" = "$(cat "${T}/env.before")" ] && [ "$(stat -c %a "${O}/.env")" = 600 ] && grep -q "follow: held — release 0.3.4 window (until ${u}), written to .env as DGO_FOLLOW_HOLD\." "${T}/out"'
+g="$(stable code.txt two green)"; follow
+ok "hold: the cycle reads what the verb wrote — held, nothing taken" '[ "$(head_of)" = "$(origin_of o-dgo)" ] && [ "$(runs)" = "" ] && [ "$(st LAST_DETAIL)" = "release 0.3.4 window (until ${u})" ]'
+follow release
+ok "release: the key removed, .env byte for byte as before, its mode kept; said" \
+   'cmp -s "${O}/.env" "${T}/env.before" && [ "$(stat -c %a "${O}/.env")" = 600 ] && grep -q "follow: released — the hold «release 0.3.4 window (until ${u})» is removed from .env" "${T}/out"'
+follow
+ok "release: the next cycle says the hold ended, once, closes its row, and takes" \
+   'has "${g}" && [ "$(grep -c "hold ended: release 0.3.4 window (until ${u}) — released$" "${O}/data/follow/log")" = 1 ] && grep -q "^info | המשרד מתעדכן שוב לבד — test | hold ended: release 0.3.4 window (until ${u}) — released\. .* | hold:test$" "${STUB}/notices"'
+cp -p "${O}/.env" "${T}/env.after"; touch -d '2020-01-01' "${O}/.env"; m="$(stat -c %Y "${O}/.env")"; follow release
+ok "release with no hold: says so, changes nothing" \
+   'grep -q "follow: no hold is declared — nothing changed" "${T}/out" && cmp -s "${O}/.env" "${T}/env.after" && [ "$(stat -c %Y "${O}/.env")" = "${m}" ]'
+follow hold "x" --until 2020-01-01T00:00Z; rc=$?
+ok "hold with an end that passed: refused, .env unchanged" \
+   '[ "${rc}" != 0 ] && grep -q "NOTHING was held — its end, 2020-01-01T00:00Z, has passed" "${T}/out" && cmp -s "${O}/.env" "${T}/env.after"'
+follow hold "y" --until tomorrow; rc=$?
+ok "hold with an end that is no time: refused, .env unchanged" \
+   '[ "${rc}" != 0 ] && grep -q "«tomorrow» is no UTC ISO time" "${T}/out" && cmp -s "${O}/.env" "${T}/env.after"'
+follow hold "the client's request"; rc=$?
+ok "hold with a quote in its reason: refused, .env unchanged" \
+   '[ "${rc}" != 0 ] && grep -q "NOTHING was held — a reason is words on one line" "${T}/out" && cmp -s "${O}/.env" "${T}/env.after"'
+# 29f. a dry run of a held office says it and writes nothing
+fresh; printf "DGO_FOLLOW_HOLD='quiet'\n" >> "${O}/.env"; follow --dry-run
+ok "held, dry run: said, nothing written or told" 'grep -q "held: quiet (by hand)" "${T}/out" && [ ! -e "${O}/data/follow/state" ] && [ "$(notices)" = 0 ]'
+# 29g. the days a hold held are no cycles «put off» (25's row): a cycle put off after it counts from the hold's end
+fresh; stable code.txt two >/dev/null; mkdir -p "${O}/data/follow"
+printf 'CURRENT_EPOCH=%s\n' "$(( $(date +%s) - 3 * 86400 ))" > "${O}/data/follow/state"
+printf "DGO_FOLLOW_HOLD='three days'\n" >> "${O}/.env"; follow; sed -i '/^DGO_FOLLOW_HOLD=/d' "${O}/.env"; DGO_FOLLOW_STALE_S=3600 follow
+ok "after a hold: a cycle put off is not told the office fell behind across the hold" \
+   '[ "$(st LAST_RESULT)" = skipped ] && ! grep -q "יותר מיממה" "${STUB}/notices"'
 
 echo
 [ "${fails}" = 0 ] && echo "test_follow: all passed" || echo "test_follow: ${fails} FAILED"

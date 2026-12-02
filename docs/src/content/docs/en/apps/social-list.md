@@ -7,11 +7,11 @@ description: "Every social network the business is on, from one place: profile, 
 
 «Social networks» (`social-list`) holds all the business's social networks behind one interface: profile (name, description, picture, banner, links), posts, comments, likes and data. It is for administrators only, off in a new install, and is in the «Social networks» tile in the «Business» group.
 
-Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./bbox run` brings the app up:
+Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./dgo run` brings the app up:
 
 ```bash
-./bbox apps enable social-list
-./bbox run
+./dgo apps enable social-list
+./dgo run
 ```
 
 The browser way also needs the office's browser, `browser42`, which is off in a new install. Turn it on the same way.
@@ -36,8 +36,8 @@ Connecting and disconnecting an account are up to the owner, on the app's screen
 
 | Command | What it does |
 |---|---|
-| `./bbox social-list accounts` | The accounts: for each the network and how the office speaks in its name |
-| `./bbox social-list activity` | Everything done in the owner's name |
+| `./dgo social-list accounts` | The accounts: for each the network and how the office speaks in its name |
+| `./dgo social-list activity` | Everything done in the owner's name |
 
 Neither command calls any network.
 

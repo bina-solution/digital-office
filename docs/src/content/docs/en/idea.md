@@ -13,7 +13,7 @@ When each runs apps of its own, the data scatters, and the same app runs twice.
 
 ### 1. One computer runs an office
 
-On one computer, `./bbox run` turns declarations into running apps.
+On one computer, `./dgo run` turns declarations into running apps.
 The centre shows every app as a tile, with one sign-in.
 
 ![One computer: the declarations, the compiler, the engine and the apps, and above it the centre with the tiles](/diagrams/layer-1-one-computer.svg)
@@ -31,7 +31,7 @@ And one computer has no room for all the work, for example for local models and 
 A second office runs on another computer.
 The «Office extension» app (`dgo-extend`) links the two.
 Each office opens the other's apps as tiles, without running them again.
-From the terminal: `./bbox remote` shows the apps of a linked office, and `./bbox via <office> <bbox args…>` runs a command on the linked office.
+From the terminal: `./dgo remote` shows the apps of a linked office, and `./dgo via <office> <dgo args…>` runs a command on the linked office.
 
 ![Two computers, an office on each, and a link between them; in the first one's centre, a tile from the second](/diagrams/layer-3-link.svg)
 
@@ -59,7 +59,7 @@ Each computer in the herd has a role, and every app runs once only:
 - **The window to the public**, a cloud server: the websites, the meetings, the mail, and the public sign-in for the whole herd.
 
 Three rules: one of everything. The data lives with its app. «The office» is the centre, and every other office talks to it directly.
-`./bbox computers herd` checks what runs on each computer, against the plan in the file `apps/computers/herd.yaml`.
+`./dgo computers herd` checks what runs on each computer, against the plan in the file `apps/computers/herd.yaml`.
 
 ![Four computers with the names of their roles; «the office» in the centre and a link from every computer to it](/diagrams/layer-6-roles.svg)
 

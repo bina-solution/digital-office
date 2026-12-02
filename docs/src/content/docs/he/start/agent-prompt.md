@@ -24,7 +24,7 @@ curl -fsSL https://digital-office.co.il/install.sh | bash
 
 מה היא עושה, לפי המחשב:
 
-- **לינוקס (Debian או Ubuntu), בלי דומיין:** מורידה את המאגר לתיקייה `~/digital-office`, מריצה `DGO_LOCAL=1 ./debian-install.sh` ואחר כך `./bbox run`. התוצאה היא לשכה מקומית.
+- **לינוקס (Debian או Ubuntu), בלי דומיין:** מורידה את המאגר לתיקייה `~/digital-office`, מריצה `DGO_LOCAL=1 ./debian-install.sh` ואחר כך `./dgo run`. התוצאה היא לשכה מקומית.
 - **לינוקס, בשרת עם דומיין:** נותנים לה את שם העסק, והיא כותבת אותו לשורה `BUSINESS_NAME` בקובץ `.env`:
 
   ```bash
@@ -32,7 +32,7 @@ curl -fsSL https://digital-office.co.il/install.sh | bash
   ```
 
   שם העסק: אותיות באנגלית, ספרות ומקף בלבד.
-- **macOS:** מורידה את המאגר ומריצה `./bbox run`, שמקים את המנוע של הלשכה.
+- **macOS:** מורידה את המאגר ומריצה `./dgo run`, שמקים את המנוע של הלשכה.
 - **Windows:** הפקודה לא מתקינה. היא מדפיסה את שלוש הפקודות שמריצים ב-CMD או ב-PowerShell, כמו ב[התקנה על Windows](/he/start/install/windows).
 
 אפשר לשנות שני דברים: `DGO_DIR` היא התיקייה (ברירת המחדל `~/digital-office`), ו-`DGO_REF` היא הענף או הגרסה להוריד.
@@ -65,7 +65,7 @@ curl -fsSL https://digital-office.co.il/install.sh | bash
 ## איך בודקים שזה עבד
 
 - הפקודה מסיימת בכתובת המרכז, כפי שהלשכה רשמה אותה ב-`CONSOLE_BASE_URL` בקובץ `.env`.
-- `./bbox status` מראה את הקונטיינרים תקינים, ו-`./bbox verify` יוצא בלי שגיאה.
+- `./dgo status` מראה את הקונטיינרים תקינים, ו-`./dgo verify` יוצא בלי שגיאה.
 
 ## להעמיק
 

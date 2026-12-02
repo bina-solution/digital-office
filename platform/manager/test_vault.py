@@ -100,9 +100,9 @@ def _manifest(repo, *, notes=(), herd=False, excluded=None):
     lines.append("generated: [index, inventory, apps, diagrams]")
     if herd:
         lines.append("herd_docs:")
-        lines.append("  - { to: \"Herd/העדר.md\", from: ai/context/dgo-herd.md }")
+        lines.append("  - { to: \"Herd/העדר.md\", from: context/private/docs/dgo-herd.md }")
     lines.append("excluded:")
-    for path, why in (excluded or [("ai/context/research", "research drafts")]):
+    for path, why in (excluded or [("context/research", "research drafts")]):
         lines += [f"  - path: {path}", f'    why: "{why}"']
     p = repo / "apps" / "obsidian"
     p.mkdir(parents=True, exist_ok=True)
@@ -132,8 +132,8 @@ def _tree(root):
 
 def test_render_is_deterministic_and_never_carries_a_clock(_hermetic):
     repo = _hermetic
-    _src(repo, "ai/context/what-it-is.md")
-    _manifest(repo, notes=[("Office/מה זו הלשכה.md", "ai/context/what-it-is.md")])
+    _src(repo, "context/what-it-is.md")
+    _manifest(repo, notes=[("Office/מה זו הלשכה.md", "context/what-it-is.md")])
     cat = {"documents": _app(repo, "documents", alias="documents")}
 
     first = rc.render_vault(cat, ["documents"])
@@ -170,15 +170,15 @@ def test_one_note_per_enabled_app_and_none_for_a_disabled_one(_hermetic):
 
 def test_a_generated_note_says_where_it_came_from(_hermetic):
     repo = _hermetic
-    src = _src(repo, "ai/context/what-it-is.md", "# כותרת\n\nגוף המסמך\n")
-    _manifest(repo, notes=[("Office/מה זו הלשכה.md", "ai/context/what-it-is.md")])
+    src = _src(repo, "context/what-it-is.md", "# כותרת\n\nגוף המסמך\n")
+    _manifest(repo, notes=[("Office/מה זו הלשכה.md", "context/what-it-is.md")])
 
     rc.render_vault({"documents": _app(repo, "documents")}, ["documents"])
 
     note = (rc.GEN / "vault/Office/מה זו הלשכה.md").read_text(encoding="utf-8")
     assert note.startswith("---\n")
     assert "generated: true" in note
-    assert "source: ai/context/what-it-is.md" in note
+    assert "source: context/what-it-is.md" in note
     assert any(line.startswith("source_sha: ") for line in note.splitlines())
     assert "גוף המסמך" in note                    # the body is verbatim, not summarised
     # The sha is the SOURCE's, so a reader can tell which revision of the doc it is holding.
@@ -188,8 +188,8 @@ def test_a_generated_note_says_where_it_came_from(_hermetic):
 
 def test_a_manifest_is_written_that_names_every_note(_hermetic):
     repo = _hermetic
-    _src(repo, "ai/context/what-it-is.md")
-    _manifest(repo, notes=[("Office/מה זו הלשכה.md", "ai/context/what-it-is.md")])
+    _src(repo, "context/what-it-is.md")
+    _manifest(repo, notes=[("Office/מה זו הלשכה.md", "context/what-it-is.md")])
 
     n = rc.render_vault({"documents": _app(repo, "documents")}, ["documents"])
 
@@ -206,7 +206,7 @@ def test_a_manifest_is_written_that_names_every_note(_hermetic):
 
 def test_the_herd_renders_on_a_business_office(_hermetic):
     repo = _hermetic
-    _src(repo, "ai/context/dgo-herd.md", "# העדר\n\nvps1 הוא ההוב.\n")
+    _src(repo, "context/private/docs/dgo-herd.md", "# העדר\n\nvps1 הוא ההוב.\n")
     _herd(repo)
     _env(repo, DGO_OFFICE_ID="hp-laptop", DEPLOYMENT_NAME="hp")
     _manifest(repo, notes=[], herd=True)
@@ -220,7 +220,7 @@ def test_the_herd_renders_on_a_business_office(_hermetic):
 def test_a_client_office_gets_no_herd_note_whatever_its_id_says(_hermetic, office_id):
     """The positive case above is what makes this one mean something: it is not passing by accident."""
     repo = _hermetic
-    _src(repo, "ai/context/dgo-herd.md", "# העדר\n\nvps1 הוא ההוב.\n")
+    _src(repo, "context/private/docs/dgo-herd.md", "# העדר\n\nvps1 הוא ההוב.\n")
     _herd(repo)
     _env(repo, **({"DGO_OFFICE_ID": office_id} if office_id is not None else {"DEPLOYMENT_NAME": "x"}))
     _manifest(repo, notes=[], herd=True)
@@ -232,7 +232,7 @@ def test_a_client_office_gets_no_herd_note_whatever_its_id_says(_hermetic, offic
 
 def test_an_unreadable_herd_means_office_scope_only(_hermetic):
     repo = _hermetic
-    _src(repo, "ai/context/dgo-herd.md")
+    _src(repo, "context/private/docs/dgo-herd.md")
     (repo / "apps" / "computers").mkdir(parents=True, exist_ok=True)
     (repo / "apps/computers/herd.yaml").write_text("this: is: not: a: list\n", encoding="utf-8")
     _env(repo, DGO_OFFICE_ID="hp-laptop")
@@ -249,11 +249,11 @@ def test_no_herd_document_reaches_a_client_vault(_hermetic):
     name an office as an example (it is the app's authored text and it sits in the same checkout the
     client runs), and pretending otherwise would be a promise this gate cannot keep."""
     repo = _hermetic
-    _src(repo, "ai/context/what-it-is.md", "# מה זו הלשכה\n\nהכלל: כל אפליקציה היא שירות.\n")
-    _src(repo, "ai/context/dgo-herd.md", "# העדר\n\nmacbook 10.79.5.2 · vps1 · dell\n")
+    _src(repo, "context/what-it-is.md", "# מה זו הלשכה\n\nהכלל: כל אפליקציה היא שירות.\n")
+    _src(repo, "context/private/docs/dgo-herd.md", "# העדר\n\nmacbook 10.79.5.2 · vps1 · dell\n")
     _herd(repo)
     _env(repo, DGO_OFFICE_ID="exampleu")               # a client office
-    _manifest(repo, notes=[("Office/מה זו הלשכה.md", "ai/context/what-it-is.md")], herd=True)
+    _manifest(repo, notes=[("Office/מה זו הלשכה.md", "context/what-it-is.md")], herd=True)
 
     rc.render_vault({"documents": _app(repo, "documents")}, ["documents"])
 
@@ -267,11 +267,11 @@ def test_no_herd_document_reaches_a_client_vault(_hermetic):
 
 def test_no_env_value_reaches_a_note(_hermetic):
     repo = _hermetic
-    _src(repo, "ai/context/what-it-is.md")
+    _src(repo, "context/what-it-is.md")
     _herd(repo)
     _env(repo, DGO_OFFICE_ID="hp-laptop", DEPLOYMENT_NAME="hp",
          CONNECTIONS_ROOT_KEY=CANARY, N8N_ENCRYPTION_KEY=CANARY)
-    _manifest(repo, notes=[("Office/מה זו הלשכה.md", "ai/context/what-it-is.md")], herd=True)
+    _manifest(repo, notes=[("Office/מה זו הלשכה.md", "context/what-it-is.md")], herd=True)
 
     rc.render_vault({"documents": _app(repo, "documents")}, ["documents"])
 
@@ -286,7 +286,7 @@ def test_no_env_value_reaches_a_note(_hermetic):
 
 def test_a_missing_declared_source_is_a_loud_placeholder_not_a_gap(_hermetic):
     repo = _hermetic
-    _manifest(repo, notes=[("Office/חסר.md", "ai/context/never-written.md")])
+    _manifest(repo, notes=[("Office/חסר.md", "context/never-written.md")])
 
     rc.render_vault({"documents": _app(repo, "documents")}, ["documents"])
 

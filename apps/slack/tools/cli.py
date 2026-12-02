@@ -2,7 +2,7 @@
 
 Runs INSIDE the slack container (tools/verb does it: `docker exec … python3 -c <this file> <verb> …`), so it
 needs no address and reads the app's bearer token from the volume, never from an argument. The standard
-(ai/context/app-cli-api-standard.md): --json on every verb; exit 0 answered / 1 failed / 2 usage / 3 the app
+(context/dgo/app-cli-api-standard.md): --json on every verb; exit 0 answered / 1 failed / 2 usage / 3 the app
 did not answer. A secret arrives on stdin only.
 
     status                                   up, and which workspace and user the token is (asked of Slack)
@@ -97,7 +97,7 @@ def main(argv):
         pass
     elif verb == "status":
         print(f"signed in as {d.get('user')} in {d.get('team')} ({d.get('kind')} token)"
-              if d.get("signed_in") else "no token yet — ./bbox slack login --token-stdin < token-file")
+              if d.get("signed_in") else "no token yet — ./dgo slack login --token-stdin < token-file")
     elif verb == "rooms":
         for c in d.get("conversations") or []:
             print(f"{c['id']}\t{flat(c.get('name'), 80)}\t{c.get('kind')}")

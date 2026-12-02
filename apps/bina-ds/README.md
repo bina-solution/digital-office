@@ -41,7 +41,7 @@ What is ours, and where:
 | Hebrew language pack | `plugins/locale-he/` | Adds the `he` language to the harness web client — one Hebrew dictionary per UI namespace (`dicts/he/*.json`, checked against the pinned English source in `dicts/en/`) and right-to-left document direction while Hebrew is active. `build-client.mjs` generates the browser bundle. The office's language is DECLARED in the profile (the `locale` row's config, `preference: he`) — adding a language is not selecting one, and until DGO-550 nothing selected one, so the interface opened in whatever the browser asked for with stock `en` as the fallback. `node test/locale-default.test.mjs` pins that declaration. |
 | Random Hebrew wording | `plugins/locale-he/phrases.json` | The keys whose Hebrew value is drawn at random instead of being one fixed sentence: the blank-session hero title (`conversation/hero.headline`) and the turn-status verb shown while the agent works (`chat/chat.deepDiving`). One pick per page load, validated against both dictionaries at build time. Owner decision 2026-09-25. |
 | Brand | `plugins/brand-bina/` | The sidebar name «עזריה» and mark «ע», the blank-session hero mark and the tab title, in place of the harness vendor's wordmark, whale and "DeepSeek Harness" — and hides the harness's own "preview" pill beside the hero title (matched by the CSS-module suffix `_previewBadge`). |
-| Claude | `plugins/claude-sessions/` | The «Claude» panel: the official Claude app's sign-in state and sessions (list, conversation, composer) through a narrow door on the harness's web server, `/office-claude/…`, behind the office's sign-in. The door takes bina-claude's action token the way `bbox agent --app bina-claude` does (from its container, through the engine) and never hands it to the browser. EXU-64. |
+| Claude | `plugins/claude-sessions/` | The «Claude» panel: the official Claude app's sign-in state and sessions (list, conversation, composer) through a narrow door on the harness's web server, `/office-claude/…`, behind the office's sign-in. The door takes bina-claude's action token the way `dgo agent --app bina-claude` does (from its container, through the engine) and never hands it to the browser. EXU-64. |
 | The conversation in the address bar | `plugins/session-link/` | The harness was the one embedded app that took no part in the shell's route contract: its URL was `#/m/bina` whatever conversation was open. This plugin opens `?s=<sessionId>` off its own URL when the shell hands one over (the console's `#/m/bina?s=<id>`, or `azaria.<domain>/?s=<id>` standalone) and writes every change of the open conversation into its own URL, which the shell mirrors. On 0.2.x the open conversation is `uiWorkspace.selection`. Owner request 2026-10-12. |
 | Profile | `harness/profile/` | Which plugins run and how the web surface is composed (`cordis.patch.yml`); installs stock dsh + the office plugins with pnpm at image build. The plugin manager and the harness's own scheduler are OFF: plugins are declared here only, and the office's clock is n8n. |
 | Agent presets | `harness/profile/agent-presets/<id>/preset.patch.yml` | עזריה (the default), רפאל and עזריה · מקומי — since 0.2.x each is a row of the preset registry, composed in by `entrypoint.sh` with `--patch`, beside its `skills/`. (`presets/azaria-local/` is the 0.1.6 copy, superseded.) |
@@ -69,7 +69,7 @@ Updating the harness version (what EXU-64 did for 0.2.2-rc.3):
 
 The harness migrates a session written by an older harness when someone next writes to it (a message,
 a rename, an edit). Reading one decodes it in memory and keeps nothing loaded. Until someone writes to
-it, the list, the screen's model label and `bbox agent show` know only its title. The adapter no longer
+it, the list, the screen's model label and `dgo agent show` know only its title. The adapter no longer
 resumes them all at start (DGO-2126): the harness keeps a resumed session until its process ends, and the
 HP's harness died at its 1120 MB heap limit inside that loop (DGO-2111 root 20).
 
@@ -96,20 +96,20 @@ design — an any-concurrency span source is a bare GET with no credential to pr
 INDOX's lane, and it is reachable only from the office network. `GET /v1/health` reports the store,
 so "the lane is empty" and "the store is gone" are different answers.
 
-## From the terminal: `bbox agent`
+## From the terminal: `dgo agent`
 
-Everything the Bina screen does with a session has a verb — `bbox agent list | new | send | follow |
+Everything the Bina screen does with a session has a verb — `dgo agent list | new | send | follow |
 watch | show | log | wait | cancel | rename | fork | cmd | goal | model | presets | upload | login |
-doctor` (`bbox agent --help`). It speaks the platform's `agent.v1` contract
-([ai/context/agent-contract.md](../../ai/context/agent-contract.md)) to the adapter in this
+doctor` (`dgo agent --help`). It speaks the platform's `agent.v1` contract
+([context/dgo/agent-contract.md](../../context/dgo/agent-contract.md)) to the adapter in this
 container (`adapter/server.mjs`), which this compose publishes on the docker host's loopback
 (`127.0.0.1:3081`). On the macOS engine Lima forwards that port to the Mac, so the CLI runs natively
 on the host: no hand-off into the guest, no docker round trips — one socket. The action token comes
-out of this container once (`bbox agent login`, via the engine) and is cached at
-`~/.config/bbox/agent.json`. `bbox agent doctor` prints every hop with a timing when something is slow.
+out of this container once (`dgo agent login`, via the engine) and is cached at
+`~/.config/bbox/agent.json`. `dgo agent doctor` prints every hop with a timing when something is slow.
 
-`bbox agent follow <id>` is the live view — tool calls, their results and the answer as they
-happen; `bbox agent new -F - < brief.md` hands a brief to עזריה and stays attached until the turn
+`dgo agent follow <id>` is the live view — tool calls, their results and the answer as they
+happen; `dgo agent new -F - < brief.md` hands a brief to עזריה and stays attached until the turn
 ends. Ctrl-C detaches; the session keeps running.
 
 ## Local models — every Ollama in reach is in the model picker (`tools/llm-routes.mjs`)
@@ -156,11 +156,10 @@ and compaction.
 
 **In the web picker, choosing the model also changes the default.** `session/selectModel`, which
 the web model picker sends, rewrites `agent-default-model` in `settings.yaml` too. Every new
-session then starts on the chosen route, the default preset follows it (`tools/llm-routes.mjs`),
-and on a local default the seder cycles are refused.
+session then starts on the chosen route, and the default preset follows it (`tools/llm-routes.mjs`).
 
 **Through agent.v1, the model is that session's own** (DGO-1731):
-- `POST /v1/sessions/{id}/model` (and `bbox agent model <id> --set`) puts the office's default
+- `POST /v1/sessions/{id}/model` (and `dgo agent model <id> --set`) puts the office's default
   back after it selects. It answers `default`: `kept`, `restored`, `changed` with `why`, or
   `unknown` with `why`.
 - `default: true` (`--default`) makes the selection the office's default too.
@@ -168,30 +167,10 @@ and on a local default the seder cycles are refused.
 Measured on the HP 2026-11-11: two per-session sets moved its default from qwen3:1.7b to DeepSeek,
 then to the Dell's qwen3:4b, unseen.
 
-## The clock — n8n, declared with this app (`blueprint/n8n/`)
+## No clock
 
-The owner's ruling, 2026-10-14: *«use n8n automation blueprinted inside bina-ds app. And remove pulse and
-all of this mod bullshit, keep clean and official like dsreleased»*. What used to be a shell loop inside
-this container — `pulse.sh`, a 5-minute timer that nudged conversations, re-armed goals and consumed a
-"wake queue" of notices — is **deleted**. Nothing in this container polls, sleeps or wakes on a timer.
-
-The schedule lives where the office declares automations: `apps/bina-ds/blueprint/n8n/`, imported into
-the office's n8n with `./bbox n8n push bina-ds`.
-
-| workflow | fires (Asia/Jerusalem) | does |
-|---|---|---|
-| `binaSeder00001` | 07:00 · 13:00 · 21:00 | `POST http://bina-ds:3081/v1/seder/<cycle>` — opens the day's סדר |
-
-### The door a workflow may call
-
-`POST /v1/seder/<cycle>` (`shacharit` · `mincha` · `arvit`), served by this app's adapter, is **one verb
-wide on purpose**: it opens a new session titled `סדר <name> · <date> · <time>`, hands it the `seder`
-brief, posts a notice with the link, and answers `{started, session, link}`. It refuses a second start of
-the same cycle on the same day, so two triggers — or a second clock somebody adds later — cannot run a
-cycle twice.
-
-It is deliberately **outside the Bearer-token gate**: the agent token can list, read and drive every
-conversation, and an n8n workflow must not hold it. Everything else on `bina-ds:3081` still answers 401
-without the token. The one thing that survived from the pulse is the harness's own behaviour: an active
-goal is continued by the harness itself. Nothing re-arms a goal that was disarmed — a סדר that stopped
-resumes from the day's page (`data/bina-ds/sedarim/<date>/`), or when the owner says its name.
+Nothing in this container polls, sleeps or wakes on a timer. The 5-minute `pulse.sh` loop was deleted on
+2026-10-14. The n8n clock that replaced it was removed on 2026-11-26, by the owner (msgs 1954–1955): its three
+daily cycles (סדרים), their door `POST /v1/seder/<cycle>`, the `seder` skill, its tools and its workflows. Its
+records are archived on the Dell (`data/archive/sedarim-20261126`). What remains of autonomy is the harness's own:
+an active goal is continued by the harness itself.

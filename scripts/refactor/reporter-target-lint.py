@@ -11,9 +11,9 @@ before the token was refused, and to GlitchTip at a host the office does not run
 `ciHelloWebhook01` was active with a public webhook on an office whose CI runs elsewhere. None of the
 three had any business running there, and two of the three sent text OFF the office.
 
-WHAT MAKES IT STAY FIXED — the committed default, not the hook. `bbox n8n push all` runs
+WHAT MAKES IT STAY FIXED — the committed default, not the hook. `dgo n8n push all` runs
 `apps/n8n/hooks/push`, which rewrites the staged files from `.env` (`gate_telegram_notifier`,
-`gate_glitchtip_reporter`, `gate_ci_hello`). The everyday verb `bbox n8n push <app>` does NOT — it
+`gate_glitchtip_reporter`, `gate_ci_hello`). The everyday verb `dgo n8n push <app>` does NOT — it
 compiles the blueprint and updates it. So a gate that lived only in the hook would be one verb away
 from being bypassed, and the safe answer has to be the FILE. That is what this gate reads:
 

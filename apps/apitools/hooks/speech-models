@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: speech-models — the models the transcriber can run, and which one is the default:  ./bbox apitools speech-models
+#: speech-models — the models the transcriber can run, and which one is the default:  ./dgo apitools speech-models
 # Pipes the app's own CLI (apps/apitools/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

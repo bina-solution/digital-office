@@ -7,7 +7,8 @@
 # The build stage runs on the BUILDING machine's own platform and cross-compiles to the image's
 # (TARGETOS/TARGETARCH, BuildKit's), as forward-auth's does: an arm64 image made on an x86 machine (the
 # Android guest) compiles and tests natively, not under QEMU. Built for its own platform, the same.
-FROM --platform=$BUILDPLATFORM golang:1.23-alpine AS build
+# Go 1.27.4, pinned by digest: on 1.22/1.23 (out of support) govulncheck finds 39 advisories the carrier reaches (DGO-2520)
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src
 # go.mod first, sources second: an edit to a .go file does not invalidate the module layer.

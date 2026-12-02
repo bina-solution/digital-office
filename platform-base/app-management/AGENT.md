@@ -19,10 +19,10 @@ POST /api/reconcile                    # converge running to declared (adds, nev
 POST /api/catalog/install · PUT /api/remote · PUT /api/office   # install an app, the linked offices' block, this office's identity
 ```
 
-From the shell: `./bbox apps list|validate` read. `./bbox apps enable|disable <id>` only writes the
+From the shell: `./dgo apps list|validate` read. `./dgo apps enable|disable <id>` only writes the
 state and renders: it starts and stops nothing, and skips this API's core-app and `required_by`
-checks. `./bbox run` converges through `/api/reconcile`. This API's reads, with running state:
-`./bbox app-management apps|room <id>|job <id>|catalog|office`.
+checks. `./dgo run` converges through `/api/reconcile`. This API's reads, with running state:
+`./dgo app-management apps|room <id>|job <id>|catalog|office`.
 
 ## What each lifecycle call does
 

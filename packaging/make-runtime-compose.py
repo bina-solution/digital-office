@@ -76,7 +76,7 @@ def main() -> int:
     doc = json.loads(proc.stdout)
     services = doc.get("services") or {}
 
-    stripped, named = 0, 0
+    stripped, named, undigested, untagged = 0, 0, 0, []
     for name, spec in services.items():
         if "build" in spec:
             del spec["build"]
@@ -86,6 +86,16 @@ def main() -> int:
             # these tags, so naming them here is what lets the service start without a build.
             spec["image"] = f"{args.project}-{name}"
             named += 1
+        # A third-party image is pinned `name:tag@sha256:…` (gate G15). This file runs on an engine that
+        # `docker load` filled, and a load records tags, never digests (moby#43570): `name:tag@sha256:…`
+        # would find nothing there and reach for a registry. build-bundle.sh saved each one under its tag and
+        # its manifest attests the digest, so the compose names the tag.
+        image = str(spec.get("image") or "")
+        if "@" in image:
+            spec["image"] = image.split("@", 1)[0]
+            undigested += 1
+            if ":" not in spec["image"].rsplit("/", 1)[-1]:
+                untagged.append(f"{name}: {image}")
 
     # RELATIVISE BIND MOUNTS. `compose config` absolutises every relative bind source against the
     # machine that generated the file. Generated on Windows that yields
@@ -164,8 +174,15 @@ def main() -> int:
         print(f"make-runtime-compose: FAIL — build: survived on {left}", file=sys.stderr)
         return 1
 
+    # A digest with no tag beside it was saved under no name the load restores (build-bundle.sh refuses it too).
+    if untagged:
+        print(f"make-runtime-compose: FAIL — a digest with no tag beside it, nothing a load restores: {untagged}",
+              file=sys.stderr)
+        return 1
+
     print(f"{args.out}: {len(services)} service(s), {stripped} build section(s) removed, "
-          f"{named} image name(s) written, {rewritten} bind path(s) relativised")
+          f"{named} image name(s) written, {undigested} digest(s) left to the manifest, "
+          f"{rewritten} bind path(s) relativised")
     return 0
 
 

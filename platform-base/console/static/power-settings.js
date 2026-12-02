@@ -242,7 +242,7 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
           : '<div class="pw-callout bad"><h4>ההגדרות לא נאכפות כרגע</h4><p>סוכן החשמל רץ על המחשב עצמו ומתחיל עם המנוע של הלשכה. ' +
           'בשרת אין שינה, ואין כאן מה להגדיר. במק הוא עולה לבד עם הפקודה הבאה של הלשכה.</p>' +
           // the command is the operator's, one click away — not body text (UI law 3, DGO-387)
-          '<details><summary>הפקודה שמפעילה אותו עכשיו</summary><pre class="pw-cmd" dir="ltr">./bbox engine power start</pre></details></div>';
+          '<details><summary>הפקודה שמפעילה אותו עכשיו</summary><pre class="pw-cmd" dir="ltr">./dgo engine power start</pre></details></div>';
       }
       const wantsLid = p.lid.ac === "run" || p.lid.battery === "run";
       // THE PERMISSION IS A macOS FACT, AND AN ABSENT ONE IS NOT A MISSING ONE (DGO-520). This drew
@@ -306,7 +306,8 @@ var binaNoAnswer = () => ({ ok: false, status: 0, json: async () => ({}), text: 
     }
 
     load();
-    timer = setInterval(() => { if (!card.isConnected) { clearInterval(timer); return; } load(); }, POLL_MS);
+    // asked again only while the tab is shown (DGO-2224)
+    timer = setInterval(() => { if (!card.isConnected) { clearInterval(timer); return; } if (!document.hidden) load(); }, POLL_MS);
   }
 
   window.BinaPower = { render };

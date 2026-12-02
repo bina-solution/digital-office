@@ -26,8 +26,8 @@ An app that runs in one office opens as a tile in the centre of another office, 
 
 | Command | What it shows |
 |---|---|
-| `./bbox remote` | The apps of a linked office |
-| `./bbox dgo link status` | This office's links: what is declared, and what runs now |
+| `./dgo remote` | The apps of a linked office |
+| `./dgo link status` | This office's links: what is declared, and what runs now |
 
 ### A limit
 
@@ -37,7 +37,7 @@ A link to an office on a computer that sleeps or is off does not work until the 
 
 - You run open source on any computer you have, and reach it from anywhere.
 - Several offices become one [herd](/en/concepts/herd).
-- `./bbox dgo link history` shows every change of every pair: when the link held, and when it was fixed.
+- `./dgo link history` shows every change of every pair: when the link held, and when it was fixed.
 
 ## Going further
 

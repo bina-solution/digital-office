@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """DGO-35 · phase 2 — THE PORTABLE OFFICE: the machine on the LAN becomes a linked office.
 
-Run with `bbox dgo test 2`. Owner's model (2026-10-01 16:20, ai/context/dgo-remote-apps.md): *apps run
+Run with `dgo link test 2`. Owner's model (2026-10-01 16:20, context/private/docs/dgo-remote-apps.md): *apps run
 where they run* — there is no placement. The home laptop becomes an office of its own, linked to the
 Mac; the heavy apps are INSTALLED AND RUN THERE and appear at the Mac as remote apps. This gate is the
 acceptance of that whole sentence, one check per clause:

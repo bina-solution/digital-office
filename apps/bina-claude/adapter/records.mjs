@@ -69,3 +69,64 @@ export function bounded(v, max = KEEP_MAX, depth = 0) {
   for (const k of Object.keys(v).slice(0, 200)) out[k] = bounded(v[k], max, depth + 1);
   return out;
 }
+
+// ── how much of the model's context window a conversation uses: the ring beside the run mode (DGO-2575) ──────────────
+// The owner, msg 1652: «תמפה כל מה שקלוד מציע לעזריה» — and the official app's composer has a ring beside its run mode
+// (COMPOSER-MAP.md, «Context used»). The app's own record of a session (local_*.json) holds no usage, no token count and
+// no window: all 88 records on the HP were read for one, 2026-11-27. Its transcript does — every answer carries the API's
+// `usage` — and the app's ring is drawn from that, by a rule read from its own bundle (ion-dist.asar of 2026-10-29;
+// a later app may change it, and then this follows):
+//
+//   used    the input of the LAST record that settles it: input_tokens + cache_read_input_tokens +
+//           cache_creation_input_tokens of a main-chain answer whose sum is above 0. output_tokens is not counted (the
+//           app does not, and neither does Claude Code's own used_percentage) — what the next turn sends is the input.
+//   unknown a compaction (`system`/`compact_boundary`) is its compactMetadata.postTokens when that is a number above 0,
+//           else not known; an API error that says the prompt was too long is not known — until the next answer.
+//   window  the model's max_input_tokens in the app's live catalog (server.mjs catalog()); Claude Code's `[1m]` suffix
+//           is 1,000,000 by name. A model the catalog does not hold has no window. The catalog's number is the most a
+//           model CAN take, not always the window Claude Code runs it at: its own model table (the app's bundled CLI,
+//           claude-code 2.1.309) gives Opus 4.6 and Sonnet 4.6 context {window: 200000, maximum_window: 1e6,
+//           supports_1m_suffix} — the session runs at 200K, and 1M is opt-in, only by `[1m]` in the id (which the app
+//           offers as a model of its own). So those two, by their bare id, are 200,000 (OPT_IN_1M below), or the ring
+//           would say 17% where Claude Code is at 85% and about to compact.
+//
+// Every other record says nothing: a user line, a tool's result, a cost line, a subagent's answer (isSidechain — its
+// context is its own), and a synthetic error with zero usage («API overloaded», model `<synthetic>`). Nothing is ever
+// guessed: an unknown side is null, and the screen then draws no ring.
+//
+//   contextStep(r)          a number (the context is that from here on), null (not known from here on), or undefined
+//                           (this record says nothing: what was known stays)
+//   windowOf(model, models) the window of a model id, over catalog() — its entries carry `window`; null when unknown
+export const ONE_M = 1000000;
+// the models Claude Code runs at its default window unless `[1m]` asks for the million (its table: maximum_window set)
+const OPT_IN_1M = new Set(["claude-opus-4-6", "claude-sonnet-4-6"]), DEFAULT_WINDOW = 200000;
+const TOO_LONG = /prompt is too long|prompt too long/i;
+const tokens = (n) => (Number.isFinite(Number(n)) && Number(n) > 0 ? Number(n) : 0);
+
+export function contextStep(r) {
+  if (!r || typeof r !== "object" || r.isSidechain) return undefined;
+  if (r.type === "system" && r.subtype === "compact_boundary") {
+    const m = r.compactMetadata || r.compact_metadata || {};
+    const post = m.postTokens ?? m.post_tokens;
+    return typeof post === "number" && post > 0 ? post : null;
+  }
+  if (r.type !== "assistant" || !r.message) return undefined;
+  const u = r.message.usage || {};
+  const sum = tokens(u.input_tokens) + tokens(u.cache_read_input_tokens) + tokens(u.cache_creation_input_tokens);
+  if (sum > 0) return sum;
+  if (r.isApiErrorMessage === true || (typeof r.error === "string" && r.error)) {
+    const c = r.message.content;
+    const text = typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x && x.type === "text").map((x) => x.text || "").join("\n") : "";
+    if (TOO_LONG.test(text)) return null;
+  }
+  return undefined;
+}
+
+export function windowOf(model, models) {
+  if (typeof model !== "string" || !model) return null;
+  if (/\[1m\]$/i.test(model)) return ONE_M;
+  const m = (Array.isArray(models) ? models : []).find((x) => x && x.id === model);
+  const w = m ? Number(m.window) : NaN;
+  if (!(Number.isFinite(w) && w > 0)) return null;
+  return OPT_IN_1M.has(model) ? Math.min(w, DEFAULT_WINDOW) : w;
+}

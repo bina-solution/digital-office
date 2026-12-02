@@ -42,6 +42,11 @@ from cryptography.hazmat.primitives import hashes, serialization                
 from cryptography.hazmat.primitives.asymmetric import ec                               # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature       # noqa: E402
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM                         # noqa: E402
+# the sender push.py needs (requirements.txt: pywebpush, which brings py_vapid). Without it push.py turns web push
+# off and every case below fails for that reason alone: said here as the missing package instead, so the gates run
+# this file in the notifications image, which has it (G72; DGO-2511 found it red on a machine with cryptography only)
+import pywebpush  # noqa: E402,F401
+from py_vapid import Vapid  # noqa: E402,F401
 
 appmod.app.logger.addHandler(_h)
 appmod.app.logger.setLevel(logging.DEBUG)

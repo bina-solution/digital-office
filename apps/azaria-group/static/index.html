@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>עזריה בקבוצה</title>
+<link rel="stylesheet" href="static/app.css">
+</head>
+<body>
+<header>
+  <div class="av">עז</div>
+  <div class="hd"><h1 id="gname">הקבוצה</h1><div class="sub" id="gsub">…</div></div>
+  <span class="chip" id="health">…</span>
+</header>
+<nav id="tabs">
+  <button data-t="feed">הקבוצה</button>
+  <button data-t="azaria">עזריה בקבוצה</button>
+  <button data-t="access">ניהול גישה</button>
+  <button data-t="reports">דוחות מתוזמנים</button>
+  <button data-t="setup">הגדרה</button>
+</nav>
+<main>
+  <div class="note" id="enforce" hidden>המתגים נשמרים, אבל המאזין של הלשכה עוד לא קורא אותם — הם ייכנסו לתוקף כשהוא יעבור ליישום הזה (azg-301). עד אז הם לא משנים את מה שקורה בקבוצה.</div>
+  <section data-p="feed">
+    <div class="card">
+      <h2>מצב הערוץ <span class="pill" dir="ltr">./dgo azaria-group status</span></h2>
+      <div class="stats">
+        <div class="stat"><b id="s-open">–</b><span>בקשות פתוחות</span></div>
+        <div class="stat"><b id="s-unans">–</b><span>בלי תשובה</span></div>
+        <div class="stat"><b id="s-over">–</b><span>הבטחות שעברו</span></div>
+        <div class="stat"><b id="s-ren">–</b><span>החלפות שיחה</span></div>
+      </div>
+      <ul class="lines" id="s-lines"></ul>
+    </div>
+    <div class="card">
+      <h2>השיחה בקבוצה</h2>
+      <div class="feed" id="feed"><div class="muted">טוען…</div></div>
+    </div>
+    <div class="card">
+      <h2>בקשות פתוחות בשולחן</h2>
+      <div id="desk"><div class="muted">טוען…</div></div>
+    </div>
+  </section>
+
+  <section data-p="azaria" hidden>
+    <div class="card">
+      <h2>עזריה קבוע בקבוצה</h2>
+      <div class="row"><div class="grow"><b>עזריה עונה בקבוצה</b><div class="muted">כל הודעה נמסרת לשיחה של עזריה, והתשובה חוזרת כתגובה</div></div><button class="sw" data-set="azaria.on" aria-label="עזריה עונה בקבוצה"></button></div>
+      <div class="row"><div class="grow"><b>על מה הוא עונה</b><div class="muted" id="mode-note"></div></div>
+        <div class="seg" data-set="azaria.mode"><button data-v="all">כל הודעה</button><button data-v="addressed">רק כשפונים אליו</button></div></div>
+      <div class="row"><div class="grow"><b>דרך מה הוא עונה</b><div class="muted" id="door-note"></div></div>
+        <div class="seg" data-set="azaria.door"><button data-v="claude">Claude ישירות</button><button data-v="ds">יישום עזריה</button></div></div>
+      <div class="row"><div class="grow"><b>שולחן הבקשות</b><div class="muted">כל בקשה נרשמת עד שרואים אותה עובדת: התקבלה · בעבודה · הושלמה · נסגרה</div></div><button class="sw" data-set="azaria.desk" aria-label="שולחן הבקשות"></button></div>
+      <div class="row"><div class="grow"><b>שיחה חדשה כשהשיחה מתה</b><div class="muted">10 דקות שהיא לא מקבלת הודעות → שיחה חדשה עם כל הפתוח</div></div><button class="sw" data-set="azaria.renew" aria-label="שיחה חדשה כשהשיחה מתה"></button></div>
+    </div>
+    <div class="card">
+      <h2>השיחה הנוכחית</h2>
+      <div class="row"><div class="grow"><b id="sess">–</b><div class="muted" id="sess-note"></div></div></div>
+    </div>
+  </section>
+
+  <section data-p="access" hidden>
+    <div class="card">
+      <h2>ניהול גישה</h2>
+      <div class="row"><div class="grow"><b>בקשות כניסה ללשכה בקבוצה</b><div class="muted">כתובת לא מוכרת מנסה להיכנס → הודעה עם «אשר» / «התעלם»</div></div><button class="sw" data-set="access.door_requests" aria-label="בקשות כניסה"></button></div>
+      <div class="row"><div class="grow"><b>רק אנשים מאושרים מדברים עם עזריה</b><div class="muted">זר בקבוצה לא מגיע לסוכן</div></div><button class="sw" data-set="access.only_approved" aria-label="רק מאושרים"></button></div>
+    </div>
+    <div class="card">
+      <h2>אנשים שרשאים לפקוד</h2>
+      <div class="muted">«משימה», «מצב», «קדימה», «חסום» — מהחשבון של הבעלים, ומהאנשים כאן (לפי מזהה הטלגרם שלהם)</div>
+      <div id="people"></div>
+    </div>
+    <div class="card" id="speakers-card" hidden>
+      <h2>דיברו בקבוצה לאחרונה</h2>
+      <div id="speakers"></div>
+    </div>
+  </section>
+
+  <section data-p="reports" hidden>
+    <div class="card"><h2>דוחות מתוזמנים</h2><div id="reports"></div><p class="muted" id="rep-zone"></p></div>
+    <div class="card">
+      <h2>התראות לפי כלל</h2>
+      <div class="row"><div class="grow"><b>שגיאות שדורשות אדם</b><div class="muted">כל שגיאה מכל יישום · לא יותר מפעם ב-4 שעות לאותה תקלה</div></div><button class="sw" data-set="rules.errors" aria-label="שגיאות"></button></div>
+      <div class="row"><div class="grow"><b>קישור בין לשכות נפל / חזר</b><div class="muted">מחכה 3 דקות — הבהוב לא מגיע לקבוצה</div></div><button class="sw" data-set="rules.links" aria-label="קישורים"></button></div>
+      <div class="row"><div class="grow"><b>אזהרות ומידע</b><div class="muted">נשארות בלוח ההתראות של הלשכה</div></div><button class="sw" data-set="rules.warnings" aria-label="אזהרות"></button></div>
+    </div>
+  </section>
+
+  <section data-p="setup" hidden>
+    <div class="card">
+      <h2>הקבוצה</h2>
+      <div class="row"><div class="grow"><b>ספק</b></div><div class="seg" data-set="provider"><button data-v="telegram">טלגרם</button><button data-v="whatsapp">וואטסאפ</button></div></div>
+      <div class="row"><div class="grow"><b>שומעים את הקבוצה דרך</b><div class="muted" id="src-note"></div></div>
+        <div class="seg" data-set="group.source"><button data-v="account">החשבון של הבעלים</button><button data-v="bot">הבוט של הלשכה</button></div></div>
+      <div class="row" id="bot-row" hidden><div class="grow"><b>הבוט</b><div class="muted" id="bot-note"></div></div><span class="chip" id="bot-chip"></span></div>
+      <div class="row" id="priv-row" hidden><div class="grow"><b>מצב פרטיות של טלגרם</b><div class="muted" id="priv"></div></div><span class="chip" id="priv-chip"></span></div>
+      <div class="row"><div class="grow"><b>הקבוצה</b><div class="muted" id="g-note"></div></div><b id="g-title"></b></div>
+      <div class="row"><div class="grow"><b>מזהה הקבוצה</b></div><b id="g-id" dir="ltr"></b></div>
+      <form class="row" id="g-form">
+        <input class="field grow" id="g-title-in" placeholder="שם הקבוצה" aria-label="שם הקבוצה" maxlength="200">
+        <input class="field" id="g-id-in" placeholder="-100…" aria-label="מזהה הקבוצה" dir="ltr" inputmode="numeric">
+        <button class="btn" type="submit">שמור קבוצה</button>
+      </form>
+    </div>
+    <div class="card" id="bot-chats-card" hidden>
+      <h2>קבוצות שהבוט נמצא בהן</h2>
+      <div id="bot-chats"></div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<script src="static/app.js"></script>
+</body>
+</html>

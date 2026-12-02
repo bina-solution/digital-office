@@ -157,13 +157,17 @@ of the three with no privileged-port problem.
       baseline` P0 now fails fast. For packaging this is a hard installer preflight, and the real
       fix (a traefik whose provider negotiates the API version) needs validation across every route
       and the forward-auth chain.
-- [ ] ~~Digest pinning (`--digests`) for the shipped compose files~~ — **withdrawn, it would break
-      airgap.** `docker save`/`load` transfers RepoTags but **not** RepoDigests (moby#43570), so
-      `image: postgres@sha256:…` finds no local match after a `docker load` and reaches for a
-      registry — the exact failure the bundle prevents. The correct split: pin digests in the
-      *build*, ship *tags* in the customer's compose, and record digests in the *signed manifest*.
-      `build-bundle.sh` now writes the digest of every image alongside its tag, since the manifest
-      became the only place a digest can survive.
+- [x] Digest pinning, done the airgap-safe way (DGO-2540, 2026-11-25). It was first withdrawn because
+      `docker save`/`load` transfers RepoTags but **not** RepoDigests (moby#43570): `image:
+      postgres@sha256:…` finds no local match after a `docker load` and reaches for a registry — and
+      a `docker save` of a digest reference writes the image with no name at all. The split that
+      holds: every third-party `image:` and `FROM` is pinned `name:tag@sha256:<index digest>` in the
+      repo (what a registry-pulling office runs and every build pulls; G15, refreshed on purpose by
+      `scripts/image-pins.py`); `build-bundle.sh` tags each pinned image with its tag and saves THAT;
+      `make-runtime-compose.py` drops the digest from the customer's compose, so it names the tag a load
+      restored; the manifest (`images.txt`) records each image as declared, digest and all. The phone's
+      guest (`packaging/android/engine/`) runs the repo's own compose on a loaded store, so `guest.sh`
+      writes the digest references the box pulled into that store instead.
 
 **Milestone 1 — replace the extrapolation with a measurement.**
 - [x] `packaging/build-bundle.sh` — resolves images from the compiled stack, refuses to start
@@ -186,7 +190,7 @@ of the three with no privileged-port problem.
       supabase/storage-api, authentik). This is better than assumed and it means macOS is
       reachable without replacing or forking a single upstream image.
 - [x] `packaging/build-images.sh` — multi-arch buildx for the first-party set, deliberately off
-      the `bbox run` path (a developer should not wait twice as long for an arm64 image they will
+      the `dgo run` path (a developer should not wait twice as long for an arm64 image they will
       never execute). Collapses the n8n triple: three services sharing one context, one Dockerfile
       and one set of build args, differing only by `command`, so 16 invocations become 14.
 - [ ] **Run it on a runner with binfmt** and fix whatever the arm64 builds surface. This is now
@@ -198,7 +202,7 @@ the offline promise outright), or `qemu-user-static` binfmt, which works offline
 slower — across forty services that is not "slow", it is non-functional.
 
 **Milestone 3 — Windows installer.** Embedded rootfs → `wsl --import` → dockerd → `docker load`
-→ `bbox run`. Probe for VMP first and skip the UAC prompt when WSL2 already exists.
+→ `dgo run`. Probe for VMP first and skip the UAC prompt when WSL2 already exists.
 
 **Milestone 4 — signing.** cosign key-pair (not keyless: no Fulcio/Rekor dependency, and cosign 3
 made `--bundle` required precisely to enable offline verification) + Authenticode via Azure

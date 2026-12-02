@@ -14,7 +14,7 @@ WHO MAY ASK: a linked office whose request the link's door SIGNED (x-dgo-office 
 platform's one verifier, /opt/dgo/link_identity.py) and that this office lists in CI_RUNNER_ACCEPT_FROM — or the app's
 own CLI (loopback). A claim on an address is not enough here: a door that RUNS something asks for the signature.
 WHAT: jobs.json — each job an argv template whose every argument is a fixed word or a {placeholder} matching its
-pattern. v1: read-only bbox verbs in this office's checkout, class light (no heavy-job slot), each with its timeout.
+pattern. v1: read-only dgo verbs in this office's checkout, class light (no heavy-job slot), each with its timeout.
 Each job is one bar on «כל מקביל» through the app's record (record.py → jobs.jsonl → the server's flow), named
 «door · <job>» and «<user>@<office>». Standard library only.
 """
@@ -201,15 +201,15 @@ def _record(kind: str, job: dict, said: str) -> None:
 def _env(repo: str) -> dict:
     """What a job's process gets: a path, a home, a language and the office's checkout — nothing of the agent's
     own environment (no token, no registration, nothing a job step of GitHub's would see either). BBOX_VIA=1: the job
-    came from another office, so a verb never goes on to a second hop (the mark `bbox via` sets the same way)."""
-    # BBOX_DOCKER_SOCK names the engine's socket as mounted here: without it bbox looks for its own project engine at
+    came from another office, so a verb never goes on to a second hop (the mark `dgo via` sets the same way)."""
+    # BBOX_DOCKER_SOCK names the engine's socket as mounted here: without it dgo looks for its own project engine at
     # /run/bbox-docker.sock and, root with dockerd in the image, STARTS one — in a session of its own the job's timeout
     # never reaches (the second reader measured it outliving the job)
     sock = os.environ.get("DOCKER_HOST", "unix:///var/run/docker.sock")
     return {"PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"), "HOME": os.environ.get("HOME", "/root"),
             "LANG": "C.UTF-8", "TERM": "dumb", "BBOX_HEAVY": "off", "BBOX_VIA": "1", "BBOX_REPO_HOST": repo,
             "DOCKER_HOST": sock, "BBOX_DOCKER_SOCK": sock.split("unix://", 1)[-1],
-            # …and BBOX_DOCKER_HOST, which bbox takes as it is and never probes: with the socket alone, an engine too
+            # …and BBOX_DOCKER_HOST, which dgo takes as it is and never probes: with the socket alone, an engine too
             # busy to answer `docker info` sent bbox to start its own (the same reader, second round)
             "BBOX_DOCKER_HOST": sock}
 
@@ -234,7 +234,7 @@ def run(state: Path, job: dict, repo: str, path: Path | None = None) -> dict:
     t0 = time.time()
     _write(d / "state.json", {"state": "running", "started": int(t0)})
     _record("started", job, f"{job.get('office')} asked: bbox {' '.join(job.get('argv') or [])}"[:300])
-    argv = ["./bbox", *argv]
+    argv = ["./dgo", *argv]
     state_now, code = "failed", None
     with open(d / "log", "wb") as log:
         try:
@@ -324,7 +324,7 @@ def work(state: Path, repo: str, once: bool = False, tick: float = 2.0) -> None:
     left = recover(state)
     if left:
         print(f"door: {left} job(s) the worker had not finished are settled as failed", file=sys.stderr, flush=True)
-    if not repo or not (Path(repo) / "bbox").exists():
+    if not repo or not (Path(repo) / "dgo").exists():
         print(f"door: no office checkout at {repo!r} — the job door takes no jobs here", file=sys.stderr, flush=True)
         if once:
             return

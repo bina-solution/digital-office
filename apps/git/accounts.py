@@ -1,6 +1,6 @@
 """git — the ACCOUNT plane: every git account is an instance in the credential plane.
 
-The design is the platform's, not this app's (ai/context/platform-service-contract.md §1): a
+The design is the platform's, not this app's (context/dgo/platform-service-contract.md §1): a
 connection is an account, and the vault — `platform-base/connections` — is the ONE copy of it. This
 module is the only place that talks to that vault, so "where does a token live" has exactly one
 answer in this app: not here.

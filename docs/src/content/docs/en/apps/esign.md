@@ -7,11 +7,11 @@ description: "A document goes out for signature with one link, the signer signs,
 
 «Signatures» (`esign`) sends a document for signature with one link. The signer signs in a minute, and the signed copy is kept in [Files](/en/apps/drive), under `/Signatures/<date>/`. It is off in a new install, and is in the «Signatures» tile in the «Business» group.
 
-Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./bbox run` brings it up:
+Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./dgo run` brings it up:
 
 ```bash
-./bbox apps enable esign
-./bbox run
+./dgo apps enable esign
+./dgo run
 ```
 
 ## Envelope, link, password
@@ -27,12 +27,12 @@ Turn it on from the apps screen, which goes all the way, or from the command lin
 
 | Command | What it does |
 |---|---|
-| `./bbox esign new "<file.pdf>" --to "<name>"` | A new envelope, and prints the link. `--password` adds a password, `--days N` sets the expiry, `--page` and `--box` the place of the signature |
-| `./bbox esign list` | What went out for signature, and where it stands |
-| `./bbox esign show <id>` | The state, the log, and whether the chain is still intact |
-| `./bbox esign link <id>` | A new link. The previous one dies |
-| `./bbox esign cancel <id>` | Closes the link. The envelope stays, signed or not |
-| `./bbox esign flow` | The last ten events, then what happens now |
+| `./dgo esign new "<file.pdf>" --to "<name>"` | A new envelope, and prints the link. `--password` adds a password, `--days N` sets the expiry, `--page` and `--box` the place of the signature |
+| `./dgo esign list` | What went out for signature, and where it stands |
+| `./dgo esign show <id>` | The state, the log, and whether the chain is still intact |
+| `./dgo esign link <id>` | A new link. The previous one dies |
+| `./dgo esign cancel <id>` | Closes the link. The envelope stays, signed or not |
+| `./dgo esign flow` | The last ten events, then what happens now |
 
 ## What the signature proves
 

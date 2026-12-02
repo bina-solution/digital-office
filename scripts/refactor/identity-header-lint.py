@@ -10,7 +10,7 @@ WHY THIS EXISTS. AGENTS.md rule 8: before an interface is tightened, every calle
 MECHANICALLY — by a gate, not by `grep` — because a hand survey silently misses whatever its pattern
 misses and reports the miss as "no callers found". The interface here is the `X-authentik-*` header
 family, and it is about to be tightened in the largest way available: item `core-006` replaces
-authentik with a Go forward-auth service (`ai/context/core-go-forward-auth.md`; it is optimisation
+authentik with a Go forward-auth service (`context/private/docs/core-go-forward-auth.md`; it is optimisation
 phase 2 — authentik is 1132 MB across 4 containers, 24% of the platform's RAM,
 `packaging/OPTIMISATION.md:39,45`). On the day the family stops being produced by authentik, every
 consumer the manifests never named loses its identity SILENTLY — an app that reads no username falls
@@ -20,7 +20,7 @@ page comes back (`git`, `bina-ds`). Nothing in this directory enumerated them: G
 which is the right question for `sql` and the wrong one for a header.
 
 THE GAP THIS GATE WAS WRITTEN FOR. Measured 2026-10-09, on the survey behind
-`ai/context/core-go-forward-auth.md` §1.5: 24 files named the family, **10 of them runtime** — 7
+`context/private/docs/core-go-forward-auth.md` §1.5: 24 files named the family, **10 of them runtime** — 7
 readers and 3 producers/rewriters — while the `identity` capability graph in the manifests admitted
 **three** consumers (`apps/my-docs` and `platform-base/console` require it, `platform-base/traefik`
 wants it). A 3-vs-10 gap: a swap planned from the capability graph moves three files and breaks five.
@@ -268,14 +268,14 @@ CHECKER_DIRS: dict[str, str] = {
         "a QA driver — it opens the running office from OUTSIDE in a real browser and injects a "
         "synthetic identity so it can reach every declared route without a human login; it serves "
         "nothing, is routed nowhere, and no manifest can declare it",
-    # one FILE, not its directory: research_notes/ holds other tools, and a paper's folder is no place for a service
-    "research_notes/DGO paper 2026-11-19/short/cap.py":
+    # one FILE, not its directory: context/private/research/ holds other tools, and a paper's folder is no place for a service
+    "context/private/research/DGO paper 2026-11-19/short/cap.py":
         "a film and screenshot client for DGO-2045's short — it opens the running office from OUTSIDE through "
         "Chrome's DevTools and injects the office's synthetic proof identity, as scripts/ui-coverage/ does; it "
         "serves nothing, is routed nowhere, and no manifest can declare it",
     # one FILE, not its directory: scripts/ops/ also holds host tools that are code paths
     "scripts/ops/edge-bypass-probe.sh":
-        "a security probe (DGO-1656, `bbox security probe`) — sent from a PEER office, it forges the family "
+        "a security probe (DGO-1656, `dgo security probe`) — sent from a PEER office, it forges the family "
         "on purpose to prove this office's edge strips or refuses every copy; it serves nothing, is routed "
         "nowhere, and no manifest can declare it",
 }

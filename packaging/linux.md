@@ -22,7 +22,7 @@ hardcodes the version rather than reading the environment.
 discovers **zero** routers, and every `*.localhost` host 404s — presenting as a hundred unrelated
 test failures rather than as one version incompatibility.
 
-So there is no workaround: the stack requires **Docker 28.x**. `bbox baseline` P0 now fails fast
+So there is no workaround: the stack requires **Docker 28.x**. `dgo baseline` P0 now fails fast
 rather than warning, and `CLAUDE.md` documents it. For packaging this is a hard preflight in the
 installer, not a warning — and it raises the stakes on the real fix, which is moving to a traefik
 whose docker provider negotiates the API version. That change needs validation across every route

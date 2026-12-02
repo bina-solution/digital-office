@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_harness_fallback — `bbox agent --office <x>` reaches a linked office whose agent door is not served,
+"""test_harness_fallback — `dgo agent --office <x>` reaches a linked office whose agent door is not served,
 through its harness on the link's app door, and never sends a message twice (r030-204, DGO-1228).
 
     python3 scripts/bbox_agent/test_harness_fallback.py
@@ -204,7 +204,7 @@ class Suite(unittest.TestCase):
                 rc[0] = cli.main(argv)
         t = threading.Thread(target=go, daemon=True)
         t.start(); t.join(limit)
-        self.assertFalse(t.is_alive(), f"`bbox agent {' '.join(args)}` did not return within {limit}s")
+        self.assertFalse(t.is_alive(), f"`dgo agent {' '.join(args)}` did not return within {limit}s")
         return rc[0], out.getvalue(), err.getvalue()
 
     def methods(self):

@@ -49,7 +49,7 @@ PATCHES = [
         # Upstream drops a profile's launch lock in its cleanup — while the request that is cleaning up
         # still holds it. Any client that arrives during that wake gets a NEW lock and launches a SECOND
         # Chrome on the same profile, which never binds CDP and holds the new lock for the whole launch
-        # wait. Measured 2026-11-17 13:32:47: a wake from idle sleep plus one `bbox b42 tab list` → two
+        # wait. Measured 2026-11-17 13:32:47: a wake from idle sleep plus one `dgo b42 tab list` → two
         # launches, CDP blocked, the CDP watchdog killed cloakserve, the container restarted (DGO-1921).
         "a profile's launch lock is never dropped while it is held",
         "        self._locks.pop(key, None)\n",

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: speech-health — the transcriber: the model's state, the queue's depth, the limits:  ./bbox apitools speech-health
+#: speech-health — the transcriber: the model's state, the queue's depth, the limits:  ./dgo apitools speech-health
 # Pipes the app's own CLI (apps/apitools/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

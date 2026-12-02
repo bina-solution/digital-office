@@ -6,7 +6,7 @@
 #
 # The hand-off is faked: a copy of bbox in a scratch tree whose packaging/macos/engine.sh records when each call
 # starts and ends (scripts/ is the real one, linked). Checks:
-#   * two `bbox project-pln tasks …` at once run one after the other, never together;
+#   * two `dgo project-pln tasks …` at once run one after the other, never together;
 #   * another verb — and another project-pln verb — is never held behind a work-item call;
 #   * a call that cannot get its turn in time exits 75, says so, and sends nothing;
 #   * a caller that gives up while it waits takes its place in the queue with it: nothing runs later for nobody;
@@ -20,14 +20,14 @@ ok() { printf 'PASS  %s\n' "$1"; }
 no() { printf 'FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 TMP="$(mktemp -d)"; trap 'rm -rf "${TMP}"' EXIT
 T="${TMP}/tree"; mkdir -p "${T}/packaging/macos"
-cp "${ROOT}/bbox" "${T}/bbox"; ln -s "${ROOT}/scripts" "${T}/scripts"
+cp "${ROOT}/dgo" "${ROOT}/bbox" "${T}/"; ln -s "${ROOT}/scripts" "${T}/scripts"   # the command and its alias, until cli-108
 LOG="${TMP}/calls.log"; : > "${LOG}"
-# the fake hand-off: `engine.sh exec -- ./bbox <verb> [<project-pln verb>] <tag> [rc]` — holds a second, exits [rc]
+# the fake hand-off: `engine.sh exec -- ./dgo <verb> [<project-pln verb>] <tag> [rc]` — holds a second, exits [rc]
 cat > "${T}/packaging/macos/engine.sh" <<'SH'
 #!/usr/bin/env bash
-shift 3                                   # exec -- ./bbox
+shift 3                                   # exec -- ./dgo
 [ "$1" = project-pln ] && shift           # the app…
-shift                                     # …and its verb (or the bbox verb)
+shift                                     # …and its verb (or the dgo verb)
 tag="${1:-}"; rc="${2:-0}"
 echo "start ${tag} $(perl -MTime::HiRes=time -e 'printf "%.3f", time')" >> "${CALLS_LOG}"
 sleep 1
@@ -39,9 +39,9 @@ at() { awk -v w="$1" -v t="$2" '$1 == w && $2 == t {print $3}' "${LOG}"; }
 before() { awk -v a="$1" -v b="$2" 'BEGIN{exit !(a != "" && b != "" && a < b)}'; }
 
 # 1. two work-item calls at once: the second starts after the first ends
-bash "${T}/bbox" project-pln tasks A & a=$!
+bash "${T}/dgo" project-pln tasks A & a=$!
 sleep 0.2
-bash "${T}/bbox" project-pln tasks B & b=$!
+bash "${T}/dgo" project-pln tasks B & b=$!
 wait "${a}" "${b}"
 if before "$(at end A)" "$(at start B)" || [ "$(at end A)" = "$(at start B)" ]; then
   ok "two work-item calls at once run one after the other (A ended $(at end A), B started $(at start B))"
@@ -51,22 +51,22 @@ fi
 
 # 2. another verb, and another project-pln verb, are not held behind a work-item call
 : > "${LOG}"
-bash "${T}/bbox" project-pln tasks P & p=$!
+bash "${T}/dgo" project-pln tasks P & p=$!
 sleep 0.3
-bash "${T}/bbox" status S & s=$!
-bash "${T}/bbox" project-pln plan Q & q=$!
+bash "${T}/dgo" status S & s=$!
+bash "${T}/dgo" project-pln plan Q & q=$!
 wait "${p}" "${s}" "${q}"
 if before "$(at start S)" "$(at end P)" && before "$(at start Q)" "$(at end P)"; then
-  ok "\`bbox status\` and \`bbox project-pln plan\` are not held behind a work-item call"
+  ok "\`dgo status\` and \`dgo project-pln plan\` are not held behind a work-item call"
 else
   no "a verb that is not \`tasks\` waited for the work-item call: $(tr '\n' ' ' < "${LOG}")"
 fi
 
 # 3. no turn in time: exit 75, said, nothing sent
 : > "${LOG}"
-bash "${T}/bbox" project-pln tasks H & h=$!
+bash "${T}/dgo" project-pln tasks H & h=$!
 sleep 0.3
-out="$(BBOX_PLANE_LOCK_WAIT=0 bash "${T}/bbox" project-pln tasks L 2>&1)"; rc=$?
+out="$(BBOX_PLANE_LOCK_WAIT=0 bash "${T}/dgo" project-pln tasks L 2>&1)"; rc=$?
 wait "${h}"
 if [ "${rc}" -eq 75 ] && printf '%s' "${out}" | grep -q "already locked" && [ -z "$(at start L)" ]; then
   ok "a call that cannot get its turn exits 75, says so, and sends nothing"
@@ -76,9 +76,9 @@ fi
 
 # 4. a caller that gives up while it waits: nothing runs later for it
 : > "${LOG}"
-bash "${T}/bbox" project-pln tasks H & h=$!
+bash "${T}/dgo" project-pln tasks H & h=$!
 sleep 0.3
-bash "${T}/bbox" project-pln tasks K & k=$!
+bash "${T}/dgo" project-pln tasks K & k=$!
 sleep 0.3
 kill "${k}" 2>/dev/null; wait "${k}" 2>/dev/null
 wait "${h}"; sleep 1.5
@@ -86,8 +86,8 @@ wait "${h}"; sleep 1.5
   || no "the call of a caller that gave up ran later anyway: $(tr '\n' ' ' < "${LOG}")"
 
 # 5. the call's own status comes back
-bash "${T}/bbox" project-pln tasks R 3 >/dev/null 2>&1; rc=$?
-[ "${rc}" -eq 3 ] && ok "the call's own exit status comes back through the lock (3)" || no "the call exited 3, bbox said ${rc}"
+bash "${T}/dgo" project-pln tasks R 3 >/dev/null 2>&1; rc=$?
+[ "${rc}" -eq 3 ] && ok "the call's own exit status comes back through the lock (3)" || no "the call exited 3, dgo said ${rc}"
 
 [ "${fails}" -eq 0 ] && echo "test_bbox_plane_lock: all passed" || echo "test_bbox_plane_lock: ${fails} failed"
 exit "$([ "${fails}" -eq 0 ] && echo 0 || echo 1)"

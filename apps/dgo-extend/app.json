@@ -134,7 +134,11 @@
     }
   },
   "cli": {
-    "alias": "dgo",
-    "fallback": "state"
+    "alias": "link",
+    "fallback": "link",
+    "was": {
+      "alias": "dgo",
+      "fallback": "state"
+    }
   }
 }

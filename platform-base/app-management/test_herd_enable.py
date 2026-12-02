@@ -1,7 +1,7 @@
 """test_herd_enable — the apps screen does not switch on, by one press, an app the herd runs on another office (DGO-579).
 
 On 2026-10-14 a second office browser was started on vps1 while the herd's one — every sign-in, in one profile — was
-the HP's. `bbox apps enable` asks the herd file first since 9521487b; this holds the screen's door, app-management's
+the HP's. `dgo apps enable` asks the herd file first since 9521487b; this holds the screen's door, app-management's
 `POST /api/apps/<id>/enable`, on a temp checkout (the guard and herd_home beside it, herd.yaml, .env):
   * an app the herd runs elsewhere, not running here, is refused (409) naming where it runs — nothing is started;
   * `{"anyway": true}` (what the screen sends after asking the person) starts it;

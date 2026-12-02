@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #: mint chat's session secret into .env, once — a cookie signed with a public default can be forged (DGO-1221)
-# prepare — apps/chat's bring-up step, run by `bbox run` before the containers start (bbox names no app).
+# prepare — apps/chat's bring-up step, run by `dgo run` before the containers start (dgo names no app).
 #
 #   CHAT_SESSION_SECRET  the key chat signs its session cookies with (compose hands it in as SESSION_SECRET).
 #       Unset, chat fell back to the default written in its own source (src/config.js), which is public: anyone

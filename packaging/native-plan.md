@@ -203,7 +203,7 @@ unchanged**):
   traefik-native.yml     ← file-provider routes for native services (see below)
 ```
 
-`bbox reconcile` converges both: `docker compose up -d` for one lane, `systemctl daemon-reload &&
+`dgo reconcile` converges both: `docker compose up -d` for one lane, `systemctl daemon-reload &&
 systemctl restart <changed units>` for the other. Dispositions map 1:1 — enabled=`enable --now`,
 disabled=`disable --now`, archived=disable + remove binaries, keep data. Generations/rollback
 already archive `.generated/` wholesale, so they cover the units for free.

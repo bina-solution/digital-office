@@ -70,6 +70,20 @@
       "service": [
         "browser42-task-runner"
       ]
+    },
+    {
+      "id": "slot:web_login",
+      "required": false,
+      "service": [
+        "browser42-task-runner"
+      ]
+    },
+    {
+      "id": "slot:secret",
+      "required": false,
+      "service": [
+        "browser42-task-runner"
+      ]
     }
   ],
   "contributes": {
@@ -87,8 +101,8 @@
         "probe": {
           "type": "present"
         },
-        "now": "Type the account ONCE, here — user + password. `bbox b42 task login <slug> facebook` then leases it from the credential plane under the task runner's own container identity, types it into the page over CDP and never prints, journals or returns it: the agent that drives the browser says which SITE, never which secret. Because it is re-derived at every login, it survives a container recreate, an image rebuild and a profile wipe — the three events that used to cost the owner a re-login. Companion keys: BROWSER42_LOGIN_FACEBOOK_USER (the email/phone) and an optional BROWSER42_LOGIN_FACEBOOK_URL. The lease is granted only to the `browser42-task-runner` service, which is what the `service` field on this app's connections[] entry pins down.",
-        "wizard": "fill שם משתמש + סיסמה once; then sign in from the browser task: bbox b42 task login <slug> facebook"
+        "now": "Type the account ONCE, here — user + password. `dgo b42 task login <slug> facebook` then leases it from the credential plane under the task runner's own container identity, types it into the page over CDP and never prints, journals or returns it: the agent that drives the browser says which SITE, never which secret. Because it is re-derived at every login, it survives a container recreate, an image rebuild and a profile wipe — the three events that used to cost the owner a re-login. Companion keys: BROWSER42_LOGIN_FACEBOOK_USER (the email/phone) and an optional BROWSER42_LOGIN_FACEBOOK_URL. The lease is granted only to the `browser42-task-runner` service, which is what the `service` field on this app's connections[] entry pins down.",
+        "wizard": "fill שם משתמש + סיסמה once; then sign in from the browser task: dgo b42 task login <slug> facebook"
       },
       {
         "id": "browser42-totp-facebook",
@@ -99,7 +113,7 @@
         "probe": {
           "type": "present"
         },
-        "now": "The second step of the Facebook sign-in, passed by the office itself. Paste the TOTP secret ONCE — the otpauth:// URI an authenticator exports, or the base32 key Facebook shows under «אימות דו-שלבי → אפליקציית אימות»; connections validates it on write (RFC 6238, totp.py) and keeps it in the vault only — export and lease skip the kind, so no container ever holds it. When the login page asks for a code, `bbox b42 task login <slug> facebook` asks the plane for the CURRENT code (GET /api/totp/browser42-totp-facebook, gated to the `browser42-task-runner` service this entry names) and types it: no agent, log, journal or response carries the secret or the code. Without this row the login stops with a NAMED refusal (`needs_totp_secret`) that carries the handoff link to the live view, where a human finishes the step.",
+        "now": "The second step of the Facebook sign-in, passed by the office itself. Paste the TOTP secret ONCE — the otpauth:// URI an authenticator exports, or the base32 key Facebook shows under «אימות דו-שלבי → אפליקציית אימות»; connections validates it on write (RFC 6238, totp.py) and keeps it in the vault only — export and lease skip the kind, so no container ever holds it. When the login page asks for a code, `dgo b42 task login <slug> facebook` asks the plane for the CURRENT code (GET /api/totp/browser42-totp-facebook, gated to the `browser42-task-runner` service this entry names) and types it: no agent, log, journal or response carries the secret or the code. Without this row the login stops with a NAMED refusal (`needs_totp_secret`) that carries the handoff link to the live view, where a human finishes the step.",
         "wizard": "סוד ה-TOTP מתוך «אימות דו-שלבי → אפליקציית אימות» — paste the otpauth:// URI or the base32 key once; from then on the browser passes the second step by itself"
       },
       {
@@ -128,7 +142,7 @@
         "probe": {
           "type": "present"
         },
-        "now": "The owner types the office's Google account ONCE, here (DGO-1825). The address is fixed (accounts.google.com). `bbox b42 task login <slug> google` signs the office browser in: the task runner — the ONLY service this value is revealed to (`reveal_to`, verified by container id) — leases it at the moment of typing and types it into Google's own page, and the profile keeps the session. It is never written into the browser's password store (a page the agent drives could read that store); the value is never printed, answered or logged.",
+        "now": "The owner types the office's Google account ONCE, here (DGO-1825). The address is fixed (accounts.google.com). `dgo b42 task login <slug> google` signs the office browser in: the task runner — the ONLY service this value is revealed to (`reveal_to`, verified by container id) — leases it at the moment of typing and types it into Google's own page, and the profile keeps the session. It is never written into the browser's password store (a page the agent drives could read that store); the value is never printed, answered or logged.",
         "wizard": "כתובת Gmail + סיסמה, פעם אחת; הדפדפן של הלשכה ממלא אותן בעצמו"
       }
     ]
@@ -150,7 +164,7 @@
       },
       "module": {
         "name": "דפדפן הלשכה",
-        "icon": "monitor",
+        "icon": "browser",
         "desc": "דפדפן ענן חי לאוטומציה ו-QA",
         "group": "עבודה וקבצים",
         "order": 260,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_bbox_run_contract.py — how `bbox run` ends and what `bbox apps disable` stops (DGO-995).
+"""test_bbox_run_contract.py — how `dgo run` ends and what `dgo apps disable` stops (DGO-995).
 
 Runs the two bash tests that read the real functions out of bbox and scripts/lib.sh:
     scripts/test_bbox_run_verdict.sh   «up.» / «up, with problems» / «NOT up» exit 3, the old contract, targeted runs,

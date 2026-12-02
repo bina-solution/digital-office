@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta name="referrer" content="no-referrer"/>
+<meta name="robots" content="noindex"/>
+<title>סודות · הדבקת סוד</title>
+<!-- A PICKUP (DGO-2757, msg 2609): one slot's page — open, paste, save. Served by the vault (app.py «A PICKUP»), which
+     writes the office's palette into the line below from its own screen's block, so this page names no colour. -->
+<style>
+:root{--font:"Segoe UI",system-ui,-apple-system,"Noto Sans Hebrew","Assistant",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+/*TOKENS*/
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:16px;line-height:1.5;direction:rtl;
+  -webkit-font-smoothing:antialiased;min-height:100vh}
+.wrap{max-width:460px;margin:0 auto;padding:20px 16px 40px}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:18px}
+.brand .mk{width:34px;height:34px;border-radius:10px;background:var(--olive);color:var(--olive-ink);display:grid;
+  place-items:center;font-size:17px;box-shadow:var(--shadow)}
+.brand b{font-size:18px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 16px;box-shadow:var(--shadow)}
+.ask{font-size:13px;color:var(--muted);margin:0 0 4px}
+h1{font-size:20px;line-height:1.35;margin:0 0 14px;overflow-wrap:anywhere}
+label{display:block;font-size:14px;font-weight:600;margin-bottom:6px}
+.field{display:flex;gap:8px}
+input{flex:1;min-width:0;font-family:var(--mono);font-size:16px;direction:ltr;text-align:left;padding:12px;
+  border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
+input:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(--accent-soft)}
+.eye{min-width:48px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);
+  font-family:inherit;font-size:13px;cursor:pointer}
+.save{display:block;width:100%;margin-top:14px;min-height:48px;border:none;border-radius:11px;background:var(--accent);
+  color:var(--accent-ink);font-family:inherit;font-size:17px;font-weight:700;cursor:pointer}
+.save:disabled{opacity:.55;cursor:default}
+.note{font-size:13px;color:var(--muted);margin:14px 0 0}
+.until{font-size:12.5px;color:var(--muted);margin-top:10px}
+.msg{border-radius:12px;padding:14px;margin-top:14px;font-size:15px}
+.msg.ok{background:var(--ok-soft);color:var(--olive-d);border:1px solid var(--olive-line)}
+.msg.bad{background:var(--danger-soft);color:var(--plum-d);border:1px solid var(--plum-line)}
+.msg b{display:block;font-size:17px;margin-bottom:2px}
+[hidden]{display:none!important}
+</style>
+<body>
+<main class="wrap">
+  <div class="brand"><span class="mk" aria-hidden="true">🔑</span><b>סודות</b></div>
+  <section class="card" id="form" hidden>
+    <p class="ask">הלשכה מבקשת סוד:</p>
+    <h1 id="label"></h1>
+    <label for="value">מדביקים כאן ושומרים</label>
+    <div class="field">
+      <input id="value" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+             inputmode="text" aria-describedby="note"/>
+      <button class="eye" id="eye" type="button" aria-pressed="false">הצג</button>
+    </div>
+    <button class="save" id="save" type="button" disabled>שמירה</button>
+    <p class="note" id="note">נשמר רק בסודות של הלשכה. לא מוצג שוב, ואף סוכן לא רואה אותו: הוא נמסר רק לשירות שמשתמש בו.</p>
+    <p class="until" id="until"></p>
+  </section>
+  <div class="msg ok" id="done" hidden><b>נשמר ✓</b>הסוד בסודות של הלשכה, והעבודה ממשיכה לבד. אפשר לסגור את הדף.</div>
+  <div class="msg bad" id="err" hidden></div>
+</main>
+<script>
+const S = /*STATE*/;
+const $ = (id) => document.getElementById(id);
+function fail(text) { const e = $("err"); e.textContent = text; e.hidden = false; }
+if (S.ok) {
+  $("label").textContent = S.label || "";
+  if (S.expires_at) $("until").textContent = "הקישור בתוקף עד " + new Date(S.expires_at * 1000).toLocaleString("he-IL",
+    {dateStyle: "short", timeStyle: "short"}) + ", ולשמירה אחת.";
+  $("form").hidden = false;
+  $("value").focus();
+} else {
+  fail("הקישור הזה כבר לא פעיל: כבר שמרו בו, או שעבר הזמן שלו. אפשר לבקש מהלשכה קישור חדש.");
+}
+$("value").addEventListener("input", () => { $("save").disabled = !$("value").value.trim(); $("err").hidden = true; });
+$("eye").addEventListener("click", () => {
+  const shown = $("value").type === "text";
+  $("value").type = shown ? "password" : "text";
+  $("eye").textContent = shown ? "הצג" : "הסתר";
+  $("eye").setAttribute("aria-pressed", String(!shown));
+});
+$("save").addEventListener("click", async () => {
+  const value = $("value").value.trim();
+  if (!value) return;
+  $("save").disabled = true; $("save").textContent = "שומר…"; $("err").hidden = true;
+  try {
+    const r = await fetch(location.pathname, {method: "POST", credentials: "same-origin", cache: "no-store",
+      headers: {"content-type": "application/json", "accept": "application/json"}, body: JSON.stringify({value})});
+    const a = await r.json().catch(() => ({}));
+    if (r.ok && a.ok) {
+      $("value").value = ""; $("form").hidden = true; $("done").hidden = false;
+      return;
+    }
+    if (r.status === 410) { $("form").hidden = true; $("value").value = ""; }
+    fail(a.error || "הסוד לא נשמר. אפשר לנסות שוב.");
+  } catch (e) {
+    fail("אין חיבור ללשכה כרגע, והסוד לא נשמר. אפשר לנסות שוב.");
+  }
+  $("save").disabled = false; $("save").textContent = "שמירה";
+});
+</script>
+</body>
+</html>

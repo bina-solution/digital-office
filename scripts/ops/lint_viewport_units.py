@@ -32,7 +32,7 @@ from pathlib import Path
 
 # The report below is written with non-ASCII marks, and a Windows console on the ANSI codepage
 # (cp1255 on a Hebrew install) raises UnicodeEncodeError on the first one — turning a gate that
-# had something to say into a traceback. Same fix, same reason, as .claude/hooks/work-left.py.
+# had something to say into a traceback. Same fix, same reason, as scripts/claude-hooks/work-left.py.
 for _s in (sys.stdout, sys.stderr):
     try:
         _s.reconfigure(encoding="utf-8", errors="replace")

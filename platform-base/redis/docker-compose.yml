@@ -2,7 +2,7 @@
 # refactor; merged here so this app owns its complete definition.
 services:
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     deploy:
       resources:
         limits:
@@ -58,7 +58,7 @@ services:
     - 'yes'
     volumes:
     # its dump (n8n's queue and caches, the flow streams, authentik's sessions): in the DGO folder's data/redis/data
-    # (DGO-2019; it was the volume redis_data, moved once by `bbox run`) — claimed by hooks/backup, which carries no
+    # (DGO-2019; it was the volume redis_data, moved once by `dgo run`) — claimed by hooks/backup, which carries no
     # key by design (stale locks and job ids), and re-proves that at every export
     - ../../data/redis/data:/data
     networks:

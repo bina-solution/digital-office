@@ -59,6 +59,10 @@ hosts:
   domains:            {env: DOMAINS_BASE_URL,          local: domains.localhost,           auth: authentik, tier: first_party}
   # [2026-11-08] the InterNIC provider of domains (DGO-1473): the session, the account's domains, a zone
   domain-internic:    {env: DOMAIN_INTERNIC_BASE_URL,  local: domain-internic.localhost,   auth: authentik, tier: first_party}
+  # [2026-11-25] the Zoom provider of «פגישות» (DGO-2364): the key's state, the account's recordings, what happened
+  meet-zoom:          {env: MEET_ZOOM_BASE_URL,        local: meet-zoom.localhost,         auth: authentik, tier: first_party}
+  # …and Zoom's own client in the office (the same app, on demand): one stream, Zoom's window
+  zoom-desktop:       {env: MEET_ZOOM_DESKTOP_BASE_URL, local: meet-zoom-desktop.localhost, auth: authentik, tier: third_party}
   computers:          {env: COMPUTERS_BASE_URL,        local: computers.localhost,         auth: authentik, tier: first_party}
   # [2026-10-21] the security app (DGO-890): who comes in, what goes out, the bans — embedded at /a/security/
   security:           {env: SECURITY_BASE_URL,         local: security.localhost,          auth: authentik, tier: first_party}
@@ -131,6 +135,9 @@ hosts:
   dgo-cloud:          {env: DGO_CLOUD_BASE_URL,        local: dgo-cloud.localhost,         auth: none,      tier: first_party}
   # [2026-11-18] «קבוצת בינה סולושנס», the company at a glance (DGO-1974): a framed tile in «עסק», behind the sign-in
   bs-group:           {env: BS_GROUP_BASE_URL,         local: bs-group.localhost,          auth: authentik, tier: first_party}
+  openmontage:        {env: OPENMONTAGE_BASE_URL,      local: openmontage.localhost,       auth: authentik, tier: first_party}
+  # [2026-11-25] «עזריה בקבוצה», the office's group and Azaria in it (DGO-2504): a framed tile in «תקשורת», behind the sign-in
+  azaria-group:       {env: AZARIA_GROUP_BASE_URL,     local: azaria-group.localhost,      auth: authentik, tier: first_party}
 
 # ── apps that live INSIDE the console shell ─────────────────────────────────
 # The console is the product. A user never visits my-docs.localhost — they open the console and
@@ -171,13 +178,13 @@ single_view:
   # per window (`#/m/concurrency/w/<hours>`), so its extractor in inventory.py counts the timeline AND
   # the window instead of declaring one screen.
   browser42:          {path: "/view/", title: "Browser42 — תצוגת דפדפן חי"}
-  hello-bina:         {path: "/", title: "שלום בינה — אפליקציית דוגמה"}
+  hello-bina:         {path: "/", title: "שלום לשכה — אפליקציית דוגמה"}
   # [2026-10-22] Obsidian's own app (Ignis): one screen, the vault — its notes are the owner's, not views
   obsidian:           {path: "/", title: "אובסידיאן — הכספת"}
-  # [2026-10-31] CAD (DGO-1076): one stream, FreeCAD's window; its families are addressed by `./bbox cad`
+  # [2026-10-31] CAD (DGO-1076): one stream, FreeCAD's window; its families are addressed by `./dgo cad`
   cad:                {path: "/", title: "מודלים תלת־ממד — FreeCAD"}
   # [2026-10-31] Bina Claude (DGO-1074): one stream each — the Claude Desktop app's pixels, and a TTY. Their
-  # screens are inside the software they stream; the sessions are addressed by `./bbox bina-claude sessions`.
+  # screens are inside the software they stream; the sessions are addressed by `./dgo bina-claude sessions`.
   claude:             {path: "/", title: "קלוד דסקטופ — אפליקציית Claude"}
   # [2026-11-11] the office's Android phone (DGO-1797 pkg 11): one screen — since 2026-11-13 the app's own
   # (server/screen/index.html: the state, start/stop, the live display), its probe in inventory.py. The phone's
@@ -188,6 +195,10 @@ single_view:
   # One page, no router: the smell probe over its own index.html is empty, and its probe in inventory.py
   # keeps it so
   domain-internic:    {path: "/", title: "אינטרניק — הדומיינים והרשומות ב-InterNIC"}
+  # [2026-11-25] the Zoom provider (DGO-2364): one page, no router (a selected recording is `?rec=`, data)
+  meet-zoom:          {path: "/", title: "זום — ההקלטות של החשבון וכניסתן ל«פגישות»"}
+  # [2026-11-25] Zoom's own client (DGO-2364): one stream, Zoom's window; its meetings are addressed by Zoom itself
+  zoom-desktop:       {path: "/", title: "זום דסקטופ — תוכנת Zoom בלשכה"}
   # [2026-11-10] the wrapped chat clients (DGO-1264): one stream each; their screens are the vendor's own.
   element:            {path: "/", title: "אלמנט — הלקוח הרשמי של Element"}
   signal:             {path: "/", title: "סיגנל — הלקוח הרשמי של Signal"}

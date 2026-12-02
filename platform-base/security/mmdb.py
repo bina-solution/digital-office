@@ -8,7 +8,7 @@ tree, decodes the record, and caches answers per network. It reads DB-IP's free 
 (CC BY 4.0 — the UI credits them) and any other file in the same format.
 
     db = Reader('/data/geo/dbip-city-lite.mmdb')
-    db.get('93.184.216.5')  -> {'city': {...}, 'country': {...}, 'location': {...}, ...} | None
+    db.get('93.184.216.1')  -> {'city': {...}, 'country': {...}, 'location': {...}, ...} | None
 """
 from __future__ import annotations
 
@@ -95,6 +95,48 @@ class Reader:
             value, _ = self._decode(self._data_start + offset, base=self._data_start)
             return value, depth
         raise MMDBError("invalid tree: ran out of bits inside the tree")
+
+    def networks(self, keep) -> list:
+        """Every network whose record `keep(record)` accepts, IPv4 then IPv6, adjacent ones merged: the
+        same answer a lookup of each of its addresses would give, read the other way round. It walks the
+        whole search tree — the city edition is ~14M nodes, about a minute of one core — so a caller runs
+        it in the background and keeps the answer. Many networks share one record (a city), so each
+        record is decoded and judged once. In an IPv6 database the IPv4 space is the subtree under
+        ::/96; it is walked as IPv4, and skipped wherever the IPv6 walk meets it again (::ffff:0:0/96 and
+        2002::/16 point at the same node)."""
+        verdict: dict = {}
+
+        def accepted(node: int) -> bool:
+            off = (node - self.node_count) - 16
+            v = verdict.get(off)
+            if v is None:
+                rec, _ = self._decode(self._data_start + off, base=self._data_start)
+                v = verdict[off] = bool(keep(rec))
+            return v
+
+        def walk(start: int, bits: int, skip: int) -> list:
+            found, stack = [], [(start, 0, 0)]
+            while stack:
+                node, depth, prefix = stack.pop()
+                if node == self.node_count or (skip >= 0 and depth and node == skip):
+                    continue
+                if node > self.node_count:
+                    if accepted(node):
+                        found.append((prefix << (bits - depth), depth))
+                    continue
+                if depth >= bits:
+                    raise MMDBError("invalid tree: ran out of bits inside the tree")
+                stack.append((self._record(node, 1), depth + 1, (prefix << 1) | 1))
+                stack.append((self._record(node, 0), depth + 1, prefix << 1))
+            return found
+
+        v4 = [ipaddress.IPv4Network(n) for n in walk(self._ipv4_start, 32, -1)]
+        out = list(ipaddress.collapse_addresses(v4))
+        if self.ip_version == 6:
+            skip = self._ipv4_start if self._ipv4_start < self.node_count else -1
+            v6 = [ipaddress.IPv6Network(n) for n in walk(0, 128, skip)]
+            out += list(ipaddress.collapse_addresses(v6))
+        return out
 
     def get(self, ip: str):
         try:

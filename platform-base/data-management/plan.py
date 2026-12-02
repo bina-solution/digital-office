@@ -23,9 +23,10 @@ DECL_PREFIX = "declarations/"     # the office's state file and outbox (deployme
 
 def _vol_short(rel):
     """volumes/<short>.tar.gz, volumes/<short>.HANDLED and volumes/<short>.SHARED (another app's volume, DGO-1510)
-    all name the same volume."""
+    all name the same volume — as do volumes/<short>.in-place and volumes/<short>.CACHE of a nightly backup's archive
+    (deployment-archive.py FILES IN PLACE: read in place, or a cache left out)."""
     base = rel[len(VOL_PREFIX):]
-    for suffix in (".tar.gz", ".HANDLED", ".SHARED", ".tar"):
+    for suffix in (".tar.gz", ".HANDLED", ".SHARED", ".in-place", ".CACHE", ".tar"):
         if base.endswith(suffix):
             return base[: -len(suffix)]
     return base

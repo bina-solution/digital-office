@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: events <id> — one document's audit trail:  ./bbox my-docs events <id>
+#: events <id> — one document's audit trail:  ./dgo my-docs events <id>
 # Pipes the app's own CLI (apps/my-docs/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

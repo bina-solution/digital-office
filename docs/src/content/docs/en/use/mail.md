@@ -27,7 +27,7 @@ All the mailboxes appear in the «Accounts» menu. The mailbox you chose in one 
 1. **The mailboxes, and the default:**
 
    ```bash
-   ./bbox mail profile list
+   ./dgo mail profile list
    ```
 
    The mailbox marked with `*` is the default.
@@ -35,7 +35,7 @@ All the mailboxes appear in the «Accounts» menu. The mailbox you chose in one 
 2. **The newest mail in a mailbox:**
 
    ```bash
-   ./bbox mail -p <mailbox> inbox 5
+   ./dgo mail -p <mailbox> inbox 5
    ```
 
    Without a number: ten.
@@ -43,7 +43,7 @@ All the mailboxes appear in the «Accounts» menu. The mailbox you chose in one 
 3. **Search:**
 
    ```bash
-   ./bbox mail -p <mailbox> find "from:bank" 5
+   ./dgo mail -p <mailbox> find "from:bank" 5
    ```
 
    The search is written in Gmail's search language.
@@ -51,7 +51,7 @@ All the mailboxes appear in the «Accounts» menu. The mailbox you chose in one 
 4. **One message:**
 
    ```bash
-   ./bbox mail -p <mailbox> read <id>
+   ./dgo mail -p <mailbox> read <id>
    ```
 
 `-p` chooses a mailbox by its address, name or id.
@@ -59,8 +59,8 @@ All the mailboxes appear in the «Accounts» menu. The mailbox you chose in one 
 ## Mark and label
 
 ```bash
-./bbox mail -p <mailbox> mark <id> starred
-./bbox mail -p <mailbox> tag <id> +<label>
+./dgo mail -p <mailbox> mark <id> starred
+./dgo mail -p <mailbox> tag <id> +<label>
 ```
 
 Marking and labelling change the mailbox itself, in Gmail too. A command that writes does not run without `-p`, so that it does not write to a mailbox you did not choose.
@@ -76,8 +76,8 @@ The addresses' domain is `MAIL_DOMAIN` in `.env`.
 ## How to check it worked
 
 ```bash
-./bbox mail profile list
-./bbox mail -p <mailbox> inbox 1
+./dgo mail profile list
+./dgo mail -p <mailbox> inbox 1
 ```
 
 What you will see: the mailbox you connected, and the latest message in it.

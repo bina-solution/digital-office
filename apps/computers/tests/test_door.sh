@@ -14,11 +14,12 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "${HERE}/../../.." && pwd)"
 # ON THE CI, ONLY WHEN WHAT IT TESTS CHANGED SINCE THE LAST GREEN (scripts/ci/since_green.py; DGO-2123). It was the
-# line's slowest suite, 195–313 s of G72 on batches 112–115. What it tests: the door hook and the lib.sh it runs on
-# (the only two files its throwaway checkout holds), and onboard's executable bit. Only the rule's own NOT RUN line
-# skips; anything else (no python, a broken call, a crash) runs the suite.
+# line's slowest suite, 195–313 s of G72 on batches 112–115. What it tests: the door hook and what it runs — lib.sh and
+# the shared network's reader, scripts/shared-network (DGO-2368: the hook asks it the network's name) — the only files
+# its throwaway checkout holds, and onboard's executable bit. Only the rule's own NOT RUN line skips; anything else (no
+# python, a broken call, a crash) runs the suite.
 said="$(python3 "${REPO}/scripts/ci/since_green.py" "${REPO}" apps/computers/hooks/door apps/computers/hooks/onboard \
-  scripts/lib.sh apps/computers/tests/test_door.sh 2>/dev/null)"
+  scripts/lib.sh scripts/shared-network apps/computers/tests/test_door.sh 2>/dev/null)"
 case "${said}" in "NOT RUN "*) printf '%s\n' "${said}"; exit 1 ;; esac
 IMAGE="${1:-$(docker ps --filter 'name=^computers-' --format '{{.Image}}' | head -1)}"
 [ -n "${IMAGE}" ] || { echo "no image: pass one (a Debian with ssh-keygen)"; exit 2; }
@@ -64,7 +65,8 @@ done
 # repo <name> [.env lines…] — a minimal checkout the hook runs from
 repo() {
   mkdir -p "${T}/$1/scripts" "${T}/$1/apps/computers/hooks"
-  cp "${REPO}/scripts/lib.sh" "${T}/$1/scripts/"; cp "${REPO}/apps/computers/hooks/door" "${T}/$1/apps/computers/hooks/"
+  cp "${REPO}/scripts/lib.sh" "${REPO}/scripts/shared-network" "${T}/$1/scripts/"
+  cp "${REPO}/apps/computers/hooks/door" "${T}/$1/apps/computers/hooks/"
   { printf 'DEPLOYMENT_NAME=t\n'; shift; for l in "$@"; do printf '%s\n' "${l}"; done; } > "${T}/$1/.env"
 }
 repo r; repo office 'COMPUTERS_LOCAL_USER=office'
@@ -189,7 +191,7 @@ DOOR_SUBNETS="" door install >/dev/null 2>&1; echo "rc=$?"
 check "no subnets: reported" "rc=1" "${out}"
 check "no subnets: nothing written" "wrote nothing" "${out}"
 
-# 8. the gateway is not on this machine (bbox run from inside a container): nothing written, not an error
+# 8. the gateway is not on this machine (dgo run from inside a container): nothing written, not an error
 out="$(in_box r '
 DOOR_GATEWAY=10.254.254.1 door install 2>&1 | sed "s/^.*\] //"; echo "rc=${PIPESTATUS[0]}"
 [ -e /root/.ssh/authorized_keys ] && echo "wrote something" || echo "wrote nothing"

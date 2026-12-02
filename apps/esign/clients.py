@@ -1,7 +1,7 @@
 """The three places a signing lands besides the app's own volume: «קבצים», «התראות», and the stream.
 
 Each is one HTTP call to a service of this office, each is *allowed to fail* — the signature is the
-product, the copy and the notice are not — and each failure is recorded on the envelope so `bbox esign
+product, the copy and the notice are not — and each failure is recorded on the envelope so `dgo esign
 retry <id>` can finish the job instead of anyone guessing.
 """
 from __future__ import annotations

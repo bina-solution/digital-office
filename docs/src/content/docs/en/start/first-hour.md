@@ -11,7 +11,7 @@ The office's agent, «Bina», found the file when you asked.
 ## Before you start
 
 - An installed, running office: [Start — choose a computer](/en/start), then [After the install](/en/start/after-install).
-- The first administrator already created, through the one-time link `./bbox run` printed ([After the install](/en/start/after-install), step 2). You need the name and password you chose there.
+- The first administrator already created, through the one-time link `./dgo run` printed ([After the install](/en/start/after-install), step 2). You need the name and password you chose there.
 - A small file to upload, for example the PDF of an invoice.
 - For «Bina»: a key for a language-model service. The agent knows three connections: DeepSeek, OpenAI and Anthropic. The key is yours, and it is an outside service.
 
@@ -31,8 +31,8 @@ The office's agent, «Bina», found the file when you asked.
    From the terminal, the same in two commands. The first records the decision, the second brings the app up:
 
    ```bash
-   ./bbox apps enable drive
-   ./bbox run
+   ./dgo apps enable drive
+   ./dgo run
    ```
 
    What you will see: a «Files» tile in the centre.
@@ -44,7 +44,7 @@ The office's agent, «Bina», found the file when you asked.
    From the terminal:
 
    ```bash
-   ./bbox drive put ./doc.pdf /Documents/
+   ./dgo drive put ./doc.pdf /Documents/
    ```
 
    What you will see: the file in the folder's list.
@@ -66,12 +66,12 @@ The office's agent, «Bina», found the file when you asked.
    From the terminal you can check the same answer without the agent:
 
    ```bash
-   ./bbox drive find doc
+   ./dgo drive find doc
    ```
 
 ## Cleaning up
 
-Want to turn «Files» off? `./bbox apps disable drive`, then `./bbox run`. The files are kept.
+Want to turn «Files» off? `./dgo apps disable drive`, then `./dgo run`. The files are kept.
 
 ## What you have now
 

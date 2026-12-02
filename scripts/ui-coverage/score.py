@@ -11,7 +11,7 @@ It is a DIAGNOSTIC, not a grade of taste: it cannot see whether a screen is plea
 whether it is intact and consistent. That is exactly the part of "looks perfect everywhere"
 that can be automated, and it is the part that regresses silently today.
 
-Dimensions (see ai/context/ui-program-plan.md §1):
+Dimensions (see context/private/docs/ui-program-plan.md §1):
    layout      25  the document is not wider than its frame; nothing is painted past the edge
    clipping    15  no content is cut off inside a box with no scrollbar
    touch       10  interactive targets are big enough for the pointer in use
@@ -185,7 +185,7 @@ def main() -> int:
         profile = "desktop"
     results, source = load_results(data)
     if not results:
-        print(f"no capture results in {data} — run `bbox ui-map` first")
+        print(f"no capture results in {data} — run `dgo ui-map` first")
         return 2
 
     scored = []

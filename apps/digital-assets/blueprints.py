@@ -35,7 +35,7 @@ KIND_ALIASES = {"rich-text": "richtext"}
 #: per item and language, each a richtext slot `content.<type>.<slug>.<lang>`. Its body, when it has
 #: been written, is a markdown file beside the blueprints (`content/<type>/<slug>.<lang>.md`, front
 #: matter + body) so the image carries it and a review reads it as a diff. The types and their shapes
-#: are ai/context/seo/style-guide.md's.
+#: are context/dgo/seo/style-guide.md's.
 CONTENT_TYPES = ("article", "tutorial", "post", "news", "report")
 CONTENT_LANGS = ("he", "en")
 CONTENT_DIR = DIR / "content"

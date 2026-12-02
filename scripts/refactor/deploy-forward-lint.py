@@ -40,7 +40,7 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-ROOTS = ["bbox", "scripts", "apps", "platform-base", "platform", "packaging"]
+ROOTS = ["dgo", "scripts", "apps", "platform-base", "platform", "packaging"]
 SKIP_PARTS = {"node_modules", "tests", "test", "__pycache__", "blueprint", "fixtures", "vendor", "legacy"}
 SUFFIXES = {".py", ".sh", ".mjs", ".js", ".go", ""}
 TEST_FILE = re.compile(r"(^test_|_test\.|\.test\.|selftest)")
@@ -54,7 +54,6 @@ MOVE = re.compile(
 GUARD = "merge-base --is-ancestor"
 EXEMPT = {
     "apps/sites/runtime.py": "a published site's OWN repository, rebuilt from its branch; not an office",
-    "scripts/ci-publish-e2e-results": "CI's results branch in a throwaway clone; not an office",
     "scripts/refactor/deploy-forward-lint.py": "this gate (its patterns and its own test repository)",
 }
 
@@ -103,7 +102,10 @@ def dcx_wiring(lib: str) -> list[str]:
     if not m:
         return ["scripts/lib.sh: no dcx() found"]
     body, bad = m.group(1), []
-    g, a, r = body.find('deploy_ledger_gate "$@"'), body.find('compose_admit "$@"'), body.find('deploy_ledger_record "$@"')
+    g, a = body.find('deploy_ledger_gate "$@"'), body.find('compose_admit "$@"')
+    # the record is of what was ASKED: since 1a5a1ca28 (DGO-2129) dcx keeps its arguments in `asked`, because
+    # the «when-idle» split rewrites "$@" before the record — either spelling records the whole command
+    r = max(body.find('deploy_ledger_record "$@"'), body.find('deploy_ledger_record "${asked[@]}"'))
     if g < 0:
         bad.append("scripts/lib.sh: dcx() does not call deploy_ledger_gate")
     elif a >= 0 and g > a:

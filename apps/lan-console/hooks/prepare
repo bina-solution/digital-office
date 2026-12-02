@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #: prepare — the console's name on the LAN, and its sign-in: the office's forward-auth users, read by lan-signin
 #
-# Run by `bbox run` before the services start (run_app_hooks), and by hand as `./bbox lan-console prepare`
+# Run by `dgo run` before the services start (run_app_hooks), and by hand as `./dgo lan-console prepare`
 # after LAN_ADDRESS or LAN_PORT changes. The console answers on a NAME (DGO-1126): LAN_DOMAIN, written here
 # from the address when .env has none (`192.168.16.100` → `192-168-16-100.sslip.io`, the same default the
 # compiler takes, platform/manager/reconcile.py lan_name). The sign-in is lan-signin (docker-compose.yml): the

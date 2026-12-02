@@ -202,7 +202,7 @@
         "what_they_say": "Home-lab tours (CasaOS, Umbrel, Coolify) in English, none for a business and none in Hebrew.",
         "our_difference": "A business's whole office, in Hebrew, on one machine, linked to the others — shot from the real office."
       },
-      "facts_used": ["one command `./bbox run`", "Hebrew console on phone, tablet, desktop", "linked offices (FACTS)"]
+      "facts_used": ["one command `./dgo run`", "Hebrew console on phone, tablet, desktop", "linked offices (FACTS)"]
     },
     {
       "id": "x01",

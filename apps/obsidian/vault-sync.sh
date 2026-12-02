@@ -3,8 +3,8 @@
 #
 #   vault-sync.sh --generated <dir> --vault <dir>
 #
-# The compiler renders the vault; this puts it in place. It runs at every `bbox run`
-# (apps/obsidian/hooks/prepare) and on demand (`./bbox obsidian sync`), so its behaviour is a rule and
+# The compiler renders the vault; this puts it in place. It runs at every `dgo run`
+# (apps/obsidian/hooks/prepare) and on demand (`./dgo obsidian sync`), so its behaviour is a rule and
 # not a convenience. Four promises, in the order they matter:
 #
 #   1. A NOTE A PERSON EDITED IS NEVER OVERWRITTEN. Left alone, reported (`skip-edited`), printed in the
@@ -118,7 +118,7 @@ if [ ! -f "$VAULT/Notes/README.md" ]; then
 
 מה שכן נכתב אוטומטית יושב ב-`Office/`, `Architecture/`, `Apps/` ו-`Herd/` (לשכה של העסק בלבד),
 וכל פתק כזה מתחיל ב-`generated: true` ונוקב במקור שלו. רוצים לשנות פתק כזה? ערכו את המקור בריפו —
-הפתק כאן ייווצר מחדש בכל `bbox run`.
+הפתק כאן ייווצר מחדש בכל `dgo run`.
 NOTE
 fi
 if [ ! -f "$VAULT/Operatives/README.md" ]; then

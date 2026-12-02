@@ -1,0 +1,51 @@
+# openmontage — the office's video studio: OpenMontage (AGPL-3.0, upstream untouched in the image) + its screen.
+# One container: the screen/API on 8770, and the tools an agent runs inside it (`./dgo openmontage …`, AGENT.md).
+# Its store is data/openmontage/work: projects, captures, renders. OPENMONTAGE_WORK_DIR moves it to a disk of its own
+# (the Dell: /mnt/dgo-data/dgo/openmontage/work, the 97 GB disk beside the 93%-full system disk, as ollama's models).
+services:
+  openmontage:
+    image: openmontage:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    pull_policy: missing
+    container_name: openmontage-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: openmontage
+    restart: unless-stopped
+    # a render is Chrome Headless Shell ×2 (REMOTION_CONCURRENCY) and ffmpeg: it needs a real /dev/shm
+    shm_size: 1gb
+    environment:
+      - REMOTION_CONCURRENCY=${OPENMONTAGE_CONCURRENCY:-2}
+      - OPENMONTAGE_PORT=8770
+    volumes:
+      - ${OPENMONTAGE_WORK_DIR:-../../data/openmontage/work}:/work
+      # the office's own files, read-only from the folder (as ollama's front): a fix to them is live on a restart,
+      # without rebuilding the 4.8 GB image that holds upstream and its runtimes
+      - ./server.py:/opt/dgo/server.py:ro
+      - ./om.py:/opt/dgo/om.py:ro
+      - ./capture.mjs:/opt/dgo/capture.mjs:ro
+      - ./providers.json:/opt/dgo/providers.json:ro
+      - ./static:/opt/dgo/static:ro
+    deploy:
+      resources:
+        limits:
+          cpus: '3'
+          memory: 6g
+        reservations:
+          cpus: '0.05'
+          memory: 128M
+    networks: [traefik-network]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8770/healthz',timeout=5)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+networks:
+  traefik-network:
+    external: true

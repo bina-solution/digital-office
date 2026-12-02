@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+#: enter-link [address] — a one-time link (15 minutes) that signs the browser opening it in as the office's agent, no password: dgo forward-auth enter-link https://console.<domain>/
+# enter-link — the office's agent passes the sign-in without a password (DGO-2623, platform-base/forward-auth/enter.go).
+#
+# The owner, 2026-11-27: «Make sure there is a clear way to pass the login by creating a link that dosent require a
+# password … i dont want to hear you say again i cant login to the system you are developing». So an agent that must SEE
+# a screen — to prove a link opens before it hands it out, to take its picture — runs this on the office that serves
+# the screen (the hub's console: on vps1, `dgo via vps1 forward-auth enter-link …`), opens the printed link in its own
+# browser, and is signed in as `agent` (an admin of the office whose password does not exist). The code is printed only
+# here, on the office's own machine; the service keeps its SHA-256 alone; 15 minutes, once, at most 5 live.
+#
+#   dgo forward-auth enter-link                                       → https://auth.<domain>/enter?go=1&code=…
+#   dgo forward-auth enter-link https://console.<domain>/#/m/git      → … &rd=… (where the browser lands)
+set -euo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+args=(-enter-link)
+[ -n "${1:-}" ] && args+=(-enter-rd "$1")
+out="$("${REPO_ROOT}/scripts/dc" run --rm --no-deps -T forward-auth "${args[@]}" 2>&1 | tr -d '\r' | tail -n 2 || true)"
+case "${out}" in
+  *"/enter?go=1&code="*) printf '[forward-auth] %s\n' "${out//$'\n'/$'\n'[forward-auth] }" ;;
+  *) echo "[forward-auth] no sign-in link: ${out##*-enter-link: }" >&2; exit 1 ;;
+esac

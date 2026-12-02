@@ -1,0 +1,6 @@
+#!/command/with-contenv bash
+# apps/meet: the recorder takes what the meeting providers offer (jibri/pull.py, DGO-2364), an s6 longrun beside
+# Jibri (s6-overlay v3, /etc/s6-overlay/s6-rc.d/61-meet-pull, listed in user/contents.d). The directory and its
+# marker are bind-mounted read-only; s6-rc compiles them at boot. Dies → restarted. With no provider app on the
+# office, or MEET_PULL_SECONDS=0, it asks nothing and places nothing.
+exec python3 -u /usr/local/bin/meet-pull.py

@@ -51,8 +51,8 @@ const rd = run(FULL, "read", { file_path: "/workspace/office/apps/project-pln/pl
 check(rd.name === "read" && JSON.parse(rd.arguments).file_path.endsWith("office.yaml"), "a read of a checkout file → untouched");
 const gl = run(FULL, "glob", { path: "/workspace/office" });
 check(gl.name === "glob", "glob (a reading tool that names `path`) → untouched");
-const bash = run(FULL, "bash", { command: "./bbox project-pln tasks comment DGO-908 --comment hi" });
-check(bash.name === "bash" && JSON.parse(bash.arguments).command.startsWith("./bbox project-pln"), "bash (an errand is a command) → not confined");
+const bash = run(FULL, "bash", { command: "./dgo project-pln tasks comment DGO-908 --comment hi" });
+check(bash.name === "bash" && JSON.parse(bash.arguments).command.startsWith("./dgo project-pln"), "bash (an errand is a command) → not confined");
 const tk = run(FULL, "ticket", { title: "x" });
 check(tk.name === "ticket", "a tool that names no file → not this guard's");
 // 3. any other tool that names a file: every file it names must be under the roots

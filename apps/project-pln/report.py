@@ -30,7 +30,7 @@ import yaml
 import yaml.reader
 
 try:
-    import fcntl          # every office runs bbox on Linux or macOS (Windows through WSL)
+    import fcntl          # every office runs dgo on Linux or macOS (Windows through WSL)
 except ImportError:       # a test run on Windows itself: one writer, no lock
     fcntl = None
 
@@ -41,7 +41,7 @@ TITLE_MAX = 200
 
 HEADER = """\
 # apps/project-pln/plans/reports-{office}.yaml — the reports made through the {office} office's agent.
-# `./bbox project-pln report --said` (or `report '<words>'`) adds one here and applies it at once
+# `./dgo project-pln report --said` (or `report '<words>'`) adds one here and applies it at once
 # (hooks/report, report.py). One file per office, so two offices' reports never meet in a merge; each key
 # names its office and its second, so none is ever used twice. Like every plan: data in the repo,
 # rendered into Plane, never deleted.

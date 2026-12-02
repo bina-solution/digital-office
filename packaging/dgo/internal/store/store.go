@@ -1,4 +1,4 @@
-// Package store is the app store's signed static index — step 9 of ai/context/dgo-architecture-2026.md
+// Package store is the app store's signed static index — step 9 of context/dgo/dgo-architecture-2026.md
 // (Plane DGO-599): `dgo index build`, `dgo index verify` and `dgo index install --dry-run`.
 //
 // ONE TOP-LEVEL WORD. Everything here hangs under `index`, which no app id, cli.alias or bbox verb
@@ -6,7 +6,7 @@
 // reaches it today through the hand-off to bbox — a store verb by that name would take it away.
 //
 // WHAT AN INDEX IS. Static files, served by any CDN, any mirror or a USB stick — no compute on the
-// install path, the one firm conclusion of ai/context/research/package-registry.md:
+// install path, the one firm conclusion of context/private/docs/research/package-registry.md:
 //
 //	https://apps.net.digital-office.co.il/v1/index.json         every installable app, and what the platform provides
 //	https://apps.net.digital-office.co.il/v1/index.sig.json     its signature: the dgo-app-index document {site, version, sha256, size}

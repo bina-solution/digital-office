@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DGO Extend — after the stack is up (`bbox run`'s last step, run_app_hooks onboard).
+# DGO Extend — after the stack is up (`dgo run`'s last step, run_app_hooks onboard).
 #
 # AN IDENTITY ON THE FIRST RUN. `hooks/prepare` mints the office's keys before anything is built, and
 # minting needs this app's image (identity.py + openssl) — so on a genuinely fresh machine the first
@@ -15,6 +15,6 @@ fi
 if bash "${REPO_ROOT}/apps/dgo-extend/hooks/identity" mint >/dev/null 2>&1; then
   echo "[dgo] this office's identity: $(bash "${REPO_ROOT}/apps/dgo-extend/hooks/identity" fingerprint 2>/dev/null)"
 else
-  echo "[dgo] note: the identity could not be minted — pairing and joining will say so (bbox dgo identity mint)"
+  echo "[dgo] note: the identity could not be minted — pairing and joining will say so (dgo link identity mint)"
 fi
 exit 0

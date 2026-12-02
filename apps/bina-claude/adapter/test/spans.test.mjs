@@ -181,7 +181,7 @@ test("the window: a transcript last written before it is never opened", () => {
   assert.equal(s.stats.opened, 1);
 });
 
-test("a desktop session is named by the app: its title, and the id `bbox agent` knows it by", () => {
+test("a desktop session is named by the app: its title, and the id `dgo agent` knows it by", () => {
   const h = home();
   write(h, "hhhhhhhh", [promptRec(0, "hi"), answer(1, "hello")], { mtimeS: 1 });
   const names = new Map([["hhhhhhhh", { id: "local_1234abcd", title: "בדיקת דיסק" }]]);

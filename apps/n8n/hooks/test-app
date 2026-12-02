@@ -2,7 +2,7 @@
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 
-# test-app — live workflow testing + execution diagnosis behind `bbox n8n test|plan|exec`,
+# test-app — live workflow testing + execution diagnosis behind `dgo n8n test|plan|exec`,
 # powered by the vendored n8nac facade against the local instance (127.0.0.1:5678 is published
 # loopback-only by the n8n compose). Exit semantics are n8nac's, DESIGNED for agents:
 #   Class A (missing credentials/model)      -> exit 0: inform the user, do NOT block
@@ -24,18 +24,18 @@ VERB="${1:-}"; shift || true
 case "${VERB}" in test|plan|exec|verify) ;; *) echo "usage: test-app test|plan|exec|verify ..." >&2; exit 2 ;; esac
 
 API_KEY="$(read_env N8N_API_KEY)"
-[ -n "${API_KEY}" ] || { echo "Error: N8N_API_KEY not in .env yet — run any 'bbox n8n push <app>' once (it mints one)." >&2; exit 1; }
+[ -n "${API_KEY}" ] || { echo "Error: N8N_API_KEY not in .env yet — run any 'dgo n8n push <app>' once (it mints one)." >&2; exit 1; }
 
 # The n8nac facade keeps its workspace state in cwd — pinned to tooling/ (gitignored) so it is
 # one per checkout and survives nothing it shouldn't. Idempotent re-setup on every call is
 # cheaper than detecting staleness.
 N8NAC="${TOOLING}/node_modules/n8nac/dist/index.js"
 [ -f "${N8NAC}" ] || N8NAC="$(ls "${HOME}/.cache/bbox-n8n-tooling"/*/node_modules/n8nac/dist/index.js 2>/dev/null | head -1)"
-[ -n "${N8NAC}" ] && [ -f "${N8NAC}" ] || { echo "Error: toolchain not installed — run any 'bbox n8n code' verb once." >&2; exit 1; }
+[ -n "${N8NAC}" ] && [ -f "${N8NAC}" ] || { echo "Error: toolchain not installed — run any 'dgo n8n code' verb once." >&2; exit 1; }
 export N8NAC_TELEMETRY_DISABLED=1
 cd "${TOOLING}"
 # v4 workspace environment, created idempotently on every call (cheaper than staleness checks).
-# The env's workflows-path is a scratch dir — n8nac's own pull/push is never used (bbox owns
+# The env's workflows-path is a scratch dir — n8nac's own pull/push is never used (dgo owns
 # sync); only the live verbs (test/executions/verify) ride this env.
 mkdir -p .n8nac-workspace
 node "${N8NAC}" env add local --base-url http://127.0.0.1:5678 --workflows-path .n8nac-workspace >/dev/null 2>&1 || true

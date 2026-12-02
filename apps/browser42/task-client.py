@@ -15,7 +15,7 @@ timeout = int(os.environ.get("BROWSER42_TASK_CLIENT_SECONDS", "340"))
 request_id = os.environ.get("BROWSER42_REQUEST_ID") or uuid.uuid4().hex
 headers = {"Content-Type": "application/json"}
 # The runner's own token (DGO-1152): this client runs inside the runner's container (`docker exec`, from
-# `bbox b42 task`), where the runner minted it into AGENT_TOKEN_FILE.
+# `dgo b42 task`), where the runner minted it into AGENT_TOKEN_FILE.
 try:
     with open(os.environ.get("AGENT_TOKEN_FILE") or "/nonexistent", encoding="utf-8") as fh:
         token = fh.read().strip()

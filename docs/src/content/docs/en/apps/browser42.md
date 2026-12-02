@@ -11,11 +11,11 @@ It is for administrators only, off in a new install, and is in the «The office'
 
 **It is heavy:** six containers, with limits of about 3.7 GB together. On a computer with little memory, think before you turn it on.
 
-Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./bbox run` brings it up:
+Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./dgo run` brings it up:
 
 ```bash
-./bbox apps enable browser42
-./bbox run
+./dgo apps enable browser42
+./dgo run
 ```
 
 ## It acts in the owner's name
@@ -28,11 +28,11 @@ Turn it on from the apps screen, which goes all the way, or from the command lin
 
 | Command | What it does |
 |---|---|
-| `./bbox b42 page <url>` | Opens a page, returns its text, and closes |
-| `./bbox b42 shot <url>` | Opens a page, captures it, and closes |
-| `./bbox b42 tab list` | The open tabs |
-| `./bbox b42 logins sessions` | Which sites the browser is signed in to |
-| `./bbox b42 sleep status` | The browser sleeps when there is no work. `wake` wakes it |
+| `./dgo b42 page <url>` | Opens a page, returns its text, and closes |
+| `./dgo b42 shot <url>` | Opens a page, captures it, and closes |
+| `./dgo b42 tab list` | The open tabs |
+| `./dgo b42 logins sessions` | Which sites the browser is signed in to |
+| `./dgo b42 sleep status` | The browser sleeps when there is no work. `wake` wakes it |
 
 ## What only the owner does
 

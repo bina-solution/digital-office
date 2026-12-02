@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+#: channel — the office's Telegram group in one look (the account, the relay, the answering session, the desk):  ./dgo telegram channel status [--json]
+# Exit 0 works · 1 something waits · 2 down — for a health round (DGO-2501). The group is azaria-group's now (DGO-2504):
+# this verb asks it, so the channel has ONE grader in one app (apps/azaria-group/server/grade.py) — the same line the
+# health round reads in every office.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in
+  status) shift ;;
+  ""|-h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;;
+  *) say "channel: only «status» — ./dgo telegram channel status [--json]"; exit 2 ;;
+esac
+# Where azaria-group is not running (an office that has not taken it yet) the verb still answers — down, and how to
+# switch it on — never a compose error, whose exit 1 would read as «works, something waits» (the second reader, DGO-2504).
+dgo_select_engine || true
+DN="$(read_env_value DEPLOYMENT_NAME)"
+if [ "$(docker inspect -f '{{.State.Running}}' "azaria-group-${DN:-bina-deployment}" 2>/dev/null)" != "true" ]; then
+  say "telegram · ❌ the group's status comes from azaria-group, which is not running here — switch it on: ./dgo apps enable azaria-group"
+  exit 2
+fi
+exec "${REPO_ROOT}/dgo" azaria-group status "$@"

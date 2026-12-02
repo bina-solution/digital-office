@@ -21,7 +21,7 @@ Then, with no curation, no pair map and no way for the two sides to drift:
 
 WHY THIS EXISTS
 ---------------
-The sim renders 43 panels to digital-office/sim/ui-map/<profile>/NN.png. `./bbox ui-map`
+The sim renders 43 panels to digital-office/sim/ui-map/<profile>/NN.png. `./dgo ui-map`
 (scripts/ui-coverage/capture.py) renders a DIFFERENT, differently-named set of screens off
 manifest.yaml — each app on its own host, its own recipe, its own name. Pairing the two therefore
 needed the curated 29-entry map in pixel-diff.yaml, and 14 sim panels had no live counterpart at all.

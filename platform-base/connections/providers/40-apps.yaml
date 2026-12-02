@@ -179,6 +179,16 @@
   probe: {type: present}
   wizard: "guided capture"
 
+- id: zai-key
+  title: GLM (Z.ai) API key
+  kind: text-secret
+  env: ZAI_API_KEY
+  # consumers: DERIVED from each app\'s connections[] (see catalog()) — do not author
+  optional: true
+  now: "vault -> bina-ds (its glm and glm-coding pi-ai routes read ZAI_API_KEY per request; set on Azaria's providers sheet, msg 2597)"
+  probe: {type: present}
+  wizard: "guided capture"
+
 # REMOVED — `jina-key`: its one stated consumer was librechat, which is not an app here (no
 # apps/librechat, no container), and JINA_API_KEY is referenced nowhere else. openai-key and
 # anthropic-key below pass the same test — openhands reads both.
@@ -219,4 +229,4 @@
   now: "minted by apps/dgo-extend when a link is declared; the consuming office holds the token and
         the serving office holds the grant, so revoking a link is removing one instance and one line
         of a declaration — and it is enforced on the receiving side, not by the token alone."
-  wizard: "automatic (bbox dgo link add / the connect screen); no secret is ever pasted by hand"
+  wizard: "automatic (dgo link add / the connect screen); no secret is ever pasted by hand"

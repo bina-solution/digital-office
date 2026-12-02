@@ -8,7 +8,7 @@ talks to the control plane's own API on 127.0.0.1.
     room <id>                does this machine have room for the app (cpu, memory)
     job <id>                 the progress or result of the app's last enable or move — the calls that
                              run as a job (gone after a restart)
-    catalog                  the signed local catalog index (`bbox catalog build`), when this office
+    catalog                  the signed local catalog index (`dgo catalog build`), when this office
                              has built one; the apps this office can switch on are in `apps`
     office                   this office's own record
 

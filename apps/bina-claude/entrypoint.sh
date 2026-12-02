@@ -15,8 +15,8 @@ mkdir -p "${HOME}" "${STATE}"
 DUID="${BINA_CLAUDE_DESKTOP_PUID:-1000}"; DGID="${BINA_CLAUDE_DESKTOP_PGID:-1000}"
 mkdir -p /data/desktop && chown "${DUID}:${DGID}" /data/desktop
 
-# The action token of the agent.v1 door: minted once, root-only, read by `bbox agent` through the engine
-# (AGENT_TOKEN_FILE), never an .env value — the contract's rule (ai/context/agent-contract.md).
+# The action token of the agent.v1 door: minted once, root-only, read by `dgo agent` through the engine
+# (AGENT_TOKEN_FILE), never an .env value — the contract's rule (context/dgo/agent-contract.md).
 TOKEN_FILE="${AGENT_TOKEN_FILE:-${STATE}/api-token}"
 if [ ! -s "${TOKEN_FILE}" ]; then
   umask 077
@@ -38,14 +38,14 @@ You run inside the digital office (DGO) of this machine, in the desktop app of \
 is its checkout, \`/workspace/office\` — work there, whatever folder this session opened in; its entry
 file is \`/workspace/office/AGENTS.md\`. Read it before you change anything, and keep its
 non-negotiables (production, \`./scripts/dc\` never bare \`docker compose\`, explain a dangerous command
-first, commit only on this office's own branch). \`./bbox\` and \`./scripts/dc\` run here: this app has
+first, commit only on this office's own branch). \`./dgo\` and \`./scripts/dc\` run here: this app has
 the office's docker.
 
 The other agents of the office are a CLI away:
-- Azaria (bina-ds): \`./bbox agent list\`, \`./bbox agent new -F "<text>"\`, \`./bbox agent send <id> "<text>"\`
-- yourself, as other callers see you: \`./bbox agent --app ${APP} list\`
-- work items: \`./bbox project-pln tasks show <REF>\`
-- every copy of Claude Desktop on this office, each its own account: \`./bbox apps instance list\`
+- Azaria (bina-ds): \`./dgo agent list\`, \`./dgo agent new -F "<text>"\`, \`./dgo agent send <id> "<text>"\`
+- yourself, as other callers see you: \`./dgo agent --app ${APP} list\`
+- work items: \`./dgo project-pln tasks show <REF>\`
+- every copy of Claude Desktop on this office, each its own account: \`./dgo apps instance list\`
 EOF
 }
 # The desktop's home belongs to the desktop's user, and so does every write into it: as root, a link that

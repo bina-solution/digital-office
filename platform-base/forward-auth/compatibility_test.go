@@ -17,7 +17,7 @@ package main
 // real install id — but each is SHAPED like the row it stands for, because a test against a
 // convenient format proves nothing about the format that is actually in the database. The shapes
 // come from the live office, measured 2026-10-09 (see the migration section of
-// `ai/context/core-go-forward-auth.md` for the commands):
+// `context/private/docs/core-go-forward-auth.md` for the commands):
 //
 //	authentik_core_user.password    4 fields: `pbkdf2_sha256` (13) `720000` (6) salt (22) hash (44)
 //	                                — or `!` + 40 chars, which is "no usable password"

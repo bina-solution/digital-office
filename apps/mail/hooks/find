@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-#: find "<gmail query>" [N] [-p <mailbox>] — a search, one line per message:  ./bbox mail find "from:bank" 5
+#: find "<gmail query>" [N] [-p <mailbox>] — a search, one line per message:  ./dgo mail find "from:bank" 5
 # The app's one door (hooks/cli → apps/mail/cli.py, through apps/mail/operatives/lines.py).
 exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/cli" find "$@"

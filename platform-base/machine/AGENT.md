@@ -3,7 +3,7 @@
 The office machine's numbers: CPU, memory, disk, the containers and their use, what can be cleaned,
 and the power policy. Its screen lives inside «מחשבים» now (the computers app draws it), so it has no
 tile of its own. The `/a/machine/` door stays because the console's power card and
-`bbox computers herd` read it. It reads the host through a read-only mount of `/` and the docker
+`dgo computers herd` read it. It reads the host through a read-only mount of `/` and the docker
 socket.
 
 ## From inside the office network (`http://machine:8080`)
@@ -19,9 +19,9 @@ POST /api/cleanup/<action>   # docker_container_prune | docker_image_prune_dangl
 PUT /api/power/policy        # {lock|lid: {ac|battery: run|sleep}, battery_floor: 5–90, thermal_guard}
 ```
 
-Over a link: `./bbox remote <office> machine /api/overview`. From the shell, the same reads:
-`./bbox machine overview|storage|cleanup-options|power`; they change nothing. The Mac's own engine
-has `./bbox engine power status`.
+Over a link: `./dgo remote <office> machine /api/overview`. From the shell, the same reads:
+`./dgo machine overview|storage|cleanup-options|power`; they change nothing. The Mac's own engine
+has `./dgo engine power status`.
 
 ## Rules
 

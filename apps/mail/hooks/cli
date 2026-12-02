@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 #: «מייל» from the shell — every mailbox of the office (Gmail, the office's own addresses). Reads, and labels:
-#:   ./bbox mail profile list                       every mailbox, and the default (*)
-#:   ./bbox mail -p office@example.com inbox [N]    the newest N in the inbox
-#:   ./bbox mail -p office@example.com find "<gmail query>" [N]   ·   read <message id>
-#:   ./bbox mail -p office@example.com thread <message id>   ·   labels
-#:   ./bbox mail -p office@example.com mark <message id>… starred|important|unread|archived [--off]
-#:   ./bbox mail -p office@example.com tag <message id> +<label>… -<label>…
+#:   ./dgo mail profile list                       every mailbox, and the default (*)
+#:   ./dgo mail -p office@example.com inbox [N]    the newest N in the inbox
+#:   ./dgo mail -p office@example.com find "<gmail query>" [N]   ·   read <message id>
+#:   ./dgo mail -p office@example.com thread <message id>   ·   labels
+#:   ./dgo mail -p office@example.com mark <message id>… starred|important|unread|archived [--off]
+#:   ./dgo mail -p office@example.com tag <message id> +<label>… -<label>…
 #: A write needs -p, once: it never lands in a mailbox nobody named. Sending stays with the screen.
 #
-# The app's one door to the shell (app.json `cli.fallback`): `bbox mail <anything>` and `dgo mail <anything>`
+# The app's one door to the shell (app.json `cli.fallback`): `dgo mail <anything>`
 # that is not a hook of its own lands here, `-p <mailbox>` first or anywhere. apps/mail/cli.py is piped from the
 # checkout (no image rebuild) into the screen's own container when this office runs the mail, else into the
 # credential plane's container (every office has one, on the office network where the link's names resolve)

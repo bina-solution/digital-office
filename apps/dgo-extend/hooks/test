@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bbox dgo test <n>` — the acceptance gate of build phase n (DGO-5).
+# `dgo link test <n>` — the acceptance gate of build phase n (DGO-5).
 #
 # The phase's tests live in tests/phaseN.py and are run against the DECLARED offices, so "phase 1
 # passes" always means "it passes on the offices this office actually declares". No phase argument
@@ -12,7 +12,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 . "${REPO_ROOT}/scripts/lib.sh"
 N="${1:-}"
 if [ -z "${N}" ]; then
-  echo "usage: bbox dgo test <phase> | fresh | pair" >&2
+  echo "usage: dgo link test <phase> | fresh | pair" >&2
   ls "${REPO_ROOT}/apps/dgo-extend/tests"/phase*.py 2>/dev/null | sed 's#.*/phase#  phase #; s#\.py$##' >&2
   echo "  fresh   two brand-new offices (throwaway, this office's own image) through the real pairing API" >&2
   echo "  pair    the same two offices paired through their OWN SCREENS in a browser, recorded to a film" >&2
@@ -33,7 +33,7 @@ if [ "${N}" = "fresh" ]; then
 fi
 # `readiness` — the two checkers that say what a linked office can OPEN of what this one gives it
 # (DGO-553): the words on its card (`static/readiness.js`), and the acceptance verdicts themselves
-# (`./bbox dgo accept --self-test`, which proves the judge both ways against canned facts).
+# (`./dgo link accept --self-test`, which proves the judge both ways against canned facts).
 if [ "${N}" = "readiness" ]; then
   shift || true
   rc=0

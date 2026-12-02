@@ -21,8 +21,8 @@ body:
       options:
         - Linux server (Debian / Ubuntu)
         - Linux laptop or desktop
-        - macOS (./bbox run engine)
-        - Windows (WSL, bbox.cmd)
+        - macOS (./dgo run engine)
+        - Windows (WSL, dgo.cmd)
         - Other · אחר
     validations:
       required: true
@@ -42,7 +42,7 @@ body:
     id: happened
     attributes:
       label: What happened, and what you expected · מה קרה, ומה ציפיתם
-      description: "The real output is best — `./bbox status`, a service's log (`./bbox logs <service>`), or a screenshot · הפלט האמיתי עדיף — status, לוג של שירות, או צילום מסך"
+      description: "The real output is best — `./dgo status`, a service's log (`./dgo logs <service>`), or a screenshot · הפלט האמיתי עדיף — status, לוג של שירות, או צילום מסך"
     validations:
       required: true
   - type: markdown

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -140,6 +141,50 @@ func TestAnOfficeThatNamesAnAdminRefusesEveryoneElse(t *testing.T) {
 		if w.Code != http.StatusOK || strings.Contains(w.Header().Get("X-authentik-groups"), "admins") {
 			t.Errorf("%s at an everyone app = %d, groups %q", name, w.Code, w.Header().Get("X-authentik-groups"))
 		}
+	}
+}
+
+// The agent's own line (enter.go: ensureAgent) names no admin the owner chose: on vps1's file — the owner `-`,
+// AnonymousUser `-` — the line the machine wrote by itself ended the fallback, and every app of the office's admins
+// refused the owner (DGO-2628's follow-up, 2026-11-28). Through the real writer and the real loader.
+func TestTheAgentsOwnLineKeepsTheFallback(t *testing.T) {
+	dir := t.TempDir()
+	good, _ := hashPassword(testPassword)
+	path := dir + "/users"
+	text := "AnonymousUser - - anon - !" + strings.Repeat("x", 40) + "\nakadmin owner@localhost owner 1 - " + good + "\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureAgent(path, dir+"/invites"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := loadUsers(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := st.byName[agentName]; a == nil || !a.admin() || !a.agent() {
+		t.Fatalf("ensureAgent did not write the agent's line as namesAdmin knows it: %+v", a)
+	}
+	s := testServer(t)
+	s.users = st
+	for _, name := range []string{"akadmin", agentName} {
+		w := ask(s, "/auth/traefik/admins", signedIn(t, s, name))
+		if w.Code != http.StatusOK || !headerNames(w.Header().Get("X-authentik-groups"), adminGroup) {
+			t.Fatalf("%s beside the agent's own line = %d, groups %q", name, w.Code, w.Header().Get("X-authentik-groups"))
+		}
+	}
+
+	// A person the owner named `agent`, with a password, is a person: that line names an admin.
+	named := office(t, map[string][]string{"akadmin": nil, agentName: {adminGroup}})
+	named.users.byName[agentName].hash = good
+	if w := ask(named, "/auth/traefik/admins", signedIn(t, named, "akadmin")); w.Code != http.StatusForbidden {
+		t.Fatalf("a bare line beside a person named %q in admins = %d, want 403", agentName, w.Code)
+	}
+	// And an office that names its admins stays named: the agent's line brings no fallback back.
+	both := office(t, map[string][]string{"owner": {adminGroup}, agentName: {adminGroup}, "old-invite": nil})
+	both.users.byName[agentName].unusable = true
+	if w := ask(both, "/auth/traefik/admins", signedIn(t, both, "old-invite")); w.Code != http.StatusForbidden {
+		t.Fatalf("a bare line where the file names an admin and the agent = %d, want 403", w.Code)
 	}
 }
 

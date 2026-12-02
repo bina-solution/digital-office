@@ -13,7 +13,7 @@ folders INDOX watches, where it files successes, where it files failures. Until
   * `scripts/_reg.json` looked authoritative but was untracked, stale, and read by
     nothing. It has been retired.
 
-So a fresh `git clone` + `./bbox run` produced a stack with **no sync_registry row
+So a fresh `git clone` + `./dgo run` produced a stack with **no sync_registry row
 at all**, and every folder id for a deployment existed solely as live DB state on
 one machine. Losing that machine lost the configuration. That is the gap this
 closes.
@@ -23,7 +23,7 @@ THE HARD PART: THE BLOB MIXES CONFIG WITH LIVE RUNTIME STATE
 A registry entry carries both what an operator configured (`pairs`, `connection`,
 `processor_wf`, `enabled`, `batch`) and what the engine wrote back (`last_run`,
 `last_run_execution`, `last_run_url`). A naive seed that wrote whole entries would
-reset run state on every `bbox run` — and on the production VPS it would overwrite
+reset run state on every `dgo run` — and on the production VPS it would overwrite
 the client's live registry with whatever the fixture happened to say.
 
 So convergence is a MERGE, and it is deliberately asymmetric:
@@ -40,7 +40,7 @@ WHY IT NEVER DELETES
 --------------------
 A deployment legitimately carries pipes the fixture does not know about — a pipe
 authored through the Console, a per-site pipe, a load-test pipe mid-run. Deleting
-"anything not in the fixture" would make `bbox run` destroy an operator's work.
+"anything not in the fixture" would make `dgo run` destroy an operator's work.
 Convergence adds and updates; removal stays a deliberate, human act through the
 BFF's DELETE endpoint.
 
@@ -465,7 +465,7 @@ def plan(live, seeds):
 def selftest():
     """Prove the convergence contract with NO stack and NO database.
 
-    `./bbox run` cannot be run from this lane, and re-running it to observe the
+    `./dgo run` cannot be run from this lane, and re-running it to observe the
     fresh-clone path would rebuild a live production stack. The properties that
     matter are properties of the MERGE and the PLAN, so they are provable here —
     against synthetic registry states — which also makes them regression-tested

@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+#: owner-link — mail the first-run link to the client and the project's manager named at install (DGO_OWNER_EMAIL, DGO_MANAGER_EMAIL; or DGO_OWNER_TELEGRAM); prints only where it went:  ./dgo forward-auth owner-link
+# owner-link — the owner's link goes to the owner, not to the terminal of whoever installed (rep-hp-261130-133005).
+#
+#   dgo forward-auth owner-link          send it now (again, when it was sent before)
+#   dgo forward-auth owner-link --once   only when it was not sent yet to these people (hooks/onboard)
+#
+# The owner, msg 2564: «זה התהליך הכי סטאנדארטי בעולם להתקין לשכה ולקבל קישור לניהול שלה»; and the same day, of a new
+# client's server: «always send the first create admin account link via mail to the dgo dev (… the relevant project
+# manager) and the client». An office installed for a client names them at install (install.sh keeps
+# DGO_OWNER_EMAIL / DGO_MANAGER_EMAIL / DGO_OWNER_TELEGRAM in .env; DGO_MANAGER_EMAIL may be a comma-separated list, and
+# the public product has none). hooks/prepare prints nothing where anyone is named, and this sends the link after the
+# stack is up (`dgo run`'s onboard phase) through the office's own senders (owner_link.py: its mail server, or a bot
+# it is given). The link reaches owner_link.py on stdin; what is printed is «sent to person62...@example.com». Where nobody
+# could be reached, it says why and prints the link, as prepare always did.
+#   A code goes to one set of people: when the people named change after it was sent, a NEW code is made first, so a
+# mistyped address that got the old link holds a dead one.
+set -euo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+code_file="${FORWARD_AUTH_FIRST_RUN_FILE:-/var/lib/forward-auth.first-run}"   # prepare's; another only in its test
+sent_file="${code_file}.sent"
+link_py="${REPO_ROOT}/platform-base/forward-auth/owner_link.py"
+sudo=""
+[ "$(id -u)" = 0 ] || sudo=sudo
+once=""
+case "${1:-}" in
+  --once) once=1 ;;
+  "") ;;
+  -h|--help) sed -n '5,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,3\}//'; exit 0 ;;
+  *) echo "usage: dgo forward-auth owner-link [--once]" >&2; exit 2 ;;
+esac
+fa_say() { echo "[forward-auth] $*"; }
+
+. "${REPO_ROOT}/scripts/lib.sh"   # read_env_value
+# .env is the declaration; a run whose .env does not exist yet (a local office's first `dgo run`) has it from install.sh
+named() { local v; v="$(read_env_value "$1")"; printf '%s' "${v:-${!1:-}}"; }
+to_tg="$(named DGO_OWNER_TELEGRAM)"
+emails=()
+IFS=', ' read -r -a emails <<< "$(named DGO_OWNER_EMAIL) $(named DGO_MANAGER_EMAIL)"
+if [ "${#emails[@]}" = 0 ] && [ -z "${to_tg}" ]; then
+  [ -n "${once}" ] && exit 0
+  echo "[forward-auth] nobody is named to send the link to: DGO_OWNER_EMAIL, DGO_MANAGER_EMAIL or DGO_OWNER_TELEGRAM in .env" >&2
+  exit 2
+fi
+masks=()
+for e in "${emails[@]}" ${to_tg:+"${to_tg}"}; do masks+=("--mask=${e}"); done
+to_said="$(python3 "$(npath "${link_py}")" "${masks[@]}")"   # python3 is native (G10)
+
+# the code is root's (prepare keeps it 0600): a sudo that cannot answer here (its password asked for, after a long
+# first run) is said, never read as «no code» — prepare already printed nothing
+if [ -n "${sudo}" ] && ! sudo -n true 2>/dev/null; then
+  fa_say "the owner's link for ${to_said} waits: sudo asks for a password here. Send it with: dgo forward-auth owner-link"
+  [ -n "${once}" ] && exit 0
+  exit 1
+fi
+if ! ${sudo} test -s "${code_file}"; then
+  [ -n "${once}" ] && exit 0
+  fa_say "there is no first-run link to send: this office has its owner, or its first run is not prepared yet (dgo run)"
+  exit 0
+fi
+code="$(${sudo} cat "${code_file}")"
+code_key="$(printf '%s\n' "${code}" | sha256sum | cut -c1-64)"
+to_key="$(printf '%s\n' "${emails[@]}" "${to_tg}" | sha256sum | cut -c1-64)"
+was="$(${sudo} cat "${sent_file}" 2>/dev/null || true)"
+
+# asked of the service itself: does the office have its owner (prepare's question; it builds nothing)
+first_run() {
+  printf '%s\n' "$1" | "${REPO_ROOT}/scripts/dc" run --rm --no-deps -T forward-auth -first-run 2>&1 \
+    | tr -d '\r' | grep -xE 'owner-exists|pending' | tail -n 1 || true
+}
+if [ "${was}" = "${code_key} ${to_key}" ]; then
+  if [ -n "${once}" ]; then
+    fa_say "first run: the owner's link was sent to ${to_said}; again: dgo forward-auth owner-link"
+    exit 0
+  fi
+elif [ "${was%% *}" = "${code_key}" ]; then
+  # this code went to other people: a new one, so the old link dies (the service keeps the new one's hash only)
+  code="$(openssl rand -hex 24)"
+  case "$(first_run "${code}")" in
+    pending) ;;
+    owner-exists) ${sudo} rm -f "${code_file}" "${sent_file}"; fa_say "this office has its owner; there is no link to send"; exit 0 ;;
+    *) fa_say "could not make a new first-run code for the people now named; nothing was sent"; [ -n "${once}" ] && exit 0; exit 1 ;;
+  esac
+  ( umask 077; printf '%s\n' "${code}" | ${sudo} tee "${code_file}" >/dev/null )
+  ${sudo} rm -f "${sent_file}"
+  code_key="$(printf '%s\n' "${code}" | sha256sum | cut -c1-64)"
+  fa_say "the people named changed since the link was sent: a new link was made, and the old one no longer works"
+fi
+if [ -z "${once}" ] && [ "$(first_run "${code}")" = owner-exists ]; then
+  ${sudo} rm -f "${code_file}" "${sent_file}"
+  fa_say "this office has its owner; there is no first-run link to send"
+  exit 0
+fi
+
+proto="$(read_env_value AUTH_PROTOCOL)"
+signin="$(read_env_value FORWARD_AUTH_BASE_URL)"
+console="$(read_env_value CONSOLE_BASE_URL)"
+domain="$(read_env_value DEPLOYMENT_DOMAIN)"
+signin="${signin//\$\{DEPLOYMENT_DOMAIN\}/${domain:-localhost}}"
+console="${console//\$\{DEPLOYMENT_DOMAIN\}/${domain:-localhost}}"
+proto="${proto:-http}"
+mail_domain="$(read_env_value MAIL_DOMAIN)"
+mail_domain="${mail_domain//\$\{DEPLOYMENT_DOMAIN\}/${domain:-localhost}}"
+link="${proto}://${signin:-signin.localhost}/setup?code=${code}&rd=${proto}://${console:-console.localhost}/"
+
+args=("--what=first-run" "--env-file=$(npath "${REPO_ROOT}")/.env" "--repo=$(npath "${REPO_ROOT}")" "--office=$(read_env_value BUSINESS_NAME)"
+      "--from=office@${mail_domain:-${domain:-localhost}}" "--wait=${FORWARD_AUTH_SEND_WAIT:-120}")
+for e in "${emails[@]}"; do args+=("--email=${e}"); done
+[ -z "${to_tg}" ] || args+=("--telegram=${to_tg}")
+rc=0
+out="$(printf '%s\n' "${link}" | python3 "$(npath "${link_py}")" "${args[@]}" 2>&1)" || rc=$?
+printf '%s\n' "${out}" | sed 's/^/[forward-auth] /'
+if [ "${rc}" = 0 ]; then
+  ( umask 077; printf '%s %s\n' "${code_key}" "${to_key}" | ${sudo} tee "${sent_file}" >/dev/null )
+  fa_say "  it makes this office's owner, once; again: dgo forward-auth owner-link"
+  exit 0
+fi
+# none of the office's senders reached anyone: said above, and the link is where prepare always put it
+fa_say "first run: open ${link}"
+fa_say "  it makes this office's owner, once; the link works until then, and never after"
+[ -n "${once}" ] && exit 0   # the onboard phase: a link printed is not a failed bring-up
+exit 1

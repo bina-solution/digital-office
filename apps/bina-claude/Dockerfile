@@ -1,7 +1,7 @@
 # bina-claude — the agent.v1 adapter over the official Claude Desktop app (Dockerfile.desktop). Bina Claude is
 # ONLY that app, with ONE sign-in; there is no terminal and no Claude Code CLI here (DGO-1684). See
 # docker-compose.yml.
-FROM node:24-bookworm-slim
+FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 
 # ── the office's hands ─────────────────────────────────────────────────────────────────────────
 # The same hands bina-ds has (its Dockerfile says why, line by line): Claude here operates the office
@@ -14,6 +14,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && sed -i 's/^# *\(en_US.UTF-8\)/\1/' /etc/locale.gen && locale-gen \
  && install -m 0755 -d /etc/apt/keyrings \
  && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
+ # Docker's signing key, trusted only as the one primary key docs.docker.com publishes (DGO-2540)
+ && [ "$(gpg --show-keys --with-colons /etc/apt/keyrings/docker.asc | awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }')" = 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 ] \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian bookworm stable" \
       > /etc/apt/sources.list.d/docker.list \
  && apt-get update && apt-get install -y --no-install-recommends \

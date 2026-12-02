@@ -1,0 +1,66 @@
+{
+  "id": "azaria-group",
+  "title": { "he": "עזריה בקבוצה", "en": "Azaria group" },
+  "summary": {
+    "he": "הקבוצה של הלשכה בטלגרם (ובהמשך וואטסאפ): רואים אותה, עזריה קבועה בה ועונה, ניהול גישה ודוחות מתוזמנים — אותו יישום בכל לשכה",
+    "en": "The office's group on Telegram (WhatsApp next): see it, keep Azaria in it answering, manage who may speak and the door's requests, and scheduled reports — the same app in every office"
+  },
+  "layer": 3,
+  "people": "admins",
+  "kind": "service",
+  "page": "ai",
+  "version": "0.1.0",
+  "capabilities": [
+    {
+      "name": "azaria-group",
+      "type": "service",
+      "interface": "azaria-group.v1",
+      "endpoint": "http://azaria-group:8080",
+      "contract": "platform-service.v1",
+      "required_ops": ["status", "settings", "feed", "flow"]
+    }
+  ],
+  "use": [
+    { "capability": "identity", "strength": "requires", "after": true },
+    { "capability": "telegram", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "office-agent", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "claude-agent", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "notify", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "kv", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "security", "strength": "wants", "after": false, "dependency": "weak" },
+    { "capability": "computers", "strength": "wants", "after": false, "dependency": "weak" }
+  ],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "routing": [
+    {
+      "host": "azaria-group",
+      "port": 8080,
+      "auth": "sso",
+      "module": {
+        "group": "תקשורת",
+        "icon": "message",
+        "embed": true,
+        "alias": "azaria-group",
+        "id": "azaria-group",
+        "name": "עזריה בקבוצה",
+        "desc": "הקבוצה של הלשכה: עזריה עונה בה, מי רשאי לדבר, ודוחות מתוזמנים",
+        "order": 4,
+        "url": "http://azaria-group:8080",
+        "url_env": "AZARIA_GROUP_URL"
+      },
+      "sso": {
+        "slug": "azaria-group",
+        "display_name": "Azaria group",
+        "default_host": "azaria-group.localhost",
+        "base_url_env": "AZARIA_GROUP_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "data": { "volumes": [], "paths": ["data/azaria-group/state"], "writers": ["azaria-group", "azaria-group-relay"],
+            "on_uninstall": "keep" },
+  "resources": { "cpus": "0.3", "memory": "160M" },
+  "health": { "structural": "auto", "probe": { "http": "http://azaria-group:8080/healthz", "interval": "30s" } },
+  "agent": { "context": "AGENT.md", "order": 28 }
+}

@@ -2,14 +2,14 @@
 #
 # THE ONE PLACE that says it (DGO-1642). `platform/manager/reconcile.py render` compiles this into
 # `.generated/vault/`, and `apps/obsidian/hooks/prepare` carries the changed notes into the vault
-# volume. The gate `scripts/refactor/vault-sources-lint.py` fails when a document under `ai/context/`
+# volume. The gate `scripts/refactor/vault-sources-lint.py` fails when a document under `context/`
 # is neither published here nor excluded here with a reason — so adding a doc is a decision a person
 # makes once, in this file, and never a silent leak or a silent gap.
 #
 # WHY A DECLARATION AND NOT A COPY. The vault is what an agent and a person read first in a session,
 # so it is believed. `ai/context` is 151 files and 28 MB: publishing all of it is noise, publishing a
 # hand-maintained copy is a second truth that goes stale. A declared subset, recompiled on every
-# `bbox run`, is the only shape that stays true.
+# `dgo run`, is the only shape that stays true.
 #
 # SCOPE — THE CLIENT BOUNDARY. A note is `office` (default) or `herd`:
 #   * `office` — this office's own facts: how the platform works, its apps, its architecture.
@@ -25,146 +25,156 @@ version: 1
 # ── published verbatim, in the order a newcomer needs them ────────────────────────────────────────
 notes:
   - to: "Office/מה זו הלשכה הדיגיטלית.md"
-    from: ai/context/dgo-architecture-2026.md
+    from: context/dgo/dgo-architecture-2026.md
     scope: office
     title: "מה זו הלשכה, ולאן היא הולכת"
 
   - to: "Office/מפת התיעוד.md"
-    from: ai/context/README.md
+    from: context/dgo/README.md
     scope: office
     title: "מפת התיעוד — איפה כל דבר כתוב"
 
   - to: "Office/איך מרימים ותופעלים.md"
-    from: ai/context/running-the-stack.md
+    from: context/dgo/running-the-stack.md
     scope: office
     title: "איך מרימים את הלשכה ומתפעלים אותה"
 
   - to: "Office/מצב בריא.md"
-    from: ai/context/healthy-baseline.md
+    from: context/dgo/healthy-baseline.md
     scope: office
     title: "מה זה 'בריא' — קו הבסיס של הלשכה"
 
   - to: "Office/השירותים, הדומיינים והפורטים.md"
-    from: ai/context/deployment-context.txt
+    from: context/dgo/deployment-context.txt
     scope: office
     title: "השירותים, הדומיינים והפורטים של הלשכה"
 
   - to: "Office/לשכה חדשה — פלייבוק.md"
-    from: ai/context/new-company-office-playbook.md
+    from: context/private/docs/new-company-office-playbook.md
     scope: office
     title: "לשכה של חברה חדשה — מה עושים ואיך"
 
   - to: "Architecture/דפוס המנוע והפרופילים.md"
-    from: ai/context/app-engine-pattern.md
+    from: context/dgo/app-engine-pattern.md
     scope: office
     title: "הדפוס שכל אפליקציה מממשת — מנוע, פרופיל, איגוד"
 
   - to: "Architecture/אפליקציה ראשונה.md"
-    from: ai/context/build-your-first-app.md
+    from: context/dgo/build-your-first-app.md
     scope: office
     title: "איך בונים אפליקציה של הלשכה"
 
   - to: "Architecture/מופעים של אפליקציה.md"
-    from: ai/context/app-instances.md
+    from: context/private/docs/app-instances.md
     scope: office
     title: "מופעים — יותר מעותק אחד של אפליקציה בלשכה (כמה «קלוד דסקטופ», כל אחד בחשבון משלו)"
 
   - to: "Architecture/המידע של כל אפליקציה בתיקייה data.md"
-    from: ai/context/data-home.md
+    from: context/private/docs/data-home.md
     scope: office
     title: "המידע של כל אפליקציה ב-data/<app> של תיקיית הלשכה — התקן, המדידה של כל האפליקציות, וההעברה"
 
   - to: "Architecture/חוזה השירות.md"
-    from: ai/context/platform-service-contract.md
+    from: context/dgo/platform-service-contract.md
     scope: office
     title: "חוזה השירות — איך אפליקציות מדברות זו עם זו"
 
   - to: "Architecture/הקונטקסט של הסוכן.md"
-    from: ai/context/azaria-context-architecture.md
+    from: context/dgo/azaria-context-architecture.md
     scope: office
     title: "איך נבנה הקונטקסט של הסוכן, ומה התקציב"
 
 
   - to: "Office/איך מובילים את הלשכה.md"
-    from: ai/context/platform-operating.md
+    from: context/private/docs/platform-operating.md
     scope: office
     title: "תפעול הפלטפורמה — איך היא מנוהלת ביום־יום"
 
   - to: "Office/מי ומי — אנשים ובעלי אפליקציה.md"
-    from: ai/context/identity-and-people.md
+    from: context/dgo/identity-and-people.md
     scope: office
     title: "מי ומי: אנשים, משתמשים ומנועים פרטיים"
 
   - to: "Office/וינדוס — הלשכה על WSL.md"
-    from: ai/context/running-on-wsl.md
+    from: context/dgo/running-on-wsl.md
     scope: office
     title: "לשכה על Windows (WSL) — הדרך היחידה"
 
   - to: "Office/מכונה קטנה — מצב זיכרון נמוך.md"
-    from: ai/context/low-memory-mode.md
+    from: context/dgo/low-memory-mode.md
     scope: office
     title: "כשהמכונה קטנה: מה מכבים, ומה נשאר"
 
   - to: "Office/להריץ dc מתוך הקונטיינר של הסוכן.md"
-    from: ai/context/running-dc-from-the-agent-container.md
+    from: context/private/docs/running-dc-from-the-agent-container.md
     scope: office
     title: "להריץ ./scripts/dc מתוך הקונטיינר של הסוכן"
 
   - to: "Office/קטלוג האפליקציות.md"
-    from: ai/context/app-catalog.md
+    from: context/private/docs/app-catalog.md
     scope: office
     title: "קטלוג האפליקציות — איך אפליקציה עוברת בין לשכות"
 
   - to: "Architecture/מפת הארכיטקטורה.md"
-    from: ai/context/architecture-map.md
+    from: context/private/docs/architecture-map.md
     scope: office
     title: "מפת הארכיטקטורה — כל שכבה ומה יש בה"
 
   - to: "Architecture/חוזה הסוכן.md"
-    from: ai/context/agent-contract.md
+    from: context/dgo/agent-contract.md
     scope: office
     title: "חוזה הסוכן — מה סוכן בלשכה עושה ומקבל"
 
   - to: "Architecture/ערכת העיצוב.md"
-    from: ai/context/bina-ui-recipe.md
+    from: context/dgo/bina-ui-recipe.md
     scope: office
     title: "ערכת העיצוב של הלשכה (Olive Grove)"
 
 # ── the business's own offices — never on a client's machine ──────────────────────────────────────
 herd_docs:
   - to: "Herd/העדר — מה רץ על כל מחשב.md"
-    from: ai/context/dgo-herd.md
+    from: context/private/docs/dgo-herd.md
     title: "העדר: אפליקציה אחת לכל מחשב"
   - to: "Herd/קדימה — הנוהל.md"
-    from: ai/context/kadima.md
+    from: context/private/docs/kadima.md
     title: "«קדימה»: שישה שלבים, לכל אחד בעלים ושעון"
   - to: "Herd/קדימה — מפגישה למוצר.md"
-    from: ai/context/kadima-meeting-to-product.md
+    from: context/private/docs/kadima-meeting-to-product.md
     title: "«קדימה»: מפגישה למוצר, כל הדרך"
   - to: "Herd/אבטחה — מצב העדר.md"
-    from: ai/context/dgo-security.md
+    from: context/private/docs/dgo-security.md
     title: "האבטחה של העדר: הממצאים והפתרונות"
   - to: "Herd/העדר מכל מקום.md"
-    from: ai/context/herd-from-anywhere.md
+    from: context/private/docs/herd-from-anywhere.md
     title: "לעבוד על העדר מכל מקום"
 # ── the business as one thing: these describe the offices together ──
   - to: "Herd/איך מובילים את הלשכה — העדר.md"
-    from: ai/context/take-the-lead.md
+    from: context/private/docs/take-the-lead.md
     scope: herd
     title: "איך מובילים את העדר מצב למצב"
   - to: "Herd/מדריך הבעלים.md"
-    from: ai/context/digital-office-owner-guide.md
+    from: context/private/docs/digital-office-owner-guide.md
     scope: herd
     title: "המדריך לבעל העסק — מה הלשכה נותנת ואיך מנהלים ממנה"
   - to: "Herd/העברת לשכה בין מחשבים.md"
-    from: ai/context/moving-an-office.md
+    from: context/dgo/moving-an-office.md
     scope: herd
     title: "העברת אפליקציה ולשכה שלמה בין מחשבים"
   # herd, not office: its examples are the business's own customers and machines (Example, Examplex, «on the HP»)
   - to: "Herd/זהות, ישויות ומסמכים.md"
-    from: ai/context/business-domains.md
+    from: context/private/docs/business-domains.md
     scope: herd
     title: "זהות, ישויות ומסמכים — מי מחזיק מה בעסק"
+  # herd: where each app's data ends up across the business's offices (the HP, vps1, the MacBook)
+  - to: "Herd/המשרד המרכזי של כל אפליקציה.md"
+    from: context/private/docs/herd-data-central.md
+    scope: herd
+    title: "לאן המידע של כל אפליקציה מגיע — המשרד המרכזי וסנכרון חד־כיווני"
+  # herd: the week of every office of the business, and how the office releases its next version alone
+  - to: "Herd/פרוטוקול שבת.md"
+    from: context/private/docs/shabbat-protocol.md
+    scope: herd
+    title: "פרוטוקול שבת — הלשכה עובדת לבד ומוציאה את הגרסה הבאה"
 
 # ── what the compiler writes itself ───────────────────────────────────────────────────────────────
 # `index`     — "00 - START HERE": the office's identity, what is installed, the reading order, and
@@ -178,180 +188,268 @@ generated: [index, inventory, apps, diagrams]
 # An exclusion with a `why` is a decision; a document nobody declared is a gate failure. That is the
 # whole point of the division.
 excluded:
-  - path: ai/context/research
+  - path: context/dgo/research
     why: "research drafts; their conclusions live in the docs that cite them"
-  - path: ai/context/archive
+  - path: context/private/docs/research
+    why: "research drafts; their conclusions live in the docs that cite them"
+  - path: context/dgo/archive
     why: "superseded docs, kept for the record"
-  - path: ai/context/diagrams
+  - path: context/private/docs/archive
+    why: "superseded docs, kept for the record"
+  - path: context/dgo/diagrams
     why: "SVG topology pictures; the archify app renders the live ones"
-  - path: ai/context/seo
+  - path: context/private/docs/diagrams
+    why: "SVG topology pictures; the archify app renders the live ones"
+  - path: context/dgo/seo
     why: "website content and style guides, not the office"
-  - path: "ai/context/*-2026-*.md"
+  - path: context/private/docs/seo
+    why: "website content and style guides, not the office"
+  - path: "context/dgo/*-2026-*.md"
     why: "one-off session / QA / post-mortem reports, dated by name"
-  - path: "ai/context/*-2026-*.txt"
+  - path: "context/private/docs/*-2026-*.md"
+    why: "one-off session / QA / post-mortem reports, dated by name"
+  - path: "context/dgo/*-2026-*.txt"
     why: "one-off session reports, dated by name"
-  - path: "ai/context/THE-PLAN*.md"
+  - path: "context/private/docs/*-2026-*.txt"
+    why: "one-off session reports, dated by name"
+  - path: "context/dgo/THE-PLAN*.md"
     why: "historical plans"
-  - path: "ai/context/MASTER-PLAN*.md"
+  - path: "context/private/docs/THE-PLAN*.md"
     why: "historical plans"
-  - path: "ai/context/*-plan.md"
+  - path: "context/dgo/MASTER-PLAN*.md"
+    why: "historical plans"
+  - path: "context/private/docs/MASTER-PLAN*.md"
+    why: "historical plans"
+  - path: "context/dgo/*-plan.md"
     why: "plans and roadmaps — the work items carry these, a vault does not"
-  - path: "ai/context/*-plan-*"
+  - path: "context/private/docs/*-plan.md"
+    why: "plans and roadmaps — the work items carry these, a vault does not"
+  - path: "context/dgo/*-plan-*"
     why: "plans and roadmaps"
-  - path: ai/context/platform-os-release-plan.md
+  - path: "context/private/docs/*-plan-*"
+    why: "plans and roadmaps"
+  - path: context/private/docs/platform-os-release-plan.md
     why: "the release plan; the items carry it"
-  - path: ai/context/release.md
+  - path: context/private/docs/release.md
     why: "release procedure, kept with the release items"
-  - path: ai/context/release-endgame-backlog.md
+  - path: context/private/docs/release-endgame-backlog.md
     why: "backlog"
-  - path: ai/context/OWNER-MESSAGES-FULL.md
+  - path: context/private/docs/OWNER-MESSAGES-FULL.md
     why: "the owner's own messages, verbatim — personal, and not an office fact"
-  - path: ai/context/dgo-security-session.md
+  - path: context/private/docs/dgo-security-session.md
     why: "a session's security working notes; the posture is dgo-security.md (herd scope)"
-  - path: ai/context/security-plan-2026.md
+  - path: context/private/docs/security-plan-2026.md
     why: "a plan; its findings live in dgo-security.md"
-  - path: ai/context/secret-base-design.md
+  - path: context/dgo/secret-base-design.md
     why: "the vault's internal design and procedures — the app's AGENT.md says how to use it"
-  - path: ai/context/dgo-pairing-contract.md
+  - path: context/dgo/dgo-pairing-contract.md
     why: "pairing internals; the dgo-extend brief is what a user of it needs"
-  - path: "ai/context/central-business-system-*"
+  - path: "context/dgo/central-business-system-*"
     why: "a neighbouring product's design set"
-  - path: "ai/context/setup-*-login.md"
+  - path: "context/private/docs/central-business-system-*"
+    why: "a neighbouring product's design set"
+  - path: "context/dgo/setup-*-login.md"
     why: "per-site sign-in procedures — they belong with the credentials, not in a vault"
-  - path: "ai/context/indox-*"
+  - path: "context/private/docs/setup-*-login.md"
+    why: "per-site sign-in procedures — they belong with the credentials, not in a vault"
+  - path: "context/dgo/indox-*"
     why: "deep reference for one app; that app's own brief is published under Apps/"
-  - path: "ai/context/mail-*"
+  - path: "context/private/docs/indox-*"
     why: "deep reference for one app; that app's own brief is published under Apps/"
-  - path: "ai/context/browser42-*"
+  - path: "context/dgo/mail-*"
     why: "deep reference for one app; that app's own brief is published under Apps/"
-  - path: "ai/context/chat-*"
+  - path: "context/private/docs/mail-*"
     why: "deep reference for one app; that app's own brief is published under Apps/"
-  - path: "ai/context/console-*"
+  - path: "context/dgo/browser42-*"
     why: "deep reference for one app; that app's own brief is published under Apps/"
-  - path: "ai/context/n8n-*"
+  - path: "context/private/docs/browser42-*"
     why: "deep reference for one app; that app's own brief is published under Apps/"
-  - path: "ai/context/core-*"
+  - path: "context/dgo/chat-*"
+    why: "deep reference for one app; that app's own brief is published under Apps/"
+  - path: "context/private/docs/chat-*"
+    why: "deep reference for one app; that app's own brief is published under Apps/"
+  - path: "context/dgo/console-*"
+    why: "deep reference for one app; that app's own brief is published under Apps/"
+  - path: "context/private/docs/console-*"
+    why: "deep reference for one app; that app's own brief is published under Apps/"
+  - path: "context/dgo/n8n-*"
+    why: "deep reference for one app; that app's own brief is published under Apps/"
+  - path: "context/private/docs/n8n-*"
+    why: "deep reference for one app; that app's own brief is published under Apps/"
+  - path: "context/dgo/core-*"
     why: "the native-core work stream, in progress"
-  - path: "ai/context/central-*"
+  - path: "context/private/docs/core-*"
+    why: "the native-core work stream, in progress"
+  - path: "context/dgo/central-*"
     why: "a neighbouring product's design set"
-  - path: "ai/context/local-*"
+  - path: "context/private/docs/central-*"
+    why: "a neighbouring product's design set"
+  - path: "context/dgo/local-*"
     why: "local-setup notes and research"
-  - path: "ai/context/session-*"
+  - path: "context/private/docs/local-*"
+    why: "local-setup notes and research"
+  - path: "context/dgo/session-*"
     why: "session post-mortems"
-  - path: "ai/context/*post-mortem*"
+  - path: "context/private/docs/session-*"
+    why: "session post-mortems"
+  - path: "context/dgo/*post-mortem*"
     why: "post-mortems: history, not orientation"
-  - path: "ai/context/*-research.md"
+  - path: "context/private/docs/*post-mortem*"
+    why: "post-mortems: history, not orientation"
+  - path: "context/dgo/*-research.md"
     why: "research"
-  - path: "ai/context/*-review*"
+  - path: "context/private/docs/*-research.md"
+    why: "research"
+  - path: "context/dgo/*-review*"
     why: "a point-in-time review"
-  - path: "ai/context/*-audit*"
+  - path: "context/private/docs/*-review*"
+    why: "a point-in-time review"
+  - path: "context/dgo/*-audit*"
     why: "a point-in-time audit"
-  - path: "ai/context/*-report*"
+  - path: "context/private/docs/*-audit*"
+    why: "a point-in-time audit"
+  - path: "context/dgo/*-report*"
     why: "a point-in-time report"
-  - path: "ai/context/*-findings*"
+  - path: "context/private/docs/*-report*"
+    why: "a point-in-time report"
+  - path: "context/dgo/*-findings*"
     why: "a point-in-time findings list"
-  - path: "ai/context/*-analysis*"
+  - path: "context/private/docs/*-findings*"
+    why: "a point-in-time findings list"
+  - path: "context/dgo/*-analysis*"
     why: "an analysis"
-  - path: "ai/context/*-runbook*"
+  - path: "context/private/docs/*-analysis*"
+    why: "an analysis"
+  - path: "context/dgo/*-runbook*"
     why: "an operational runbook — the operative's own home is the vault's Operatives/, not here"
-  - path: "ai/context/*-notes*"
+  - path: "context/private/docs/*-runbook*"
+    why: "an operational runbook — the operative's own home is the vault's Operatives/, not here"
+  - path: "context/dgo/*-notes*"
     why: "working notes"
-  - path: "ai/context/*-assessment*"
+  - path: "context/private/docs/*-notes*"
+    why: "working notes"
+  - path: "context/dgo/*-assessment*"
     why: "an assessment"
-  - path: "ai/context/*-verdicts*"
+  - path: "context/private/docs/*-assessment*"
     why: "an assessment"
-  - path: "ai/context/*-proof*"
+  - path: "context/dgo/*-verdicts*"
+    why: "an assessment"
+  - path: "context/private/docs/*-verdicts*"
+    why: "an assessment"
+  - path: "context/dgo/*-proof*"
     why: "a proof record"
-  - path: "ai/context/*-results*"
+  - path: "context/private/docs/*-proof*"
+    why: "a proof record"
+  - path: "context/dgo/*-results*"
     why: "a results record"
-  - path: "ai/context/*-project*"
+  - path: "context/private/docs/*-results*"
+    why: "a results record"
+  - path: "context/dgo/*-project*"
     why: "a project's own pages"
-  - path: "ai/context/*-draft*"
+  - path: "context/private/docs/*-project*"
+    why: "a project's own pages"
+  - path: "context/dgo/*-draft*"
+    why: "a draft"
+  - path: "context/private/docs/*-draft*"
     why: "a draft"
 
   # ── the platform's own development record: history, not orientation ──
-  - path: "ai/context/*PLAN*.md"
+  - path: "context/dgo/*PLAN*.md"
     why: "historical plans under upper-case names"
-  - path: "ai/context/*PLAN*"
+  - path: "context/private/docs/*PLAN*.md"
     why: "historical plans under upper-case names"
-  - path: ai/context/lessons-platform-os-refactor.md
+  - path: "context/dgo/*PLAN*"
+    why: "historical plans under upper-case names"
+  - path: "context/private/docs/*PLAN*"
+    why: "historical plans under upper-case names"
+  - path: context/private/docs/lessons-platform-os-refactor.md
     why: "lessons from one refactor"
-  - path: ai/context/platform-os-consolidation.md
+  - path: context/dgo/platform-os-consolidation.md
     why: "a refactor's plan"
-  - path: ai/context/platform-os-refactor.md
+  - path: context/private/docs/platform-os-refactor.md
     why: "a refactor's plan"
-  - path: ai/context/platform-service-connection-architecture.md
+  - path: context/private/docs/platform-service-connection-architecture.md
     why: "the older connection design; platform-service-contract.md is published instead"
-  - path: ai/context/platform-apps.md
+  - path: context/dgo/platform-apps.md
     why: "per-app detail; the compiled inventory note is what a newcomer needs"
-  - path: ai/context/platform-navigation-design.md
+  - path: context/private/docs/platform-navigation-design.md
     why: "a UI design note"
-  - path: ai/context/agent-deployment-investigator.md
+  - path: context/private/docs/pixel10-system-ui.md
+    why: "a research reference for v0.4's phone mode (Pixel 10's states, sizes, springs) — the face's module v040-11 and its simulation cite it; not a note a newcomer reads"
+  - path: context/private/docs/launch-risks.md
+    why: "the launch's risk register (bs107-t7): each upstream licence as read from its source, and the questions waiting for a lawyer — not legal advice, and not orientation"
+  - path: context/private/docs/agent-deployment-investigator.md
     why: "an investigation"
-  - path: ai/context/agent-economics.md
+  - path: context/private/docs/agent-economics.md
     why: "the agent's cost model — an operating decision, not orientation"
-  - path: ai/context/agent-routine-budget.md
+  - path: context/private/docs/agent-routine-budget.md
     why: "the agent's budget mechanics"
-  - path: ai/context/profiles-and-engines.md
+  - path: context/private/docs/profiles-and-engines.md
     why: "a per-app work list for the engine pattern"
-  - path: ai/context/dgo-herd-os.md
+  - path: context/private/docs/dgo-herd-os.md
     why: "a design plan for the herd"
-  - path: ai/context/dgo-link-lifetime.md
+  - path: context/private/docs/dgo-link-lifetime.md
     why: "link internals"
-  - path: ai/context/dgo-remote-apps.md
+  - path: context/private/docs/dgo-remote-apps.md
     why: "the retired placement model"
-  - path: ai/context/digital-office-network-architecture.md
+  - path: context/private/docs/digital-office-network-architecture.md
     why: "a point-in-time network design"
-  - path: ai/context/digital-office-story.md
+  - path: context/private/docs/digital-office-story.md
     why: "the product's story"
-  - path: "ai/context/incoming-documents-*"
+  - path: "context/dgo/incoming-documents-*"
     why: "INDOX deep reference; its own brief is published under Apps/"
-  - path: ai/context/web-engine.md
+  - path: "context/private/docs/incoming-documents-*"
+    why: "INDOX deep reference; its own brief is published under Apps/"
+  - path: context/dgo/web-engine.md
     why: "one component's design note"
-  - path: ai/context/automation-iac.md
+  - path: context/dgo/automation-iac.md
     why: "one component's design note"
-  - path: ai/context/bbox-verification-loops.md
+  - path: context/private/docs/bbox-verification-loops.md
     why: "a verification cookbook for the repo's own work"
-  - path: ai/context/browser-session-connection.md
+  - path: context/dgo/browser-session-connection.md
     why: "browser internals"
-  - path: ai/context/office-browser-in-hp-and-the-human-handoff.md
+  - path: context/private/docs/office-browser-in-hp-and-the-human-handoff.md
     why: "browser internals"
-  - path: ai/context/connection-status-standard.md
+  - path: context/dgo/connection-status-standard.md
     why: "names the offices; the standard lives in the app briefs it governs"
-  - path: ai/context/gmail-onboardin-imap-stmp.md
+  - path: context/private/docs/gmail-onboardin-imap-stmp.md
     why: "one provider's setup detail"
-  - path: ai/context/captcha.md
+  - path: context/private/docs/captcha.md
     why: "an operational detail of driving a page"
-  - path: ai/context/fleet-colours-and-animals.md
+  - path: context/private/docs/fleet-colours-and-animals.md
     why: "a naming convention"
-  - path: ai/context/sites-content-mapping.md
+  - path: context/private/docs/sites-content-mapping.md
     why: "website content"
-  - path: ai/context/symlinked-repo-root-empty-bind-mount.md
+  - path: context/private/docs/symlinked-repo-root-empty-bind-mount.md
     why: "one mount investigation, kept for its diagnostics"
   # ── written on mac-dgo while this declaration lived on hp-dgo only; met at the release that took both (DGO-969,
   # 2026-11-10). Excluded is the choice that leaks nothing; a product doc below moves to notes: when someone places it.
-  - path: ai/context/exampleu
+  - path: context/dgo/exampleu
+    why: "a client's (Exampleu's) business models and their sources — never in another office's vault"
+  - path: context/private/docs/exampleu
     why: "a client's (Exampleu's) business models and their sources — never in another office's vault"
   # met again at batch 34 (2026-11-10, the Mac's 37 commits):
-  - path: ai/context/dgo-net.md
+  - path: context/private/docs/dgo-net.md
     why: "the business's own plan for its public DGO net (DGO-1757) — the herd's, not a client's to read"
-  - path: ai/context/platform-language.md
+  - path: context/dgo/platform-language.md
     why: "a product doc (the office's language contract, DGO-971); excluded until someone places it under notes:"
-  - path: ai/context/dgo-herd-design.md
+  - path: context/private/docs/dgo-herd-design.md
     why: "the herd's own machines and design, like dgo-herd.md — not a client's to read"
-  - path: ai/context/office-backup.md
+  - path: context/private/docs/office-backup.md
     why: "the herd's backup stores and paths — not a client's to read"
-  - path: ai/context/facility/facility-model.md
+  - path: context/private/docs/facility/facility-model.md
     why: "one business's facility model, not office context"
-  - path: ai/context/automatic-progress.md
+  - path: context/private/docs/automatic-progress.md
     why: "the development lanes' practice, not an office's"
-  - path: ai/context/app-cli-api-standard.md
+  - path: context/dgo/app-cli-api-standard.md
     why: "a product doc not yet placed under notes: (for whoever writes an app, not for running an office)"
-  - path: ai/context/code-config-state-data.md
+  - path: context/private/docs/code-config-state-data.md
     why: "a product doc not yet placed under notes: (the repository's layout of code, config, state and data)"
-  - path: ai/context/official-apps-bar.md
+  - path: context/private/docs/official-apps-bar.md
     why: "a product doc not yet placed under notes: (the bar a wrapped official app must meet)"
-  - path: ai/context/provider-apps.md
+  - path: context/dgo/provider-apps.md
     why: "a product doc not yet placed under notes: (how a provider app is built)"
-  - path: ai/context/wrapped-official-app.md
+  - path: context/dgo/wrapped-official-app.md
     why: "a product doc not yet placed under notes: (how a vendor's app is wrapped)"
+  - path: context/private/docs/GO-LIVE.md
+    why: "the runbook of one server (docker compose up -d on /root/digital-office), moved from the root by DGO-2692 apf-205 — an operation of this company's, not orientation"

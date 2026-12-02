@@ -8,16 +8,16 @@ this repository. It is short on purpose: everything else is read when a task nee
 DGO — the digital office — runs a business's office on a machine of its own: mail, documents and their automations,
 meetings, a project board, a drive, chat, and an AI agent that works inside the office. Every app is a container, the
 whole set is compiled from declarations, and one command brings it up. The screens are Hebrew-first and right-to-left;
-`./bbox lang en` switches an office to English.
+`./dgo lang en` switches an office to English.
 
 ## First run
 
 ```sh
 ./debian-install.sh          # Docker and its compose plugin, and a .env from .env.ex (DGO_LOCAL=1: a local office)
-./bbox run                   # compile the office, then bring it up — on Windows: bbox.cmd run, on a Mac: the same
+./dgo run                   # compile the office, then bring it up — on Windows: dgo.cmd run, on a Mac: the same
 ```
 
-Then open `http://console.localhost`. `./bbox help` lists every command.
+Then open `http://console.localhost`. `./dgo help` lists every command.
 
 ## Installing DGO for a user
 
@@ -42,15 +42,15 @@ the command.
 
 | You want | Run |
 |---|---|
-| every command | `./bbox help` |
-| this office: what runs, what is off, what drifted | `./bbox status` |
-| **what this office, or one app, is and does now**: each app's brief, commands, addresses and state | `./bbox context [app]` |
-| **the whole network as it is now**: every office, its link, what runs where, whether it takes updates | `./bbox computers map` (the `computers` app) |
-| the links between offices, as measured now | `./bbox dgo link status` (the `dgo-extend` app) |
-| the apps a linked office publishes to this one | `./bbox remote` |
-| every office against the herd you declared, and what should move | `./bbox computers herd` (the declaration is `apps/computers/herd.yaml`) |
+| every command | `./dgo help` |
+| this office: what runs, what is off, what drifted | `./dgo status` |
+| **what this office, or one app, is and does now**: each app's brief, commands, addresses and state | `./dgo context [app]` |
+| **the whole network as it is now**: every office, its link, what runs where, whether it takes updates | `./dgo computers map` (the `computers` app) |
+| the links between offices, as measured now | `./dgo link status` (the `dgo-extend` app) |
+| the apps a linked office publishes to this one | `./dgo remote` |
+| every office against the herd you declared, and what should move | `./dgo computers herd` (the declaration is `apps/computers/herd.yaml`) |
 
-`dgo-extend` and `computers` are off in a new office: `./bbox apps enable dgo-extend computers`, then link a second
+`dgo-extend` and `computers` are off in a new office: `./dgo apps enable dgo-extend computers`, then link a second
 office from the console.
 
 ## Layout: the directory is the layer
@@ -63,14 +63,14 @@ office from the console.
 - `apps/` — one folder per app, chosen per office: its `app.json` manifest, its compose file when it runs a service,
   and its `AGENT.md` brief. An app never reaches into another app's folder.
 - `scripts/` — `dc` (compose over the compiled files), `lib.sh`, and `refactor/` (the gates).
-- `docs/`, `ai/context/` — product documentation and the design notes behind it.
+- `docs/`, `context/` — product documentation and the design notes behind it.
 
 ## Rules every change keeps
 
 Code comments cite these by number («AGENTS.md rule 8»).
 
 1. **Never run `docker compose` directly.** The services are compiled into `.generated/`, so a bare
-   `docker compose up` resolves nothing and exits 0. Use `./bbox`, or `./scripts/dc` for compose itself.
+   `docker compose up` resolves nothing and exits 0. Use `./dgo`, or `./scripts/dc` for compose itself.
 2. **Declarations, not scripts.** A service, route or setting goes into an app's `app.json` or compose file and is
    compiled; it is never patched into `.generated/` or into a running container.
 3. **Pass the gates.** `python3 scripts/refactor/run-gates.py --all`; what each gate scans, and the few marked
@@ -91,10 +91,10 @@ Code comments cite these by number («AGENTS.md rule 8»).
 
 | Need | Read |
 |---|---|
-| run, build and test the stack | [ai/context/running-the-stack.md](ai/context/running-the-stack.md) |
-| write your first app | [ai/context/build-your-first-app.md](ai/context/build-your-first-app.md) |
-| the CLI/API standard every app follows | [ai/context/app-cli-api-standard.md](ai/context/app-cli-api-standard.md) |
-| Windows (WSL) and macOS | [ai/context/running-on-wsl.md](ai/context/running-on-wsl.md), [packaging/macos.md](packaging/macos.md) |
-| the index of the design notes | [ai/context/README.md](ai/context/README.md) |
-| an app's own brief | `apps/<app>/AGENT.md`, or live with its commands and state: `./bbox context <app>` |
+| run, build and test the stack | [context/dgo/running-the-stack.md](context/dgo/running-the-stack.md) |
+| write your first app | [context/dgo/build-your-first-app.md](context/dgo/build-your-first-app.md) |
+| the CLI/API standard every app follows | [context/dgo/app-cli-api-standard.md](context/dgo/app-cli-api-standard.md) |
+| Windows (WSL) and macOS | [context/dgo/running-on-wsl.md](context/dgo/running-on-wsl.md), [packaging/macos.md](packaging/macos.md) |
+| the index of the design notes | [context/dgo/README.md](context/dgo/README.md) |
+| an app's own brief | `apps/<app>/AGENT.md`, or live with its commands and state: `./dgo context <app>` |
 | the licence | [LICENSE](LICENSE) (AGPL-3.0) and [NOTICE.md](NOTICE.md) |

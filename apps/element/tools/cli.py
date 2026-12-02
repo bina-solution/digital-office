@@ -2,7 +2,7 @@
 
 Runs INSIDE the element container (tools/verb does it: `docker exec … python3 -c <this file> <verb> …`), so it
 needs no address and reads the app's bearer token from the volume, never from an argument. The standard
-(ai/context/app-cli-api-standard.md): --json on every verb; exit 0 answered / 1 failed / 2 usage / 3 the app
+(context/dgo/app-cli-api-standard.md): --json on every verb; exit 0 answered / 1 failed / 2 usage / 3 the app
 did not answer. A secret arrives on stdin only.
 
     status                                   up, and which Matrix account this device is signed in as
@@ -108,7 +108,7 @@ def main(argv):
         pass
     elif verb == "status":
         print(f"signed in as {d.get('user_id')} on {d.get('homeserver')} (device {d.get('device_id')})"
-              if d.get("signed_in") else "not signed in — ./bbox element login <homeserver> <user> --password-stdin")
+              if d.get("signed_in") else "not signed in — ./dgo element login <homeserver> <user> --password-stdin")
     elif verb == "rooms":
         for c in d.get("conversations") or []:
             print(f"{c['id']}\t{flat(c.get('name'), 80)}\t{'encrypted' if c.get('encrypted') else 'plain'}\t{c.get('unread', 0)}")

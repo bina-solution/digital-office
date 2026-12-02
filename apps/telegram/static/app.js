@@ -276,6 +276,11 @@ function renderAccount() {
   const live = $("live");
   live.dataset.stale = s.connected ? "0" : "1";
   $("live-t").textContent = s.connected ? "מחובר ומאזין" : "לא מחובר";
+  // a QR on screen is asked for again every 2.5 s, whether or not this answer changed anything: the server renews the
+  // code every ~30 s, and armed only after a redraw, the first unchanged answer ended the asking — the page kept a
+  // code Telegram had dropped, and the phone said AUTH_TOKEN_EXPIRED (msg 2184, 2026-11-28)
+  clearTimeout(loginTimer);
+  if (!s.connected && ["qr", "starting"].includes(lg.step)) loginTimer = setTimeout(refresh, 2500);
   const key = JSON.stringify([s.connected, s.me, s.reason, lg.step, lg.qr_svg, lg.error, lg.hint]);
   if (key === drawn) { flowChip(s); return; }
   drawn = key;
@@ -307,6 +312,9 @@ function renderAccount() {
   } else {
     h += `<div class="note" style="margin:8px 0">מחברים את חשבון הטלגרם שלך: סורקים קוד בטלפון, או מספר טלפון וקוד.</div>
       <div class="row"><button class="btn primary" id="go-qr">התחברות בסריקת QR</button></div>
+      ${s.office_api_pair ? "" : `<div class="note" style="margin:8px 0">למשרד אין עדיין מפתח API של טלגרם: מעתיקים מ-my.telegram.org ← API development tools את שני הערכים.</div>
+      <label for="api-id">App api_id</label><input id="api-id" class="ltr" inputmode="numeric" autocomplete="off">
+      <label for="api-hash">App api_hash</label><input id="api-hash" class="ltr" autocomplete="off" spellcheck="false">`}
       <label for="phone">או בטלפון</label><input id="phone" class="ltr" inputmode="tel" placeholder="+972…">
       <div class="row" style="margin-top:8px"><button class="btn" id="go-phone">שלחו לי קוד</button></div>
       <div class="list" id="known"></div>`;
@@ -315,22 +323,24 @@ function renderAccount() {
   if (lg.error) h += `<div class="row" style="margin-top:8px"><span class="chip bad">${esc(lg.error)}</span></div>`;
   el.innerHTML = h;
   const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
-  on("go-qr", () => login({ mode: "qr" }));
-  on("go-phone", () => login({ mode: "phone", phone: $("phone").value }));
+  const pair = () => ($("api-id") ? { api_id: $("api-id").value.trim(), api_hash: $("api-hash").value.trim() } : {});
+  on("go-qr", () => login({ mode: "qr", ...pair() }));
+  on("go-phone", () => login({ mode: "phone", phone: $("phone").value, ...pair() }));
   on("code-go", () => step2("code", { code: $("code").value }));
   on("pw-go", () => step2("password", { password: $("pw").value }));
   on("cancel", async () => { STATUS.login = await api("api/login/cancel", {}); renderAccount(); });
   if (step === "idle" || step === "failed") knownAccounts();
-  clearTimeout(loginTimer);
-  if (["qr", "starting"].includes(step)) loginTimer = setTimeout(refresh, 2500);
 }
 
 async function knownAccounts() {
   try {
     const d = await api("api/accounts");
     const box = $("known");
-    if (!box || !(d.accounts || []).length) return;
-    box.innerHTML = `<label>או חשבון שכבר נמצא בחיבורים</label>` + d.accounts.map((a) =>
+    // never the active account: this box shows only while it is NOT connected, so «להשתמש בו» on it would retry the very
+    // session that just failed (the HP, 2026-11-28: its one account, revoked, offered back to the person)
+    const others = (d.accounts || []).filter((a) => a.id !== d.active);
+    if (!box || !others.length) return;
+    box.innerHTML = `<label>או חשבון שכבר נמצא בחיבורים</label>` + others.map((a) =>
       `<div class="item"><div><div class="t">${esc(a.label)}</div><div class="s ltr">${esc(a.account_hint || a.id)}</div></div>
        <button class="btn sm" data-use="${esc(a.id)}">להשתמש בו</button></div>`).join("");
     box.querySelectorAll("[data-use]").forEach((b) => b.onclick = async () => {

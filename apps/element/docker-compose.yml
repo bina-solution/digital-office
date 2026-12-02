@@ -1,5 +1,5 @@
-# element — Element Desktop wrapped as an app of the office (DGO-1264; ai/context/wrapped-official-app.md).
-# Three services and one volume, from apps/_template-wrapped:
+# element — Element Desktop wrapped as an app of the office (DGO-1264; context/dgo/wrapped-official-app.md).
+# Three services and one volume, from platform-base/app-management/templates/wrapped:
 #   element-desktop       Element Desktop under Selkies: the screen (routing.service in app.json)
 #   element-desktop-home  one shot that makes the desktop's folder in the volume before the desktop mounts it
 #   element               the adapter over the Matrix client-server API: the API and the CLI (chat.v1)

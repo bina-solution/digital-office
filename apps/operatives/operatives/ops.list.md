@@ -14,5 +14,5 @@ inputs: {}
 reaches_people: false
 check: one line per operative, and how many
 ---
-1. Your tools are the office's operatives, and this lists them: `./bbox ops list`
+1. Your tools are the office's operatives, and this lists them: `./dgo ops list`
 2. Answer with its lines, in the language of the request: what each one does and where it runs.

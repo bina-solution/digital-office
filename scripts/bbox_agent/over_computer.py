@@ -1,9 +1,9 @@
-"""bbox agent --office <office> … where this office has no link to <office>: the same command, run on that
+"""dgo agent --office <office> … where this office has no link to <office>: the same command, run on that
 office's own machine through this office's Computers app (DGO-1684).
 
 `--office` speaks agent.v1 over the link (client.remote_provider). An office that is not linked — a client's
 server before its pair exists (Exampleu until DGO-1636) — has no door here, but this office's Computers app may
-still reach its machine over ssh, with the office's own key and pinned host key (`bbox computers ssh`). Then
+still reach its machine over ssh, with the office's own key and pinned host key (`dgo computers ssh`). Then
 the verb runs THERE, in the checkout that office's containers were started from, exactly as typed here minus
 `--office`: that office's own token and adapter. Nothing of theirs is copied here and nothing of ours goes
 there — `--url` and `--token` are dropped, never forwarded. Output streams (follow works), and the exit
@@ -70,16 +70,17 @@ def wrapped(script: str) -> str:
 
 def agent_script(args: list, office: str) -> str:
     """The far side: the checkout of the office's console named `console-<office>`; on a computer that runs
-    ONE office, that one (it was found by its id, label or host). Two offices and neither by that name: none."""
+    ONE office, that one (it was found by its id, label or host). Two offices and neither by that name: none.
+    That office runs its own release: `bbox` is in every one, `dgo` only from 0.4 — the old name until cli-107."""
     return (f"L=$({PROBE}); "
             f"W=$(printf '%s\\n' \"$L\" | awk -F'\\t' -v n={shlex.quote('console-' + office.lower())} '$1==n {{print $2}}'); "
             f"[ -n \"$W\" ] || [ \"$(printf '%s\\n' \"$L\" | grep -c .)\" != 1 ] || W=$(printf '%s\\n' \"$L\" | cut -f2); "
-            f"[ -n \"$W\" ] && [ -x \"$W/bbox\" ] || {{ echo 'agent: no office checkout of that name runs on this computer' >&2; exit {NO_CHECKOUT}; }}; "
-            f"cd \"$W\" && exec ./bbox agent {shlex.join(args)}")
+            f"[ -n \"$W\" ] && [ -x \"$W/bbox\" ] || {{ echo 'agent: no office checkout of that name runs on this computer' >&2; exit {NO_CHECKOUT}; }}; "  # until cli-108
+            f"cd \"$W\" && exec ./bbox agent {shlex.join(args)}")  # until cli-108
 
 
 def parse_list(text: str) -> list:
-    """`bbox computers ssh list` → [{id, label, host}]: `<id> <label> <user@host>[  (shared)]`, the label
+    """`dgo computers ssh list` → [{id, label, host}]: `<id> <label> <user@host>[  (shared)]`, the label
     padded to 24 columns but longer when it is: read from both ends, never by column."""
     out = []
     for line in text.splitlines():
@@ -102,7 +103,7 @@ def _bbox(args: list, timeout: Optional[float] = None, capture: bool = True) -> 
     env = {k: v for k, v in os.environ.items() if k != "BBOX_GUEST_TIMEOUT"}
     if timeout:
         env["BBOX_GUEST_TIMEOUT"] = str(max(1, int(timeout) - 5))
-    return subprocess.run([str(REPO / "bbox"), *args], capture_output=capture, text=capture, timeout=timeout,
+    return subprocess.run([str(REPO / "dgo"), *args], capture_output=capture, text=capture, timeout=timeout,
                           stdin=subprocess.DEVNULL if capture else None, env=env)
 
 
@@ -161,13 +162,13 @@ class Finder:
 
 
 def run_there(office: str, argv: list, finder: Optional[Finder] = None) -> int:
-    """Run `bbox agent <argv minus local flags>` on <office>'s own machine; its exit status."""
+    """Run `dgo agent <argv minus local flags>` on <office>'s own machine; its exit status."""
     finder = finder or Finder()
     args = strip_local_flags(argv)                  # refused before any computer is asked
     cid = finder.find(office)
     if not cid:
         raise AgentError(f"the office {office!r} is not linked to this office, and none of its computers runs it "
-                         f"(`./bbox computers ssh list`; an office is found by its id, label, host or DEPLOYMENT_NAME)", 3)
+                         f"(`./dgo computers ssh list`; an office is found by its id, label, host or DEPLOYMENT_NAME)", 3)
     sys.stderr.write(f"agent: {office} is not linked here — running on its computer {cid} over ssh\n")
     sys.stderr.flush()
     code = _bbox(["computers", "ssh", cid, wrapped(agent_script(args, office))], capture=False).returncode

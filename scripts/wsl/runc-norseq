@@ -1,0 +1,90 @@
+#!/bin/sh
+# runc-norseq - a pass-through in front of runc that makes every container process start with
+#     GLIBC_TUNABLES=glibc.pthread.rseq=0
+# i.e. glibc does not register restartable sequences (rseq) for it.
+#
+# WHY (measured 2026-10-07..10 on a Surface Pro X / SQ2, Windows 11 23H2 build 22631, WSL 3.0.1,
+# kernel 93.184.216.59): about once an hour a task returning to user mode sticks in
+#     clear_rseq_cs <- __rseq_handle_notify_resume <- exit_to_user_mode_loop
+# (five of five RCU stall reports in the VM's kernel journal: gunicorn, dockerd, ...). It then spins
+# in state R at 100 % of a core, cannot be killed, and whatever waits on it piles up in state D -
+# healthcheck execs first, then the docker daemon, then WSL's own session setup ("accept4 failed
+# 110"): the office is dead until `wsl --shutdown`. The same signature is microsoft/WSL #11274 /
+# #11210 on this exact device and Windows build; users there saw it end with Windows 24H2. The cure
+# is in Windows. Until the host is updated, a process that never registers rseq never enters that
+# code with anything to clear.
+#
+# HOW. dockerd is told to use this file as its default runtime (see install-rseq-workaround.sh).
+# containerd's shim then calls it exactly as it would call runc. For `create` the container's OCI
+# spec (<bundle>/config.json) and for `exec` the process spec (--process <file>) get the variable
+# appended to process.env - unless the image or the caller already set GLIBC_TUNABLES, which is
+# left alone. Everything else, and everything on any error, goes to runc untouched: this file must
+# never be the reason a container does not start.
+#
+# NOT covered: musl images (they have no rseq registration to begin with), static Go binaries (same),
+# set-uid programs (glibc ignores tunables for them), and processes outside containers - those get
+# the variable from systemd (install-rseq-workaround.sh writes that drop-in as well).
+REAL=/usr/bin/runc
+VAR='GLIBC_TUNABLES=glibc.pthread.rseq=0'
+
+sub=""; bundle=""; proc=""; prev=""
+for a in "$@"; do
+  case "$prev" in
+    --bundle|-b)   bundle="$a" ;;
+    --process|-p)  proc="$a" ;;
+  esac
+  case "$a" in
+    --bundle=*)    bundle="${a#--bundle=}" ;;
+    --process=*)   proc="${a#--process=}" ;;
+    create|run|exec|start|delete|kill|state|events|pause|resume|ps|update|list|checkpoint|restore|features|spec|init)
+                   [ -z "$sub" ] && sub="$a" ;;
+  esac
+  prev="$a"
+done
+
+target=""
+case "$sub" in
+  create|run) [ -n "$bundle" ] && target="$bundle/config.json" ;;
+  exec)
+    # The hot path: every healthcheck is an exec, a dozen containers every 30 s. A python start-up
+    # per exec measured ~150 ms on this tablet (a tenth of a core, for ever); sed is ~10 ms. The
+    # process spec is one line of compact JSON written by containerd, so the env array can be
+    # extended in place. `"env":[` cannot occur inside a JSON string (its quotes would be escaped),
+    # and a spec with no env array at all is simply left as it is.
+    if [ -n "$proc" ] && [ -f "$proc" ] && ! grep -q 'GLIBC_TUNABLES=' "$proc" 2>/dev/null; then
+      sed -i -e 's/"env":\[\]/"env":["'"$VAR"'"]/' -e t -e 's/"env":\[/"env":["'"$VAR"'",/' "$proc" 2>/dev/null || true
+    fi
+    ;;
+esac
+
+if [ -n "$target" ] && [ -f "$target" ] && command -v python3 >/dev/null 2>&1; then
+  python3 - "$target" "$VAR" "$sub" <<'PY' 2>/dev/null || true
+import json, os, sys, tempfile
+path, var, sub = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(path, "r", encoding="utf-8") as f:
+    spec = json.load(f)
+proc = spec.get("process") if sub in ("create", "run") else spec     # exec: the file IS the process
+if not isinstance(proc, dict):
+    sys.exit(0)
+env = proc.get("env")
+if env is None:
+    env = proc["env"] = []
+if not isinstance(env, list) or any(isinstance(e, str) and e.startswith("GLIBC_TUNABLES=") for e in env):
+    sys.exit(0)
+env.append(var)
+st = os.stat(path)
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix=".norseq-")
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    json.dump(spec, f)
+os.chmod(tmp, st.st_mode & 0o7777)
+os.chown(tmp, st.st_uid, st.st_gid)
+os.replace(tmp, path)
+PY
+fi
+
+# runc itself is a glibc program (and `runc init` is the container's first process until it execs the
+# image's own): it gets the same treatment - runc processes were among the ones found stuck.
+case "${GLIBC_TUNABLES:-}" in
+  '') GLIBC_TUNABLES="${VAR#GLIBC_TUNABLES=}"; export GLIBC_TUNABLES ;;
+esac
+exec "$REAL" "$@"

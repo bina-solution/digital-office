@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #: herd — every office of the herd against apps/computers/herd.yaml: what runs where, what should move, what is left over, what runs twice (DGO-915)
 #
-#   ./bbox computers herd           # the page
-#   ./bbox computers herd --json    # the same, as data
+#   ./dgo computers herd           # the page
+#   ./dgo computers herd --json    # the same, as data
 #
 # It only reads. This office is read through its own engine (docker inspect, docker system df -v).
 # Each linked office is read through its door by the computers app, which holds the registry and
@@ -32,7 +32,7 @@ fi
 docker system df -v --format '{{json .}}' >"${TMP}/df.json" 2>/dev/null || echo '{}' >"${TMP}/df.json"
 
 # The linked offices, through the computers app. The container is discovered by name, because
-# DEPLOYMENT_NAME is not exported everywhere bbox runs (hooks/state in dgo-extend says why).
+# DEPLOYMENT_NAME is not exported everywhere dgo runs (hooks/state in dgo-extend says why).
 C="$(docker ps --filter 'name=^computers-' --format '{{.Names}}' 2>/dev/null | head -1)"
 if [ -n "${C}" ]; then
   docker exec "${C}" python3 -c '
@@ -63,12 +63,12 @@ else
   echo '{}' >"${TMP}/remote.json"
 fi
 
-# The links, for the live map (`bbox computers map`, DGO-1960): dgo-extend's own reading of every pair — its state,
-# transport, address and carry — through its public door (`bbox dgo api`, whose first line is the HTTP status);
+# The links, for the live map (`dgo computers map`, DGO-1960): dgo-extend's own reading of every pair — its state,
+# transport, address and carry — through its public door (`dgo link api`, whose first line is the HTTP status);
 # none when it does not run here, which the map then says. A Mac has no `timeout`: lib.sh's timeout_bin.
 case " $* " in *" --map "*)
   TO="$(timeout_bin)"
-  ${TO:+${TO} 20} "${REPO_ROOT}/bbox" dgo api GET /api/link 2>/dev/null | sed '1{/^HTTP [0-9]/d}' >"${TMP}/links.json" \
+  ${TO:+${TO} 20} "${REPO_ROOT}/dgo" link api GET /api/link 2>/dev/null | sed '1{/^HTTP [0-9]/d}' >"${TMP}/links.json" \
     || echo '{}' >"${TMP}/links.json" ;;
 esac
 

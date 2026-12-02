@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bbox dgo test pair` — TWO OFFICES PAIRED BY THEIR OWN SCREENS, IN A REAL BROWSER, ON VIDEO.
+# `dgo link test pair` — TWO OFFICES PAIRED BY THEIR OWN SCREENS, IN A REAL BROWSER, ON VIDEO.
 #
 # WHY THIS EXISTS
 #   The owner, 2026-10-11: «חייב למצוא דרך להריץ בעצמך שתי לשכות לצמד בינהם אני רוצה סרטון מלא של
@@ -24,7 +24,7 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 LIVE="$(docker ps --filter 'name=^dgo-extend-' --format '{{.Names}}' | head -1)"
 if [ -z "${LIVE}" ]; then
-  echo "pair-video: this office's dgo-extend is not running — \`./bbox run\` first" >&2
+  echo "pair-video: this office's dgo-extend is not running — \`./dgo run\` first" >&2
   exit 2
 fi
 IMG="$(docker inspect "${LIVE}" --format '{{.Config.Image}}')"

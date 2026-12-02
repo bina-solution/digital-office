@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""herd_enable_guard.py — `bbox apps enable` does not start, on one of the herd's offices, an app the herd runs
+"""herd_enable_guard.py — `dgo apps enable` does not start, on one of the herd's offices, an app the herd runs
 on ANOTHER office (DGO-579).
 
     DGO_GUARD_OFFICE=<this office's id> [DGO_GUARD_HERD=<its DGO_HERD>] \\
         python3 scripts/herd_enable_guard.py [--anyway] <app-id>…
 
 The herd file (apps/computers/herd.yaml `apps:`) names, for each of its business apps, the ONE office that runs
-it; the others reach it through their links. On 2026-10-14 an agent ran `bbox apps enable browser42` on vps1
+it; the others reach it through their links. On 2026-10-14 an agent ran `dgo apps enable browser42` on vps1
 while the herd's browser — every sign-in, in one profile — was the HP's: a second profile with none of them,
 memory down to 174 MiB during the first WhatsApp sync, and two identical "office browser" tiles. So, read through
 the same reader project-pln and domain-internic use (scripts/herd_home.py):
@@ -98,7 +98,7 @@ def refusals(apps: list[str], me: str, declared: str = "", herd_file: str | None
             continue
         out.append(f"{app}: the herd runs {app} on {away[app][0]} (apps/computers/herd.yaml, apps:) — this office "
                    f"reaches it through the link. To start a second one here on purpose: "
-                   f"bbox apps enable --anyway {app}")
+                   f"dgo apps enable --anyway {app}")
     return out
 
 
@@ -108,12 +108,12 @@ def main(argv: list[str]) -> int:
         if a == "--anyway":
             anyway = True
         elif a.startswith("-"):
-            print(f"bbox apps enable: unknown option {a} (the one option is --anyway)")
+            print(f"dgo apps enable: unknown option {a} (the one option is --anyway)")
             return 2
         else:
             apps.append(a)
     if not apps:
-        print("usage: bbox apps enable [--anyway] <app-id>…")
+        print("usage: dgo apps enable [--anyway] <app-id>…")
         return 2
     if anyway:
         return 0

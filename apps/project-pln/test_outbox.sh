@@ -39,16 +39,16 @@ dcx() {                                                # every call is answered,
   return "${STUB_DCX_RC:-0}"                                            # the applier in the container
 }
 EOF
-cat > "${T}/bbox" <<'EOF'
+cat > "${T}/dgo" <<'EOF'
 #!/usr/bin/env bash
-echo "bbox $*" >> "${STUB_LOG}"
+echo "dgo $*" >> "${STUB_LOG}"
 [ "${STUB_BBOX_RC:-0}" = 0 ] || { echo "  [project-pln] Plane refused (HTTP 500)" >&2; exit "${STUB_BBOX_RC}"; }
 case " $* " in *" attach "*)                           # an attach Plane answers by refusing part of it
   [ -z "${STUB_ATTACH_RC:-}" ] || { echo "  [project-pln] mock.html: NOT attached — Plane refused it (HTTP 400)" >&2; exit "${STUB_ATTACH_RC}"; } ;;
 esac
 echo "  [project-pln] did $*"
 EOF
-chmod +x "${T}/bbox"
+chmod +x "${T}/dgo"
 FAILS=0
 UNSET_SESSION=()
 while IFS= read -r v; do
@@ -86,9 +86,9 @@ run "no path: a read never answers from a stale copy" 1 "אין תשובה חי�
 
 # ── 3. the path is back: the queue goes out once, in order — and nothing is sent twice ──────────────
 RUNNING=1 run "path back: the write itself succeeds" 0 "" - -- comment DGO-1 "live"
-grep -c '^bbox project-pln tasks' "${LOG}" | grep -qx 3 && echo "PASS  path back: three queued writes replayed" \
-  || { echo "FAIL  path back: $(grep -c '^bbox project-pln tasks' "${LOG}") replayed, wanted 3"; FAILS=$((FAILS + 1)); }
-order="$(grep '^bbox project-pln tasks' "${LOG}" | sed 's/.*tasks //' | tr '\n' '|')"
+grep -c '^dgo project-pln tasks' "${LOG}" | grep -qx 3 && echo "PASS  path back: three queued writes replayed" \
+  || { echo "FAIL  path back: $(grep -c '^dgo project-pln tasks' "${LOG}") replayed, wanted 3"; FAILS=$((FAILS + 1)); }
+order="$(grep '^dgo project-pln tasks' "${LOG}" | sed 's/.*tasks //' | tr '\n' '|')"
 [ "${order}" = "comment DGO-1 first|comment DGO-1 second|start DGO-1|" ] \
   && echo "PASS  path back: in the order it was written, before this run's own write" \
   || { echo "FAIL  path back: order was «${order}»"; FAILS=$((FAILS + 1)); }
@@ -96,8 +96,8 @@ order="$(grep '^bbox project-pln tasks' "${LOG}" | sed 's/.*tasks //' | tr '\n' 
   || { echo "FAIL  path back: $(entries) still waiting"; FAILS=$((FAILS + 1)); }
 : > "${LOG}"
 RUNNING=1 run "path back: a second run sends nothing again" 0 "" "did project-pln tasks comment" -- show DGO-1
-[ "$(grep -c '^bbox' "${LOG}")" = 0 ] && echo "PASS  exactly once: an empty queue sends nothing" \
-  || { echo "FAIL  exactly once: $(grep -c '^bbox' "${LOG}") calls on an empty queue"; FAILS=$((FAILS + 1)); }
+[ "$(grep -c '^dgo' "${LOG}")" = 0 ] && echo "PASS  exactly once: an empty queue sends nothing" \
+  || { echo "FAIL  exactly once: $(grep -c '^dgo' "${LOG}") calls on an empty queue"; FAILS=$((FAILS + 1)); }
 [ -s "${T}/.state/outbox/project-pln/last-seen" ] && echo "PASS  «offline since» is measured: last-seen is written" \
   || { echo "FAIL  last-seen was not written"; FAILS=$((FAILS + 1)); }
 
@@ -139,10 +139,10 @@ case "${args}" in
 esac
 : > "${LOG}"
 RUNNING=1 run "attach: the replay names the copy" 0 "" - -- flush
-grep -q "^bbox project-pln tasks attach DGO-1 .*/files/0/loans-model.md" "${LOG}" \
+grep -q "^dgo project-pln tasks attach DGO-1 .*/files/0/loans-model.md" "${LOG}" \
   && ! grep -q 'plane-attach-' "${LOG}" \
   && echo "PASS  attach: the replay attaches the kept copy" \
-  || { echo "FAIL  attach: replay line «$(grep '^bbox' "${LOG}" | head -1)»"; FAILS=$((FAILS + 1)); }
+  || { echo "FAIL  attach: replay line «$(grep '^dgo' "${LOG}" | head -1)»"; FAILS=$((FAILS + 1)); }
 
 # ── 8. a replayed attach that Plane ANSWERED and refused in part (exit 4: a file of a type it takes not) is
 #       said and leaves the queue — kept, it would fail at every replay and hold the office's every later write
@@ -153,9 +153,9 @@ run "offline: an attach is kept" 0 "בתור, 1 ממתין" - -- attach DGO-1 "$
 run "offline: a comment after it" 0 "בתור, 2 ממתין" - -- comment DGO-1 "after"
 : > "${LOG}"
 ATTACH_RC=4 RUNNING=1 run "a replay Plane refused in part is said, and leaves the queue" 0 "ולא יישלח שוב" - -- flush
-[ "$(entries)" = 0 ] && grep -q '^bbox project-pln tasks comment DGO-1 after' "${LOG}" \
+[ "$(entries)" = 0 ] && grep -q '^dgo project-pln tasks comment DGO-1 after' "${LOG}" \
   && echo "PASS  a refused attach does not hold the queue: the comment behind it went out" \
-  || { echo "FAIL  after a refused attach: $(entries) waiting, replayed «$(grep '^bbox' "${LOG}" | tr '\n' '|')»"; FAILS=$((FAILS + 1)); }
+  || { echo "FAIL  after a refused attach: $(entries) waiting, replayed «$(grep '^dgo' "${LOG}" | tr '\n' '|')»"; FAILS=$((FAILS + 1)); }
 # …and only an ATTACH may say so: a 4 from any other verb keeps its entry, as every other failure does
 clean
 run "offline: a comment is kept" 0 "בתור, 1 ממתין" - -- comment DGO-1 "kept"
@@ -179,12 +179,12 @@ else
 fi
 : > "${LOG}"
 RUNNING=1 PROBE_RC=0 run "plan: replayed as a plan, once" 0 "" - -- flush
-grep -q '^bbox project-pln plan .*/0/x.yaml --dry-run' "${LOG}" \
+grep -q '^dgo project-pln plan .*/0/x.yaml --dry-run' "${LOG}" \
   && echo "PASS  plan: replay is «plan <the copy> --dry-run»" \
-  || { echo "FAIL  plan: replay line «$(grep '^bbox' "${LOG}" | head -1)»"; FAILS=$((FAILS + 1)); }
+  || { echo "FAIL  plan: replay line «$(grep '^dgo' "${LOG}" | head -1)»"; FAILS=$((FAILS + 1)); }
 
 # ── 6. a queued PLAN replayed through the REAL hook finishes: its own flush does not wait on the lock its
-#       replay holds. The stand-in bbox above never runs the hook, so this hung only in production
+#       replay holds. The stand-in dgo above never runs the hook, so this hung only in production
 #       (vps1, 2026-11-05: 75 minutes, every later write of the office behind it).
 limited() {   # limited <seconds> <command…>: run in a group of its own, ended whole at the limit (exit 124)
   python3 -c '
@@ -197,10 +197,10 @@ except subprocess.TimeoutExpired:
     sys.exit(124)' "$@"
 }
 clean
-cp "${T}/bbox" "${T}/bbox.stand-in"            # put back after this case: the next one may want it
-cat > "${T}/bbox" <<'EOF'
+cp "${T}/dgo" "${T}/bbox.stand-in"            # put back after this case: the next one may want it
+cat > "${T}/dgo" <<'EOF'
 #!/usr/bin/env bash
-echo "bbox $*" >> "${STUB_LOG}"
+echo "dgo $*" >> "${STUB_LOG}"
 case "$1 ${2:-}" in
   "project-pln plan") shift 2; exec bash "$(dirname "$0")/apps/project-pln/hooks/plan" "$@" ;;
 esac
@@ -224,7 +224,196 @@ else
     printf '%s\n' "${out}" | sed 's/^/        /'; FAILS=$((FAILS + 1))
   fi
 fi
-mv "${T}/bbox.stand-in" "${T}/bbox"
+mv "${T}/bbox.stand-in" "${T}/dgo"
+
+# ── 9–11. nothing waits on the queue without end (DGO-2578): one replayed attach that never ended held every Plane
+#          write of the HP for half an hour, because every verb flushes first and the replay had no time limit
+slow_bbox() {   # slow_bbox <seconds>: a Plane that answers after <seconds>, its own child logged (it must die with it)
+  cp "${T}/dgo" "${T}/bbox.stand-in"
+  cat > "${T}/dgo" <<EOF
+#!/usr/bin/env bash
+echo "dgo \$*" >> "\${STUB_LOG}"
+sleep $1 & echo "child \$!" >> "\${STUB_LOG}"; wait
+echo "  [project-pln] did \$*"
+EOF
+  chmod +x "${T}/dgo"
+}
+flush_now() {   # flush_now [VAR=value…]: one `tasks flush` with a path to Plane, at most 90 s
+  (cd "${T}" && limited 90 env ${UNSET_SESSION[@]+"${UNSET_SESSION[@]}"} -u PLANE_API_URL -u PLN_OUTBOX_DIR \
+     -u PLN_OUTBOX_REPLAY -u PLN_BBOX STUB_LOG="${LOG}" STUB_RUNNING=1 "$@" \
+     bash "${T}/apps/project-pln/hooks/tasks" flush 2>&1)
+}
+alive() {   # alive <pid>: a process that runs — not gone, not a zombie waiting to be reaped
+  local s; s="$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')"; [ -n "${s}" ] && [ "${s#Z}" = "${s}" ]
+}
+child_of_log() { sed -n 's/^child //p' "${LOG}" | head -1; }
+seen_child() {   # seen_child: wait until the slow Plane's child is logged (a replay is running), else say so
+  for _ in $(seq 1 150); do [ -n "$(child_of_log)" ] && return 0; sleep 0.1; done
+  echo "FAIL  $1: no replay started within 15 s"; FAILS=$((FAILS + 1)); return 1
+}
+# 9. a replay past its limit is ended with its whole group; its write stays first in line and is not tried again by
+#    every next verb (each flushes first) before its retry time
+clean
+run "offline: a comment is kept (to be replayed slowly)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "slow"
+slow_bbox 30
+: > "${LOG}"; s=$(date +%s)
+out="$(flush_now PLN_OUTBOX_REPLAY_S=2)"; rc=$?; took=$(( $(date +%s) - s ))
+child="$(child_of_log)"
+if [ "${rc}" = 3 ] && [ "${took}" -lt 20 ] && printf '%s' "${out}" | grep -qF "הופסק; נשאר ראשון בתור" \
+   && [ "$(entries)" = 1 ] && [ -n "${child}" ] && ! alive "${child}"; then
+  echo "PASS  a replay past its limit: ended with its group after ${took} s, kept first in line, flush exits 3"
+else
+  echo "FAIL  a replay past its limit: exit ${rc} after ${took} s, $(entries) waiting, its child ${child:-not seen}" \
+       "$(alive "${child:-0}" && echo 'still alive' || echo gone):"
+  printf '%s\n' "${out}" | sed 's/^/        /'; FAILS=$((FAILS + 1))
+fi
+: > "${LOG}"
+out="$(flush_now)"; rc=$?
+if [ "${rc}" = 3 ] && printf '%s' "${out}" | grep -qF "נקטע בניסיון הקודם" && ! grep -q '^dgo ' "${LOG}"; then
+  echo "PASS  …the next flush does not pay its limit again before its retry time"
+else
+  echo "FAIL  …the next flush, before the retry time: exit ${rc}, sent «$(grep '^dgo' "${LOG}" | tr '\n' '|')»:"
+  printf '%s\n' "${out}" | sed 's/^/        /'; FAILS=$((FAILS + 1))
+fi
+mv "${T}/bbox.stand-in" "${T}/dgo"
+# 10. another run is sending: a flush says so at once (BUSY, 5); a WRITE is kept behind it and goes out with that run,
+#     after what was before it (order is the contract)
+clean
+run "offline: a comment is kept (to be sent slowly)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "first"
+RELEASE="${T}/release"; rm -f "${RELEASE}"
+cp "${T}/dgo" "${T}/bbox.stand-in"
+cat > "${T}/dgo" <<EOF
+#!/usr/bin/env bash
+echo "dgo \$*" >> "\${STUB_LOG}"
+sleep 60 & echo "child \$!" >> "\${STUB_LOG}"
+for _ in \$(seq 1 600); do [ -e "${RELEASE}" ] && break; sleep 0.1; done   # answers once the test lets it, not by a clock
+kill \$! 2>/dev/null
+echo "  [project-pln] did \$*"
+EOF
+chmod +x "${T}/dgo"
+: > "${LOG}"
+(cd "${T}" && env ${UNSET_SESSION[@]+"${UNSET_SESSION[@]}"} -u PLANE_API_URL -u PLN_OUTBOX_DIR -u PLN_OUTBOX_REPLAY \
+   -u PLN_BBOX STUB_LOG="${LOG}" STUB_RUNNING=1 PLN_OUTBOX_REPLAY_S=60 \
+   bash "${T}/apps/project-pln/hooks/tasks" flush >/dev/null 2>&1) &
+first=$!                        # it ends by itself when its slow Plane answers: waited for below, never killed
+if seen_child "another run sending"; then
+  s=$(date +%s); out="$(flush_now)"; rc=$?; took=$(( $(date +%s) - s ))
+  if [ "${rc}" = 5 ] && [ "${took}" -lt 15 ] && printf '%s' "${out}" | grep -qF "נשלח עכשיו בריצה אחרת"; then
+    echo "PASS  a flush while another sends: says so after ${took} s (BUSY), not when the other ends"
+  else
+    echo "FAIL  a flush while another sends: exit ${rc} after ${took} s:"; printf '%s\n' "${out}" | sed 's/^/        /'
+    FAILS=$((FAILS + 1))
+  fi
+  RUNNING=1 run "a write while another run sends: kept behind it, in its place, exit 0" 0 "במקומה בסדר: בתור, 2 ממתין" - \
+    -- comment DGO-1 "behind"
+fi
+touch "${RELEASE}"
+wait "${first}" 2>/dev/null
+order="$(grep '^dgo ' "${LOG}" | tr '\n' '|')"
+if [ "$(entries)" = 0 ] && [ "${order}" = "dgo project-pln tasks comment DGO-1 first|dgo project-pln tasks comment DGO-1 behind|" ]; then
+  echo "PASS  …and the write kept behind went out with that run, after the one before it"
+else
+  echo "FAIL  …the write kept behind: $(entries) waiting, sent in the order «${order}»"; FAILS=$((FAILS + 1))
+fi
+mv "${T}/bbox.stand-in" "${T}/dgo"
+# 11. one flush has a budget for all it sends: past it, what is left stays in line, in order
+clean
+run "offline: a first comment is kept" 0 "בתור, 1 ממתין" - -- comment DGO-1 "one"
+run "offline: a second comment is kept" 0 "בתור, 2 ממתין" - -- comment DGO-1 "two"
+slow_bbox 2
+: > "${LOG}"
+out="$(flush_now PLN_OUTBOX_FLUSH_S=1)"; rc=$?
+if [ "${rc}" = 3 ] && printf '%s' "${out}" | grep -qF "נשלחו 1, 1 נשארו בתור" && [ "$(entries)" = 1 ] \
+   && [ "$(grep -c '^dgo ' "${LOG}")" = 1 ] && grep -q '^dgo project-pln tasks comment DGO-1 one' "${LOG}"; then
+  echo "PASS  a flush past its budget: the first went out, the second waits in its place, exit 3"
+else
+  echo "FAIL  a flush past its budget: exit ${rc}, $(entries) waiting, sent «$(grep '^dgo' "${LOG}" | tr '\n' '|')»:"
+  printf '%s\n' "${out}" | sed 's/^/        /'; FAILS=$((FAILS + 1))
+fi
+mv "${T}/bbox.stand-in" "${T}/dgo"
+# 12. a write kept after a partial flush comes AFTER what still waits — never into the gap the sent ones left
+clean
+for w in one two three; do run "offline: «${w}» kept" 0 "ממתין" - -- comment DGO-1 "${w}"; done
+rm -rf "${T}/.state/outbox/project-pln/pending/000001" "${T}/.state/outbox/project-pln/pending/000002"   # as if sent
+run "offline: «four» kept after a partial flush" 0 "בתור, 2 ממתין" - -- comment DGO-1 "four"
+first_waiting="$(ls "${T}/.state/outbox/project-pln/pending" | head -1)"
+if grep -q '"three"' "${T}/.state/outbox/project-pln/pending/${first_waiting}/entry.json" 2>/dev/null; then
+  echo "PASS  a new write is numbered after the last that waits (${first_waiting} is still «three»)"
+else
+  echo "FAIL  a new write took a place before what waited: first is ${first_waiting}"; FAILS=$((FAILS + 1))
+fi
+# 13. a flush told to stop (TERM, as a caller's `timeout` sends) ends its replay's group too; a flush KILLED outright
+#     leaves its replay running, and the next flush ends that orphan before it sends anything
+OB="${T}/.state/outbox/project-pln"
+flush_bg() {   # the outbox's own flush in the background, its pid in FPID (env execs python: the same pid)
+  (cd "${T}" && exec env ${UNSET_SESSION[@]+"${UNSET_SESSION[@]}"} -u PLN_OUTBOX_REPLAY -u PLN_BBOX STUB_LOG="${LOG}" \
+     PLN_OUTBOX_REPLAY_S=60 python3 "${T}/apps/project-pln/outbox.py" --dir "${OB}" flush >/dev/null 2>&1) &
+  FPID=$!
+}
+clean
+run "offline: a comment is kept (for a flush that is stopped)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "stopped"
+slow_bbox 30
+: > "${LOG}"; flush_bg
+if seen_child "a flush told to stop"; then
+  child="$(child_of_log)"; kill -TERM "${FPID}"; wait "${FPID}" 2>/dev/null
+  if ! alive "${child}" && [ ! -e "${OB}/replaying" ] && [ "$(entries)" = 1 ]; then
+    echo "PASS  a flush told to stop: its replay's group ended with it, the write still waits"
+  else
+    echo "FAIL  a flush told to stop: its replay's child $(alive "${child}" && echo 'still alive' || echo gone)," \
+         "mark $([ -e "${OB}/replaying" ] && echo left || echo gone), $(entries) waiting"; FAILS=$((FAILS + 1))
+  fi
+  # its write may still land (the applier in the container goes on): not sent again before its retry time
+  : > "${LOG}"; out="$(flush_now)"; rc=$?
+  if [ "${rc}" = 3 ] && printf '%s' "${out}" | grep -qF "נקטע בניסיון הקודם" && ! grep -q '^dgo ' "${LOG}"; then
+    echo "PASS  …and its write is not sent again before its retry time"
+  else
+    echo "FAIL  …after a flush told to stop: exit ${rc}, sent «$(grep '^dgo' "${LOG}" | tr '\n' '|')»:"
+    printf '%s\n' "${out}" | sed 's/^/        /'; FAILS=$((FAILS + 1))
+  fi
+fi
+mv "${T}/bbox.stand-in" "${T}/dgo"
+clean
+run "offline: a comment is kept (for a flush that is killed)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "killed"
+slow_bbox 30
+: > "${LOG}"; flush_bg
+if seen_child "a flush killed outright"; then
+  child="$(child_of_log)"; kill -KILL "${FPID}"; wait "${FPID}" 2>/dev/null
+  alive "${child}" && echo "PASS  a flush killed outright leaves its replay running (what the next flush must end)" \
+    || { echo "FAIL  the killed flush's replay did not outlive it — this case proves nothing"; FAILS=$((FAILS + 1)); }
+  mv "${T}/bbox.stand-in" "${T}/dgo"
+  out="$(flush_now)"; rc=$?
+  if [ "${rc}" = 3 ] && ! alive "${child}" && printf '%s' "${out}" | grep -qF "שליחה של ריצה שנקטעה עוד רצה" \
+     && printf '%s' "${out}" | grep -qF "נקטע בניסיון הקודם" && [ "$(entries)" = 1 ] \
+     && [ "$(grep -c '^dgo ' "${LOG}")" = 1 ]; then
+    echo "PASS  …the next flush ends that orphan first, and does not send its write again before its retry time"
+  else
+    echo "FAIL  …the next flush: exit ${rc}, the orphan's child $(alive "${child}" && echo 'still alive' || echo gone)," \
+         "$(entries) waiting, $(grep -c '^dgo ' "${LOG}") sends:"
+    printf '%s\n' "${out}" | sed 's/^/        /'; FAILS=$((FAILS + 1))
+  fi
+else
+  mv "${T}/bbox.stand-in" "${T}/dgo"
+fi
+# 14. a replay named by a run in ANOTHER PID namespace (the HP's root in bina-ds shares this outbox): it cannot be seen
+#     from here, so the queue waits for it — but not longer than ORPHAN_S after it began
+clean
+run "offline: a comment is kept (behind another namespace's replay)" 0 "בתור, 1 ממתין" - -- comment DGO-1 "ns"
+printf '999999 12345 pid:[1]\n' > "${OB}/replaying"
+: > "${LOG}"; out="$(flush_now)"; rc=$?
+if [ "${rc}" = 3 ] && printf '%s' "${out}" | grep -qF "אולי עוד רצה" && ! grep -q '^dgo ' "${LOG}" && [ -e "${OB}/replaying" ]; then
+  echo "PASS  another namespace's replay, just begun: the queue waits for it, nothing sent"
+else
+  echo "FAIL  another namespace's replay, just begun: exit ${rc}, sent «$(grep '^dgo' "${LOG}" | tr '\n' '|')»:"
+  printf '%s\n' "${out}" | sed 's/^/        /'; FAILS=$((FAILS + 1))
+fi
+touch -d '-30 minutes' "${OB}/replaying"
+: > "${LOG}"; out="$(flush_now)"; rc=$?
+if [ "${rc}" = 0 ] && [ "$(entries)" = 0 ] && [ ! -e "${OB}/replaying" ] && grep -q '^dgo project-pln tasks comment DGO-1 ns' "${LOG}"; then
+  echo "PASS  …and one that began 30 minutes ago no longer holds the queue"
+else
+  echo "FAIL  …a replay of 30 minutes ago: exit ${rc}, $(entries) waiting:"; printf '%s\n' "${out}" | sed 's/^/        /'
+  FAILS=$((FAILS + 1))
+fi
 
 echo
 [ "${FAILS}" = 0 ] && { echo "outbox: all cases passed"; exit 0; }

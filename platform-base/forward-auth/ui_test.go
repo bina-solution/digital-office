@@ -18,19 +18,20 @@ func uiGet(t *testing.T, s *server, target string) *httptest.ResponseRecorder {
 	return w
 }
 
-// Every page is the card, wears the mark, and asks for the stylesheet by an address that changes with it.
+// Every page is the card, and asks for the stylesheet by an address that changes with it. The card wears no mark
+// of its own: the wall behind it is the mark (the owner, group msg 2202).
 func TestEveryPageIsTheCardOnTheWall(t *testing.T) {
 	s := testServer(t)
 	for _, target := range []string{"/login", "/logout", "/nothing-here"} {
 		w := uiGet(t, s, target)
 		body := w.Body.String()
-		for _, want := range []string{`data-card`, `class="xn"`, `class="xn-card"`, `/ui/page.css?v=` + pageCSSVersion, `<svg`} {
+		for _, want := range []string{`data-card`, `class="xn"`, `class="xn-card"`, `/ui/page.css?v=` + pageCSSVersion} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: the page has no %q", target, want)
 			}
 		}
-		if strings.Contains(body, "@bina-brand") {
-			t.Errorf("%s: the mark's markers reached the page (html/template drops comments)", target)
+		if strings.Contains(body, "xn-mark") {
+			t.Errorf("%s: the card wears the mark, which the wall behind it already is", target)
 		}
 		// a page with a form is never framed; a card with nothing to press may be (the console frames refusals)
 		want := "DENY"
@@ -125,6 +126,46 @@ func TestTheSignInFormAsksForTheScriptThatKeepsADeepLinksScreen(t *testing.T) {
 			w.Code, w.Header().Get("Content-Type"), w.Header().Get("X-Content-Type-Options"))
 	}
 	for _, want := range []string{"location.hash", `input[name="rd"]`, `indexOf("#") < 0`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("the script has no %q", want)
+		}
+	}
+}
+
+// Every password field can be shown and hidden again (msg 1980, DGO-2632): each page with one asks for the one script
+// that gives it its eye — after its last field, by an address that changes with the script — and the script is served
+// as a script and nothing else, makes its button a button (never a submit), and hides the password before a send.
+func TestEveryPasswordFieldAsksForItsEye(t *testing.T) {
+	tag := `<script src="/ui/reveal.js?v=` + revealJSVersion + `"></script>`
+	for name, data := range map[string]any{
+		"login":  loginForm{ReturnTo: "http://console.localhost/"},
+		"setup":  setupForm{Code: "c0de"},
+		"invite": inviteForm{Code: "c0de", User: "ron", Display: "Ron"},
+	} {
+		var b strings.Builder
+		if err := pages.ExecuteTemplate(&b, name, data); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		at, last := strings.Index(b.String(), tag), strings.LastIndex(b.String(), `type="password"`)
+		if at < 0 || last < 0 || at < last {
+			t.Errorf("%s: %s is not after its last password field (script at %d, field at %d)", name, tag, at, last)
+		}
+		// each field already stands in its .xn-pw (the script never moves it) and is named by its own words
+		pw := strings.Count(b.String(), `type="password"`)
+		if in := strings.Count(b.String(), `<span class="xn-pw"><input type="password"`); in != pw {
+			t.Errorf("%s: %d of %d password fields stand in their .xn-pw", name, in, pw)
+		}
+		if named := strings.Count(b.String(), `aria-labelledby="pw`); named != pw {
+			t.Errorf("%s: %d of %d password fields are named by their own label", name, named, pw)
+		}
+	}
+	w := uiGet(t, testServer(t), "/ui/reveal.js")
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/javascript; charset=utf-8" ||
+		w.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("/ui/reveal.js = %d %q nosniff=%q, want 200 text/javascript and nosniff",
+			w.Code, w.Header().Get("Content-Type"), w.Header().Get("X-Content-Type-Options"))
+	}
+	for _, want := range []string{`.xn-pw > input[type="password"]`, `eye.type = "button"`, "aria-pressed"} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("the script has no %q", want)
 		}

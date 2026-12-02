@@ -14,11 +14,11 @@ check: 'per instance: whether a drain runs now and whether its gate is open, doc
 ---
 1. Without a named instance, the instances first; then step 2 for each `enabled` one but `test`:
    - here: `curl -sS --max-time 60 http://incoming-documents:8080/incomingDocuments/instances`
-   - linked: `./bbox remote <office> <alias> /incomingDocuments/instances --timeout 60`
+   - linked: `./dgo remote <office> <alias> /incomingDocuments/instances --timeout 60`
    An empty `instances` with a `reason` means the list could not be read: say so, never "no clients".
 2. One instance's pipeline — ALWAYS with `?instance=` (without it the call reads the first production instance):
    - here: `curl -sS --max-time 60 'http://incoming-documents:8080/incomingDocuments/pipeline/status?instance=<instance>'`
-   - linked: `./bbox remote <office> <alias> '/incomingDocuments/pipeline/status?instance=<instance>' --timeout 60`
+   - linked: `./dgo remote <office> <alias> '/incomingDocuments/pipeline/status?instance=<instance>' --timeout 60`
 3. An answer with no `db_available` field (a curl error, an empty or an HTML answer, or over a link an HTTP status of 400 or more) is "did not answer". Otherwise one line per instance:
    - from n8n — only when `n8n_available` is true, else "unknown": a drain runs now when `drain` is not null (its `started_at`), none when it is null;
    - from INDOX's database — only when `db_available` is true, else "unknown", never 0: `drain_on` is the GATE (whether a drain may run, not whether one does), `non_terminal` documents not done, `action_restart`, `dispatch_5m`, `parallel`.

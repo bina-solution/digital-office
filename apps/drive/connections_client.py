@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import tempfile
+import threading
 import time
 
 import requests
@@ -43,23 +44,74 @@ DEFAULT_SCOPE = "deployment"
 
 _TIMEOUT = 10
 
+#: The vault's drive_* rows (public fields only — never a secret: an engine reads its own, per call), kept VAULT_TTL
+#: seconds. Every request this service answers resolves its drive from them, and every vault read decrypts the whole
+#: vault: measured on the HP, 2026-11-24 (DGO-2216), drive asked 312 times in 30 minutes with nobody at work. Kept only
+#: when the vault answered; an id the kept rows do not have is asked again at once before it is called gone (the
+#: 2026-07-17 rule below: «gone» is said only on a fresh answer); forgotten on this service's own writes and when an
+#: engine refuses the account (401). Each gunicorn worker keeps its own.
+VAULT_TTL = max(0.0, float(os.environ.get("DRIVE_VAULT_TTL", "30") or 30))
+_rows = {"at": 0.0, "rows": None, "stamp": None}
+_rows_lock = threading.Lock()
+#: A write in ONE gunicorn worker must reach the others' kept rows (a connection added or removed through the
+#: second reader's two-worker case): forget_vault() touches this file, and a worker whose rows were kept under an
+#: older stamp reads the vault again — the same reason the binding is read from disk on every call.
+VAULT_STAMP = os.path.join(os.path.dirname(ACTIVE_PATH) or ".", ".vault-rows-stamp")
 
-def vault_instances():
-    """(instances, error) for drive_* — the vault's rows.
+
+def _stamp():
+    try:
+        return os.stat(VAULT_STAMP).st_mtime_ns
+    except OSError:
+        return 0
+
+
+def vault_instances(fresh=False):
+    """(instances, error) for drive_* — the vault's rows (kept VAULT_TTL seconds; fresh: asked now).
 
     Returns the REASON when secret-base could not answer instead of swallowing it. That distinction
     is the whole point: "the vault is down" and "that connection was deleted" both look like an
     empty list, but only the second one is a dangling binding. resolve_active() must be able to say
     which it is, and neither may ever be answered with somebody else's drive (see resolve_active).
     """
+    now, stamp = time.monotonic(), _stamp()        # the stamp read BEFORE the ask: a forget during it re-asks next
+    with _rows_lock:
+        if (not fresh and _rows["rows"] is not None and now - _rows["at"] < VAULT_TTL
+                and _rows["stamp"] == stamp):
+            return [dict(i) for i in _rows["rows"]], None
     try:
         r = requests.get(f"{CONNECTIONS_URL}/api/instances",
                          params={"protocol": PROTOCOL_GLOB}, timeout=_TIMEOUT)
         r.raise_for_status()
-        return list((r.json() or {}).get("instances", [])), None
-    except (requests.RequestException, ValueError) as e:
+        rows = [i for i in ((r.json() or {}).get("instances") or []) if isinstance(i, dict)]
+    except (requests.RequestException, ValueError, AttributeError) as e:
         log.warning("vault_instances: %r", e)
-        return [], "שירות החשבונות אינו זמין"
+        return [], "שירות החשבונות אינו זמין"           # never kept: the next call asks again
+    with _rows_lock:
+        _rows.update(at=now, rows=rows, stamp=stamp)
+    return [dict(i) for i in rows], None
+
+
+def forget_vault():
+    """The kept rows are dropped — in every worker: the next call in any of them asks the vault."""
+    with _rows_lock:
+        _rows.update(at=0.0, rows=None, stamp=None)
+    try:
+        with open(VAULT_STAMP, "a", encoding="utf-8"):
+            pass
+        os.utime(VAULT_STAMP, None)
+    except OSError as e:                              # a read-only /data: this worker still forgets
+        log.warning("vault stamp not written: %r", e)
+
+
+def _with(cid):
+    """(rows, error) that include `cid` if the vault has it: the kept rows, or a fresh answer when they miss it."""
+    with _rows_lock:
+        kept = _rows["rows"] is not None and time.monotonic() - _rows["at"] < VAULT_TTL
+    insts, err = vault_instances()
+    if kept and not err and cid and not any(i.get("id") == cid for i in insts):
+        insts, err = vault_instances(fresh=True)        # the kept rows missed it: «gone» only on a fresh answer
+    return insts, err
 
 
 def list_instances():
@@ -100,7 +152,7 @@ def dangling_instance(cid, reason):
 def get_instance(cid):
     """One vault row, annotated lightly — what every op resolves (no engine is asked here). None means
     the vault says there is no such drive; a vault that cannot answer is a 503 that says so."""
-    insts, err = vault_instances()
+    insts, err = _with(cid)
     if err:
         raise engines.AdapterError(f"{err} — לא ניתן לאמת את הכונן {cid}", 503)
     hit = next((i for i in insts if i.get("id") == cid), None)
@@ -114,6 +166,7 @@ def add_instance(protocol, label, secret, account_hint=None):
     body = {"protocol": protocol, "label": label, "secret": secret}
     if account_hint:
         body["account_hint"] = account_hint
+    forget_vault()
     try:
         r = requests.post(f"{CONNECTIONS_URL}/api/instances", json=body, timeout=_TIMEOUT)
         return (r.json() if r.content else {}), r.status_code
@@ -121,9 +174,12 @@ def add_instance(protocol, label, secret, account_hint=None):
         return {"error": "credential plane returned a non-JSON response"}, 502
     except requests.RequestException as e:
         return {"error": f"credential plane unreachable: {e}"}, 502
+    finally:
+        forget_vault()
 
 
 def delete_instance(cid):
+    forget_vault()
     try:
         r = requests.delete(f"{CONNECTIONS_URL}/api/instances/{cid}", timeout=_TIMEOUT)
         return (r.json() if r.content else {"ok": r.ok}), r.status_code
@@ -131,6 +187,8 @@ def delete_instance(cid):
         return {"error": "credential plane returned a non-JSON response"}, 502
     except requests.RequestException as e:
         return {"error": f"credential plane unreachable: {e}"}, 502
+    finally:
+        forget_vault()
 
 
 # ── the binding: {scope -> instance id} ──────────────────────────────────────────
@@ -210,11 +268,16 @@ def default_instance(instances=None):
     now = time.time()
     if _default["at"] > now - 30 and instances is None and _default["row"]:
         return _default["row"]
-    if instances is None:
+    asked = instances is None
+    if asked:
         instances, _err = vault_instances()
     private = set(engines.private_protocols())
     rows = engines.accounts([i for i in instances if i.get("protocol") in private]) if private else []
     hit = next((r for r in rows if r.get("default")), None)
+    if hit is None and asked and private:            # the kept rows may predate the admin row: ask again now
+        instances, _err = vault_instances(fresh=True)
+        rows = engines.accounts([i for i in instances if i.get("protocol") in private])
+        hit = next((r for r in rows if r.get("default")), None)
     if hit:                       # «none» is never kept: an engine that comes back is believed at once
         _default.update(at=now, row=hit)
     return hit
@@ -245,7 +308,7 @@ def resolve_active():
     real instance carrying a real credential, not a synthesised row.
     """
     cid = active()
-    insts, err = vault_instances()
+    insts, err = _with(cid)
     if not cid:
         if err:
             return None, f"לא ניתן לקבוע את חשבון ברירת המחדל: {err}"

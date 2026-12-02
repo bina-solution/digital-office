@@ -2,7 +2,7 @@
 // twin, and falls back to the whole briefs when the twin cannot be read (EXU-64).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply, purposeOf, renderIndex } from '../lib/index.js'
@@ -61,6 +61,20 @@ test('without the structured twin, the whole briefs are given, as before', () =>
 
 test("mode 'full' keeps the whole briefs on purpose", () => {
   assert.match(section(office(), { mode: 'full' }).text(), /a long trap the index must not carry/)
+})
+
+test('the section is read once, and again only when the compiler rewrites its file (DGO-2758)', async () => {
+  const root = office()
+  const twin = join(root, '.generated/registry/agent-context.json')
+  const s = section(root, { recheckMs: 0 })
+  const first = s.text()
+  rmSync(twin)                                       // a disk that reads nothing keeps the last text…
+  rmSync(join(root, '.generated/registry/agent-context.md'))
+  s.text(); await new Promise((r) => setTimeout(r, 30))
+  assert.equal(s.text(), first)
+  writeFileSync(twin, JSON.stringify({ apps: [{ id: 'mail', title: 'דואר', brief: 'Mail.' }] }))
+  s.text(); await new Promise((r) => setTimeout(r, 30))   // …and a rewritten file is the next text
+  assert.match(s.text(), /1 app\(s\):[\s\S]*`mail`/)
 })
 
 test('the live registry renders: every app has a line', () => {

@@ -3,7 +3,7 @@
 
     python3 scripts/refactor/fresh-clone-lint.py
 
-The platform claims `git clone && ./bbox run` reaches a healthy stack on any machine. That claim is
+The platform claims `git clone && ./dgo run` reaches a healthy stack on any machine. That claim is
 only true if everything the tracked files reach for is itself tracked. Nothing enforced it, and the
 gap was invisible locally because the missing file was sitting right there in the working tree.
 
@@ -32,7 +32,7 @@ EXEMPT = {
     "platform-base/authentik/blueprints/zz-generated-apps.yaml":
         "compiled by reconcile.py from app.json before authentik reads it",
     "apps/portainer/portainer_password.txt":
-        "secret, generated on first `bbox run`; committing it would publish a credential",
+        "secret, generated on first `dgo run`; committing it would publish a credential",
     "platform-base/traefik/config/acme.json":
         "traefik's ACME account key + issued certificates, written at runtime by the "
         "certificate resolver. Committing it would publish a private key, and it is "
@@ -71,7 +71,7 @@ EXEMPT = {
 # Paths that appear inside a repo-relative reference: scripts/x.py, platform/manager/y.py, apps/…
 PATHISH = re.compile(r"(?<![\w./-])((?:scripts|platform|platform-base|apps|hooks)/[\w./-]+\.\w+)")
 # Files that can actually RUN something. Prose is excluded on purpose and not as a convenience:
-# ai/context/*.md and the Obsidian notes mention one-off debug helpers by name as a historical
+# context/*.md and the Obsidian notes mention one-off debug helpers by name as a historical
 # record, and a note recalling that `scripts/_trig.py` once existed is not a dependency on it.
 # .gitignore is excluded for the same reason — listing a path is definitionally not depending on it.
 TEXT_SUFFIXES = {"", ".py", ".sh", ".yml", ".yaml", ".json", ".cfg", ".toml"}

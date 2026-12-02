@@ -204,6 +204,18 @@ class GitLabAdapter:
         return {"deleted": repo, "mode": "scheduled", "permanent_requires_admin": True,
                 "note": "ב-GitLab המחיקה מדורגת (30 יום כברירת מחדל) ומחיקה סופית דורשת אדמין."}
 
+    def update_repo(self, repo: str, **fields) -> dict:
+        """A repository's settings are GitHub's here so far (DGO-2591): said, never a wrong field sent."""
+        raise GitError("שינוי הגדרות של מאגר נתמך כרגע רק ב-GitHub.", status=501, kind="unsupported")
+
+    def set_repo_secret(self, repo: str, name: str, value: str) -> dict:
+        """An Actions secret is GitHub's here so far (C12): said, nothing sent."""
+        raise GitError("הגדרת סוד של מאגר נתמכת כרגע רק ב-GitHub.", status=501, kind="unsupported")
+
+    def set_repo_topics(self, repo: str, topics: list[str]) -> dict:
+        """A repository's topics are GitHub's here so far (DGO-2592): said, nothing sent."""
+        raise GitError("הגדרת נושאים (topics) של מאגר נתמכת כרגע רק ב-GitHub.", status=501, kind="unsupported")
+
     # ── branches, commits, files ────────────────────────────────────────────────────────────────
     def list_branches(self, repo: str, limit: int = 50) -> dict:
         enc = self._enc(repo)

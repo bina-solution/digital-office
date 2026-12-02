@@ -15,7 +15,7 @@ description: What one office is made of on the computer — a folder, a .env fil
 |---|---|---|
 | The repository's folder | The code and the declarations: `app.json` for each app, and `platform.state.yaml`, which says which apps are on | Comes from `git clone` |
 | `.env` | The office's settings and secrets | Does not go into `git`. It holds keys that apps encrypt with. For example, n8n's credentials open after a restore only with the key in `.env` |
-| Docker volumes | The data: databases, files, app settings | Not in the folder. `./bbox reset` deletes them |
+| Docker volumes | The data: databases, files, app settings | Not in the folder. `./dgo reset` deletes them |
 | `.generated/` | What the compiler built from the declarations | Not edited by hand. Rebuilt on every run |
 
 On macOS there is a fifth part: the engine, a virtual machine the office sets up in the folder `~/.bbox/macos`.
@@ -29,15 +29,15 @@ In an office with a domain, the only line you edit in `.env` is `BUSINESS_NAME`,
 - `DEPLOYMENT_DOMAIN`: the office's domain, which all its addresses depend on, for example `console.my-office.digital-office.co.il`.
 
 One DNS record, `*.<slug>.<domain>`, covers every address of such an office, the certificates included.
-If the name is empty, `./bbox run` refuses and says in one line what to write.
+If the name is empty, `./dgo run` refuses and says in one line what to write.
 
 ### An office without a domain
 
-No `.env`? `./bbox run` creates a local office by itself. Its name is `local`, every app is at the address `<app>.localhost`, and the centre at `http://console.localhost` (on a Mac: with `:8080`).
+No `.env`? `./dgo run` creates a local office by itself. Its name is `local`, every app is at the address `<app>.localhost`, and the centre at `http://console.localhost` (on a Mac: with `:8080`).
 
 ### An office is not built on top of data
 
-If there is no `.env`, but this folder already has containers or volumes, `./bbox run` refuses. To it the `.env` is missing, not new. Bring it back from a backup, and the run continues.
+If there is no `.env`, but this folder already has containers or volumes, `./dgo run` refuses. To it the `.env` is missing, not new. Bring it back from a backup, and the run continues.
 
 ## What this makes possible
 

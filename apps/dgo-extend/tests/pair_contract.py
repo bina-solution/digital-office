@@ -141,7 +141,7 @@ def main() -> int:
     # serving-side decision asserted HERE, because it is what let a paired office read the other's
     # /api/instances (2026-10-04): the pair served `{"*": {}}`, and `*` is "my other office" — it
     # publishes the OPERATING apps too (app-management, computers, connections/the vault). A serve
-    # that NAMES apps gives only those, never the control/vault/machine plane. (ai/context/
+    # that NAMES apps gives only those, never the control/vault/machine plane. (context/
     # dgo-pairing-contract.md §E.)
     ops = {"apps": [{"app": "app-management", "alias": "apps", "port": 8010},
                     {"app": "computers", "alias": "computers", "port": 8020},

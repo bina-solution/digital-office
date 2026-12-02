@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: status [--json] — is Claude up, and which account is it signed in with:  ./bbox bina-claude status
+#: status [--json] — is Claude up, and which account is it signed in with:  ./dgo bina-claude status
 # Asks the app's own agent.v1 health (no token needed) from inside its container: no address, no key.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -7,7 +7,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 . "${REPO_ROOT}/scripts/lib.sh"
 case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
 JSON=0; [ "${1:-}" = "--json" ] && JSON=1
-# This copy's adapter: bina-claude, or an instance's (`./bbox bina-claude-2 status`: bbox sets DGO_INSTANCE_ID, DGO-1920).
+# This copy's adapter: bina-claude, or an instance's (`./dgo bina-claude-2 status`: dgo sets DGO_INSTANCE_ID, DGO-1920).
 dcx exec -T -e JSON="${JSON}" "${DGO_INSTANCE_ID:-bina-claude}" node -e '
 fetch("http://127.0.0.1:3091/v1/health?deep=1").then(r => r.json()).then(h => {
   if (process.env.JSON === "1") { console.log(JSON.stringify(h)); return; }

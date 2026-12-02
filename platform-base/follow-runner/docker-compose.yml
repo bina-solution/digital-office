@@ -1,7 +1,7 @@
 # follow-runner — the follow cycle's schedule for an office whose `bbox` runs inside containers (r030-205). runner.sh
 # says why it exists, why each cycle runs in a container of its own, and as whom. Off by default: an office with a host
-# timer (scripts/follow.sh, installed by a host `bbox run`) has no use for it. Not `follow`: that is the CLI's own verb
-# (`bbox follow`, which the host timer runs), and an app id or service name in the CLI is app knowledge there (G31).
+# timer (scripts/follow.sh, installed by a host `dgo run`) has no use for it. Not `follow`: that is the CLI's own verb
+# (`dgo follow`, which the host timer runs), and an app id or service name in the CLI is app knowledge there (G31).
 services:
   follow-runner:
     build:
@@ -16,9 +16,9 @@ services:
       - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
       # where the checkout is on the HOST (the cycle mounts it at that same path, as bina-ds does) …
       - BBOX_REPO_HOST=${BBOX_REPO_HOST:-/workspace/office}
-      # … and the engine socket's host path, for the cycle's own mount and for what its `bbox run` compiles
+      # … and the engine socket's host path, for the cycle's own mount and for what its `dgo run` compiles
       - BBOX_HOST_DOCKER_SOCK=${BBOX_DOCKER_SOCK:-/var/run/docker.sock}
-      # … and the host's zone: what a cycle's `bbox run` compiles into other containers (app-management's file says why)
+      # … and the host's zone: what a cycle's `dgo run` compiles into other containers (app-management's file says why)
       - BBOX_HOST_TZ=${TZ:-UTC}
       # the cycle's writer: empty = root, as bina-ds writes the checkout on an office operated from containers
       - FOLLOW_USER=${FOLLOW_USER:-}
@@ -33,7 +33,7 @@ services:
         target: ${BBOX_REPO_HOST:-/workspace/office}
         read_only: true
       # The engine socket, READ-WRITE: this service's one job is `docker run` of the cycle container, a write. A socket
-      # in a container is root on the engine — the same door bina-ds's `./bbox run` uses (gate G84, JUSTIFIED).
+      # in a container is root on the engine — the same door bina-ds's `./dgo run` uses (gate G84, JUSTIFIED).
       - ${BBOX_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
     networks:
       - traefik-network

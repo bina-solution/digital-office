@@ -35,7 +35,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+import access
+import certs
+import digest
 import netparse as np
+import tgbot
 from dockerapi import Docker, DockerError, container_addresses
 from edge import Routers, Tail
 from geo import Geo
@@ -65,7 +69,39 @@ NOTIFY_URL = os.environ.get("NOTIFICATIONS_URL", "").rstrip("/")
 DOOR_SOURCE = os.environ.get("SECURITY_DOOR_SOURCE", "")
 LINK_SOURCE = os.environ.get("SECURITY_LINK_SOURCE", "")
 REMOTE_CONTROL = os.environ.get("SECURITY_REMOTE_CONTROL", "0") == "1"
-STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+# Countries whose every address reaches the office while it is closed to strangers (harvested from
+# Exampleu's office, EXU-91, v040-102). Their networks come from the office's own location database, so
+# nobody approves an address by hand; they open the door and nothing else — a ban still applies to them.
+# EMPTY by default: a product default that names a country lets all of it through every office's fence.
+# A region of a country is written as its ISO 3166-2 code (`IL,US-TX`: exf's and exw's people are in Texas;
+# msg 1978, DGO-2619); countries.REGIONS says which regions are known.
+CLOSED_COUNTRIES = [c.strip().upper() for c in os.environ.get("SECURITY_CLOSED_COUNTRIES", "").split(",")
+                    if countries.valid(c)]
+# Ports a stranger still reaches while the office is closed. EMPTY by default: nothing at all, as in
+# Exampleu's office. `80` lets Let's Encrypt validate (traefik's httpchallenge), so a closed office still
+# renews its certificates (Exampleu's EXU-102) — but only an office whose port 80 does nothing but redirect
+# (a server office with https-redirect) should set it: elsewhere port 80 serves the apps themselves, in
+# cleartext, and the fence would only seem to hold (the second reader of v040-102).
+CLOSED_OPEN_PORTS = sorted({int(p) for p in os.environ.get("SECURITY_CLOSED_OPEN_PORTS", "").replace(" ", "").split(",")
+                            if p.isdigit() and 0 < int(p) < 65536})
+# When the owner gets the day's account of the door (digest.py): HH:MM in the office's time zone.
+# SECURITY_DIGEST_HOUR (Exampleu's whole-hour setting) still wins when an office's .env sets it.
+_DIGEST_AT = (os.environ.get("SECURITY_DIGEST_HOUR", "").strip() + ":00" if os.environ.get("SECURITY_DIGEST_HOUR", "").strip()
+              else os.environ.get("SECURITY_DIGEST_AT", "").strip() or "07:30")
+try:
+    DIGEST_HOUR, DIGEST_MINUTE = (int(x) for x in _DIGEST_AT.split(":")[:2])
+    if not (0 <= DIGEST_HOUR < 24 and 0 <= DIGEST_MINUTE < 60):
+        raise ValueError(_DIGEST_AT)
+except ValueError:
+    DIGEST_HOUR, DIGEST_MINUTE = 7, 30
+# the office's clock (the day's account and the certificate dates): SECURITY_DIGEST_TZ; else the office's TZ
+# when it names a place; else Asia/Jerusalem — an office whose .env says TZ=Etc/UTC (the HP) would otherwise
+# send its account at an hour its owner does not read (the same choice as BINA_CLAUDE_TZ, DGO-1357)
+_OFFICE_TZ = (os.environ.get("SECURITY_OFFICE_TZ", "") or os.environ.get("TZ", "")).strip()
+DIGEST_TZ = (os.environ.get("SECURITY_DIGEST_TZ", "").strip()
+             or (_OFFICE_TZ if _OFFICE_TZ and _OFFICE_TZ.replace("Etc/", "").upper() not in ("UTC", "GMT", "UCT", "ZULU", "UNIVERSAL")
+                 else "Asia/Jerusalem"))
+STATIC =os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 # Where each app may go outside the office (egress.yaml + SECURITY_EGRESS_EXTRA): every outbound row says whether
 # it was declared (DGO-1561, slice 1 — marked, not yet dropped). A declaration that does not load is a health
 # error, never «no rules» and never a crash: bans and the inbound view do not depend on it.
@@ -86,6 +122,7 @@ hits_q: "queue.Queue[dict]" = queue.Queue(maxsize=200000)
 notices_q: "queue.Queue[dict]" = queue.Queue(maxsize=1000)
 HEALTH: dict = {"sensor": {}, "door": {"ok": None, "error": ""}, "notify": {"ok": None, "error": ""}, "started": time.time()}
 TAILS: dict = {}
+COUNTRY_NETS: dict = {"codes": CLOSED_COUNTRIES, "nets": [], "at": 0}
 
 
 # ── trust: who is never banned ───────────────────────────────────────────────────────────────────
@@ -179,7 +216,7 @@ class Trust:
 
 
 trust = Trust()
-jails = Jails(allow=lambda ip: bool(trust.why(ip)))
+jails = Jails(allow=lambda ip: bool(trust.why(ip)), home=lambda ip: at_home(ip))
 
 
 def read_json(path, default=None):
@@ -260,6 +297,9 @@ _ACME_SAID: dict = {}
 _ACME_QUIET = 3600
 
 
+_ACCESS_TAIL = re.compile(r'"\s+\d+ms\s*$')     # the end of traefik's common-format access line: `"<svc url>" 3ms`
+
+
 def on_edge_line(ts: float, line: str) -> bool:
     r = np.clf_line(line)
     if not r:
@@ -267,7 +307,11 @@ def on_edge_line(ts: float, line: str) -> bool:
         # and Let's Encrypt's validation never appears in the access log at all (traefik 3.3 answers
         # `/.well-known/acme-challenge/…` from its internal handler and logs no access line for it —
         # measured on the HP, 2026-11-09). A renewal that cannot get a certificate was therefore
-        # invisible; it is an event and, when it fails, a notice (DGO-1597).
+        # invisible; it is an event and, when it fails, a notice (DGO-1597). A line that ENDS like an access line
+        # (`… 12ms`) is one the access reader refused — behind a trusted intermediary its start is a header a
+        # visitor wrote, and must not pass for the certificate provider's words (reader 10).
+        if _ACCESS_TAIL.search(line):
+            return False
         a = np.traefik_acme(line)
         if not a:
             return False
@@ -295,6 +339,21 @@ def on_edge_line(ts: float, line: str) -> bool:
 
 
 def on_auth_line(ts: float, line: str) -> bool:
+    g = np.forward_auth_gate(line)
+    if g:
+        on_gate(ts, g)
+        return True
+    u = np.forward_auth_use(line)
+    if u:
+        store.add_use(ts or time.time(), u["user"], u["host"])   # a minute of use (v040-117)
+        if store.get("use_seen") is None:
+            store.put("use_seen", ts or time.time())              # from now on «no use» is a measured nobody
+        return True
+    gs = np.forward_auth_gate_state(line)
+    if gs:
+        # forward-auth said it loaded the list (or has none): the proof the gate runs (readiness, the account)
+        store.put("gate_loaded", {**gs, "at": ts or time.time()})
+        return True
     e = np.authentik_event(line) or np.forward_auth_event(line)
     if not e or not e.get("ip"):
         return False
@@ -305,7 +364,98 @@ def on_auth_line(ts: float, line: str) -> bool:
     jails.feed_auth(e)
     if verdict == "ok":
         trust.signed.add(e["ip"])
+        seen = float(store.get(f"would:{e['ip']}", 0) or 0)
+        if seen and e["ts"] - seen < 48 * 3600:
+            # a person of the office the gate would have refused (observe mode) — v040-109's readiness
+            people = (store.get("would_people") or [])[-(WOULD_PEOPLE_KEEP - 1):]
+            store.put("would_people", people + [e["ts"]])
     return True
+
+
+#: what the address gate said, per hour of the office's clock: {"YYYY-MM-DD HH": {"refused": n, "would": n,
+#: "requests": n}} — summed by day for /api/access's `days`, by the account's own window for its chapter (an hour
+#: is the finest a window is counted in; whole days double-counted the hours two accounts share — the reader)
+GATE_DAYS = 60
+WOULD_PEOPLE_KEEP = 500
+#: forward-auth says «access: mode …» each time it loads the list, which access.py renews every 10 minutes: a
+#: heartbeat older than this means the gate is not reading the list (a broken mount, an old image, a stopped tail)
+GATE_HEARTBEAT = 30 * 60
+
+
+def _gate_hours() -> dict:
+    """The gate's hourly counts — taking in, once, the daily counts 32cdf1372 kept (`gate_days`) as each day's 00 hour."""
+    hours = store.get("gate_hours") or {}
+    old = store.get("gate_days")
+    if old:
+        for day, c in old.items():
+            h = hours.setdefault(f"{day} 00", {"refused": 0, "would": 0, "requests": 0})
+            for k in ("refused", "would", "requests"):
+                h[k] += int((c or {}).get(k) or 0)
+        store.put("gate_hours", hours)
+        store.put("gate_days", {})
+    return hours
+REQUEST_QUIET = 6 * 3600     # one notice per address asking for approval in this long
+REQUEST_PER_HOUR = 6         # notices of requests for the whole office in an hour: a script cycling addresses
+                             # must not fill the owner's notices or hold the log's thread (the third reader)
+
+
+def on_gate(ts: float, g: dict) -> None:
+    """A line of forward-auth's address gate (v040-106): counted by day; a request for approval («בקש אישור»)
+    becomes a notice with its answers — the address for 24 hours, or a ban — once per address in REQUEST_QUIET."""
+    hour = _local(ts or time.time(), "%Y-%m-%d %H")
+    hours = _gate_hours()
+    d = hours.setdefault(hour, {"refused": 0, "would": 0, "requests": 0})
+    d[{"refused": "refused", "would": "would", "request": "requests"}[g["kind"]]] += 1
+    for old in sorted(hours)[:-GATE_DAYS * 24]:
+        hours.pop(old, None)
+    store.put("gate_hours", hours)
+    if g["ip"] == np.UNKNOWN_CLIENT:
+        # forward-auth could not read an address in X-Forwarded-For (an intermediary in EDGE_TRUSTED_PROXIES that
+        # does not append its peer): counted above; a request says so once in REQUEST_QUIET, with nothing to approve
+        now = time.time()
+        if g["kind"] == "request" and now - float(store.get("asked:unknown", 0) or 0) >= REQUEST_QUIET:
+            store.put("asked:unknown", now)
+            title = "מישהו ביקש אישור, אבל הקצה לא העביר את הכתובת שלו"
+            body = ("שער הכתובות קיבל בקשה שבה הכתובת לא נקראה — מתווך לפני הקצה (EDGE_TRUSTED_PROXIES) לא כותב את "
+                    "הכתובת של מי שפנה אליו. אין כתובת לאשר; כל בקשה כזאת נדחית.")
+            store.event("gate", "warn", title, body, "")
+            notify(title, body, "warning", "access:unknown")
+        return
+    if g["kind"] == "would":
+        # remembered by address: if it signs in later, it was one of the office's people the gate would have
+        # refused — what v040-109's readiness counts (on_auth_line); forgotten after 31 days (store.retention)
+        store.put(f"would:{g['ip']}", ts or time.time())
+    if g["kind"] != "request":
+        return
+    ip = g["ip"]
+    now = time.time()
+    if now - float(store.get(f"asked:{ip}", 0) or 0) < REQUEST_QUIET:
+        return
+    if now - float(store.get(f"tg_no:{ip}", 0) or 0) < 30 * 86400:
+        return                                   # the group said «התעלם» about it this month
+    hour = store.get("asked_hour") or {}
+    if now - float(hour.get("at") or 0) >= 3600:
+        hour = {"at": now, "n": 0}
+    if int(hour.get("n") or 0) >= REQUEST_PER_HOUR:
+        return                                   # a flood of addresses asking: counted by day (above), not messaged
+    store.put("asked_hour", {**hour, "n": int(hour.get("n") or 0) + 1})
+    store.put(f"asked:{ip}", now)
+    store.put(f"tried:{ip}", time.time())        # the bot may approve an address the office was asked about
+    place = {**(geo.lookup(ip) or {}), **{k: v for k, v in (store.one("SELECT cc, city, org FROM addr WHERE ip=?", (ip,)) or {}).items() if v}}
+    where = " · ".join(x for x in (place.get("city"), countries.name(place["cc"]) if place.get("cc") else "",
+                                   (place.get("org") or "")[:40]) if x) or "מקום לא ידוע"
+    title = f"מבקשים אישור להיכנס ללשכה: {ip}"
+    body = f"{where}. מישהו לחץ «בקש אישור» בכרטיס של שער הכתובות. אם זה מישהו מהמשרד, אשר את הכתובת ל-24 שעות."
+    store.event("gate", "warn", title, body, ip)
+    notify(title, body, "warning", f"access:{ip}",
+           [{"id": "allow", "label": "אשר ל-24 שעות", "op": "security.allow", "args": {"ip": ip, "hours": 24}}]
+           + ban_answer(ip))
+    try:
+        BOT.send(f"🔑 בקשת אישור לשער הכתובות\n{ip}\n{where}",
+                 [[{"text": "✅ אשר ל-24 שעות", "callback_data": f"ok:{ip}"},
+                   {"text": "🚫 התעלם", "callback_data": f"no:{ip}"}]])
+    except (tgbot.TgError, urllib.error.URLError, OSError, ValueError) as e:
+        store.event("telegram", "warn", "שליחה לטלגרם נכשלה", str(e)[:200])
 
 
 def cursor(name):
@@ -360,8 +510,13 @@ def ingest_hits() -> None:
     if not batch:
         return
     store.add_hits(batch, geo)
-    for h in batch:
-        jails.feed_hit(h)
+    # With trusted intermediaries (v040-113) the edge's log names the client from the FIRST X-Forwarded-For line —
+    # a line the visitor may have written (netparse.edge_client) — and a ban is on the kernel's socket peer, which
+    # behind an intermediary is the intermediary: the edge's lines then feed no jail. Sign-ins still do (forward-auth
+    # reads every line). (reader 9)
+    if not TRUSTED_PROXIES and not TRUSTED_REFUSED:   # a refused entry is one the edge still trusts (reader 10)
+        for h in batch:
+            jails.feed_hit(h)
     # A country never seen before on what is behind the sign-in is worth a line to the owner — but ONLY
     # when someone from it actually got in. A request bounced to the sign-in page is not a way in, and
     # the edge produces those by the thousand: a WordPress/WooCommerce scan is answered with the login
@@ -547,16 +702,377 @@ def decide() -> None:
 JAIL_HE = {"scan": "סריקה", "auth": "כניסות שנכשלו", "sshd": "SSH", "manual": "ידני"}
 
 
+def closed_wish(now: float) -> dict:
+    """The private posture the sensor writes into the kernel (sensor.closed_lines), harvested from Exampleu's
+    office (EXU-91, v040-102). Who may reach the office: this machine, the offices linked to it, whoever
+    signed in (SSO or an SSH key) in the last 30 days, and what the owner allowed by hand. Everyone else
+    gets no answer at all, except on CLOSED_OPEN_PORTS (Let's Encrypt's validation). `until` is the
+    dead-man of a trial closing; a confirmed one (until 0) LAPSES — the kernel fence comes down and the
+    office's sign-in stands alone — when nobody but this machine could pass it any more (no sign-in in
+    30 days and no linked office): the fence never shuts out the last person who could open it."""
+    c = store.get("closed", {}) or {}
+    if not c.get("on"):
+        return {"on": False}
+    if not (trust.signed or trust.herd or trust.allow_nets or COUNTRY_NETS["nets"]):
+        return {"on": False, "lapsed": True}
+    return {"on": True, "until": c.get("until") or 0, "allow": closed_allow(), "ports": CLOSED_OPEN_PORTS}
+
+
+def closed_allow() -> list:
+    """Who passes the fence (the countries' networks apart): this machine, the linked offices, whoever signed
+    in within 30 days, the `allow` rules — and the trusted intermediaries in front of the edge (v040-113): the
+    kernel judges the socket's peer, which for everyone behind one IS the intermediary (reader 9: closing the
+    office would drop all of them, the owner included)."""
+    return sorted(set(trust.own) | set(trust.herd) | set(trust.signed) | {str(n) for n in trust.allow_nets}
+                  | {str(n) for n in TRUSTED_PROXIES})
+
+
+def _passes_fence(addr: str) -> bool:
+    """Would the fence let this address in — on its list, a country let through, or not on the internet?"""
+    try:
+        ip = ipaddress.ip_address(addr)
+    except ValueError:
+        return False
+    if not np.is_public(addr):
+        return True
+    for n in closed_allow() + COUNTRY_NETS["nets"]:
+        try:
+            net = ipaddress.ip_network(n, strict=False)
+        except ValueError:
+            continue
+        if net.version == ip.version and ip in net:
+            return True
+    return False
+
+
+_LAPSE_SAID = {"v": False}
+#: one writer of desired.json at a time: write_json's temporary file has one name, and the Telegram thread
+#: (an approval), the geo thread (the countries) and the HTTP handlers all write it (the second reader)
+_DESIRED_LOCK = threading.Lock()
+
+
+def closed_now(now: float | None = None) -> bool:
+    """Is the fence up right now — on, inside a trial's window, and not lapsed? What everything that SPEAKS
+    of the closed office asks (attempts, the account, /api/closed); the store's `on` alone is the wish."""
+    now = time.time() if now is None else now
+    w = closed_wish(now)
+    return bool(w.get("on")) and not (w.get("until") and float(w["until"]) <= now)
+
+
 def write_desired() -> None:
+    with _DESIRED_LOCK:
+        _write_desired()
+
+
+def _write_desired() -> None:
     now = time.time()
     m = mode()
     bans = [{"ip": b["ip"], "until": b["until"]} for b in store.active_bans() if b["mode"] == "enforce" and (not b["until"] or b["until"] > now)]
     blocks = [{"ip": r["value"], "until": r["until"]} for r in store.rules("block")]
+    c = store.get("closed", {}) or {}
+    if c.get("on") and c.get("until") and float(c["until"]) <= now:
+        # a trial closing nobody confirmed: the office is open again, in the store too — not only in the kernel
+        store.put("closed", {"on": False})
+        store.event("closed", "info", "הלשכה נפתחה שוב: הבדיקה הסתיימה בלי אישור", "")
+    closed = closed_wish(now)
+    if closed.get("lapsed") and not _LAPSE_SAID["v"]:
+        _LAPSE_SAID["v"] = True
+        title = "הגדר של הלשכה הורד: אף אחד מבחוץ לא יכול היה לעבור אותו"
+        body = ("אין כניסה מוצלחת ב-30 הימים האחרונים ואין לשכה מקושרת, ולכן הגדר בליבה ירדה והכניסה של הלשכה "
+                "שומרת לבד. היא תעלה שוב מעצמה עם הכניסה הבאה.")
+        store.event("closed", "warn", title, body)
+        notify(title, body, "warning", "closed:lapsed")
+    elif closed.get("on"):
+        _LAPSE_SAID["v"] = False
+        # the countries' networks go to the kernel only: the screen's list stays the addresses a person
+        # or a sign-in let in (closed_get), not three thousand ranges. Merged into one list without
+        # overlaps: an interval set refuses an allowed address that falls inside a country's range, or
+        # a hand-allowed range that holds a signed-in address («conflicting intervals»), and nft then
+        # refuses the whole script, bans included (Exampleu, 2026-11-22)
+        nets = []
+        for item in list(closed["allow"]) + COUNTRY_NETS["nets"]:
+            try:
+                nets.append(ipaddress.ip_network(str(item).strip(), strict=False))
+            except ValueError:
+                pass
+        closed = {**closed, "allow": [str(n) for v in (4, 6)
+                                      for n in ipaddress.collapse_addresses(x for x in nets if x.version == v)]}
     try:
         os.makedirs(SENSOR, exist_ok=True)
-        write_json(os.path.join(SENSOR, "desired.json"), {"at": now, "mode": m, "bans": bans, "blocks": blocks})
+        write_json(os.path.join(SENSOR, "desired.json"), {"at": now, "mode": m, "bans": bans, "blocks": blocks,
+                                                          "closed": closed})
     except OSError:
         pass
+    write_access()
+
+
+# ── the access list forward-auth's address gate reads (access.py, 0.4 v040-105) ─────────────────────
+ACCESS_FILE = os.environ.get("SECURITY_ACCESS_FILE", "")
+ACCESS_HEALTH = {"ok": None, "error": "", "written": 0.0}
+
+
+def access_now() -> dict:
+    return access.build(store.get("access_mode") or "observe", trust.own, trust.herd, trust.signed,
+                        store.rules("allow"), COUNTRY_NETS["nets"], store.get("access_devices_since") or 0)
+
+
+def write_access() -> None:
+    """The list, where forward-auth reads it — only when it changed (access.publish). An office with no
+    SECURITY_ACCESS_FILE (an old compose) writes nothing, and forward-auth has no gate."""
+    if not ACCESS_FILE:
+        return
+    try:
+        if access.publish(ACCESS_FILE, access_now()):
+            ACCESS_HEALTH["written"] = time.time()
+        ACCESS_HEALTH.update(ok=True, error="")
+        if store.get("access_observe_since") is None:
+            store.put("access_observe_since", time.time())   # the 48 hours of v040-109 count from the first list
+    except OSError as e:
+        if ACCESS_HEALTH.get("ok") is not False:
+            store.event("access", "error", "רשימת הגישה לא נכתבה", f"{type(e).__name__}: {str(e)[:200]}")
+        ACCESS_HEALTH.update(ok=False, error=f"{type(e).__name__}: {str(e)[:200]}")
+
+
+def _tz():
+    import zoneinfo
+    try:
+        return zoneinfo.ZoneInfo(DIGEST_TZ)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        return zoneinfo.ZoneInfo("UTC")
+
+
+def _local(ts: float, fmt: str) -> str:
+    from datetime import datetime
+    return datetime.fromtimestamp(ts, _tz()).strftime(fmt)
+
+
+def country_refresh() -> None:
+    """The networks of CLOSED_COUNTRIES, from the location database (geo.country_nets: a minute's walk
+    the first time an edition is seen, the kept answer after that), into the closed posture. When they
+    were first let in is kept by itself (`countries_open_at`), so the daily account does not list as
+    «needs you» a person of those countries turned away before they were opened."""
+    if not CLOSED_COUNTRIES:
+        return
+    if geo.want != "city" and any("-" in c for c in CLOSED_COUNTRIES) and not store.get("regions_unplaced_said"):
+        # the country database names no region: a region home would match nothing, in silence (the second reader)
+        store.put("regions_unplaced_said", time.time())
+        store.event("closed", "warn", "אזור כבית הלשכה דורש את מסד המיקום המלא",
+                    f"{', '.join(c for c in CLOSED_COUNTRIES if '-' in c)} לא יימצא כל עוד SECURITY_GEO={geo.want}; "
+                    "כתובות האזור לא ייחשבו מהבית. SECURITY_GEO=city פותר.")
+    nets = geo.country_nets(CLOSED_COUNTRIES)
+    if nets is None or nets == COUNTRY_NETS["nets"]:
+        return                                   # no database yet (the next pass asks again), or no change
+    COUNTRY_NETS.update(nets=nets, at=time.time())
+    said = f"{','.join(CLOSED_COUNTRIES)}:{len(nets)}"
+    if store.get("country_nets_said") != said:
+        store.put("country_nets_said", said)
+        opened = store.get("countries_open_at") or {}
+        for cc in CLOSED_COUNTRIES:
+            opened.setdefault(cc, time.time())
+        store.put("countries_open_at", opened)
+        store.event("closed", "info", f"כל כתובת מ{'/'.join(countries.name(c) for c in CLOSED_COUNTRIES)} נכנסת ללשכה גם כשהיא סגורה לזרים",
+                    f"{len(nets)} טווחים ממסד המיקום של הלשכה; חסימה עדיין חלה עליהן")
+    write_desired()
+
+
+def countries_applied() -> bool:
+    """The countries' networks are in the KERNEL, not only in the wish: the sensor applied a closed
+    posture after they were loaded. Until then a knock from those countries is still worth an alert."""
+    if not COUNTRY_NETS["nets"]:
+        return False
+    a = read_json(os.path.join(SENSOR, "applied.json"), {}) or {}
+    return bool(a.get("ok")) and bool(a.get("closed")) and float(a.get("at") or 0) > COUNTRY_NETS["at"]
+
+
+def cc_of(ip: str) -> str:
+    """The country of an address: the store's row, else the location database now (a fresh address
+    has no row until the backfill reaches it)."""
+    row = store.one("SELECT cc FROM addr WHERE ip=?", (ip,)) or {}
+    if row.get("cc"):
+        return row["cc"]
+    return (geo.lookup(ip) or {}).get("cc") or ""
+
+
+def home_of(ip: str) -> str:
+    """The office's home (CLOSED_COUNTRIES) the address is in: its country's code, or a region's (`US-TX`), by the
+    location database; '' for none, and when the office names no home."""
+    if not CLOSED_COUNTRIES:
+        return ""
+    cc = cc_of(ip)
+    if cc in CLOSED_COUNTRIES:
+        return cc
+    regions = {countries.split(c): c for c in CLOSED_COUNTRIES if "-" in c}
+    if not any(country == cc for country, _ in regions):
+        return ""
+    return regions.get((cc, (geo.lookup(ip) or {}).get("region") or ""), "")
+
+
+def at_home(ip: str) -> bool:
+    return bool(home_of(ip))
+
+
+# ── the day's account of the door (digest.py, harvested from Exampleu's EXU-91/92, v040-103) ───────────
+def digest_tick() -> None:
+    """Once a day, at DIGEST_HOUR:DIGEST_MINUTE in the office's time zone: the day's account of the door
+    to the owner's notices (and through them the office's group), to the control group when one is bound,
+    and into the events. Kept by day in the store, so a restart does not repeat it (an office down from
+    that hour to midnight skips that day). The day is marked before the account is made: one that fails
+    is one fault event, not one every five minutes. What leaves the office (the notice, Telegram) is the
+    COUNTED account — no account names, no addresses; the full one stays in the events and /api/digest."""
+    from datetime import datetime
+    local = datetime.now(_tz())
+    day = local.strftime("%Y-%m-%d")
+    if (local.hour, local.minute) < (DIGEST_HOUR, DIGEST_MINUTE) or store.get("digest_day") == day:
+        return
+    store.put("digest_day", day)
+    facts = digest_facts(24)                             # gathered once, said twice
+    title, body = digest_say(facts)
+    title_out, body_out = digest_say(facts, counted=True)
+    notify(title_out, body_out, "info", f"daily:{day}")  # sent first: keeping it must never cost the sending
+    try:
+        BOT.send(f"🛡️ {title_out}\n{body_out}")    # the control group, when there is one
+    except (tgbot.TgError, urllib.error.URLError, OSError, ValueError) as e:
+        store.event("telegram", "warn", "שליחה לטלגרם נכשלה", str(e)[:200])
+    store.event("digest", "info", title, body)
+    store.put_report(day, title, body, body_out)        # kept: /api/report, `dgo security report` (v040-118)
+
+
+def digest_now(hours: float, counted: bool = False) -> tuple:
+    return digest_say(digest_facts(hours), counted=counted)
+
+
+def digest_say(facts: dict, counted: bool = False) -> tuple:
+    from datetime import datetime
+    title, body = digest.render(facts, datetime.now(_tz()).strftime("%d.%m"), counted=counted)
+    line = certs_line()
+    return title, (f"{body}\n{line}" if line else body)
+
+
+def digest_facts(hours: float) -> dict:
+    def place(ip):
+        g = geo.lookup(ip) or {}
+        return g.get("cc") or "", g.get("city") or ""
+    since = window(hours)
+    facts = digest.collect(store, since, np.is_public, place, lambda a: routers.title(a, ""),
+                           home=CLOSED_COUNTRIES, home_open=store.get("countries_open_at") or {}, home_of=home_of)
+    facts["closed"] = closed_now()
+    # the 0.4 chapters (v040-118): use by person and app (to the minute), and what the address gate said — by the
+    # COMPLETE hours whose end falls in the window: an hour is its finest, and an account 24 hours after the last one
+    # counts each hour once (one whose start fell in the window lost its rest to the next account — the reader)
+    import datetime as _dt
+    now = time.time()
+    hours_in = set()
+    t = _dt.datetime.fromtimestamp(since, _tz()).replace(minute=0, second=0, microsecond=0)
+    while t.timestamp() <= now:
+        end = (t + _dt.timedelta(hours=1)).timestamp()
+        if since < end <= now:
+            hours_in.add(t.strftime("%Y-%m-%d %H"))
+        t += _dt.timedelta(hours=1)
+    gh = _gate_hours()
+    gate = {k: sum(int((gh.get(h) or {}).get(k) or 0) for h in hours_in) for k in ("refused", "would", "requests")}
+    loaded = store.get("gate_loaded") or {}
+    tail = getattr(TAILS.get("auth"), "health", {}) or {}
+    edge_tail = getattr(TAILS.get("edge"), "health", {}) or {}
+    gate_fresh = loaded.get("mode") in ("observe", "enforce") and now - float(loaded.get("at") or 0) < GATE_HEARTBEAT
+    # The public apps: what answered without a sign-in — kind `public` (an app's open path, a site, a door another
+    # office published here); NOT `door`, which is the link's own door between offices (edge.py). From the edge's
+    # raw lines, kept 3 days: a longer window is «לא נמדד» for this chapter, not a short count. Requests and
+    # addresses on the internet (the office's own containers and the link are not visitors).
+    public = None
+    if now - since <= 3 * 86400 - 60:
+        agg: dict = {}
+        for r in store.q("SELECT office, app, ip, COUNT(*) n FROM hit WHERE ts >= ? AND kind = 'public' "
+                         "GROUP BY office, app, ip", (since,)):
+            if not np.is_public(r["ip"]):
+                continue
+            a = agg.setdefault((r["office"] or "", r["app"] or ""), {"n": 0, "addrs": 0})
+            a["n"] += int(r["n"] or 0)
+            a["addrs"] += 1
+        public = [{"app": routers.title(app, office) or app, "kind": "public", "n": v["n"], "addrs": v["addrs"]}
+                  for (office, app), v in sorted(agg.items(), key=lambda kv: -kv[1]["n"])]
+    health = {"החיישן": (HEALTH.get("sensor") or {}).get("ok"),
+              "יומן הקצה": edge_tail.get("ok") if "edge" in TAILS else None,
+              "יומן הכניסה": tail.get("ok") if "auth" in TAILS else None}
+    if NOTIFY_URL and (HEALTH.get("notify") or {}).get("ok") is not None:
+        health["שירות ההתראות"] = HEALTH["notify"]["ok"]   # known only once a notice was sent since the start
+    if ACCESS_FILE:
+        health["רשימת הגישה"] = ACCESS_HEALTH.get("ok")
+        # a heartbeat seen and then gone stale is a fault (a broken mount, an old image); never seen is unknown
+        health["שער הכתובות"] = True if gate_fresh else (False if loaded.get("at") else None)
+    facts.update(digest.chapters(store.usage(since), _host_app, gate,
+                                 use_measured=store.get("use_seen") is not None and tail.get("ok") is not False
+                                 and "auth" in TAILS,
+                                 gate_measured=gate_fresh,
+                                 public_rows=public or [], public_measured=public is not None and "edge" in TAILS
+                                 and edge_tail.get("ok") is not False,
+                                 health=health))
+    return facts
+
+
+# ── certificates measured at the edge (certs.py, harvested from Exampleu's EXU-102, v040-104) ──────────
+#: a certificate this close to its end has failed to renew for 9 days already (Traefik renews 30 days ahead)
+CERT_WARN_DAYS = 21
+CERT_EVERY = 6 * 3600   # a full pass; a pass the edge did not answer is tried again on the next 10-minute tick
+
+
+def certs_tick() -> None:
+    """The certificate each public address presents at the edge (certs.py): a pass every 6 hours, only for
+    the routers Traefik serves and asks a certificate for. The first to end within CERT_WARN_DAYS is told
+    once a day — the events, the owner's notices and the control group — because by then renewal has
+    failed for days and the address stops opening on its last day; a host that loses its certificate is
+    told once. A pass the edge did not answer leaves the last record standing."""
+    if not EDGE_CONTAINER:
+        return
+    now = time.time()
+    prev = store.get("certs") or {}
+    if prev.get("v") != certs.V:
+        prev = {}                                # a record of another shape is not read: measured afresh
+    if now - float(prev.get("at") or 0) < CERT_EVERY:
+        return
+    rules = [m.get("rule") for m in list(routers.meta.values()) if m.get("served") and m.get("certresolver")]
+    record, tell = certs.assess(prev, [certs.probe(h, EDGE_CONTAINER) for h in certs.hosts(rules)], now,
+                                CERT_WARN_DAYS)
+    if record is None:
+        return
+    store.put("certs", record)
+    day = _local(now, "%Y-%m-%d")
+    closed = bool((store.get("closed", {}) or {}).get("on"))
+    why_closed = (" הלשכה סגורה לזרים: אם פורט 80 לא ברשימת הפתוחים (SECURITY_CLOSED_OPEN_PORTS), Let's Encrypt לא "
+                  "מגיעים אליה." if closed and 80 not in CLOSED_OPEN_PORTS else "")
+    for kind, host, what in tell:
+        if kind == "expiry":
+            if store.get("certs_warned") == day:
+                continue
+            store.put("certs_warned", day)
+            title = (f"תעודת HTTPS פגה בעוד {what} ימים: {host}" if what >= 0 else
+                     f"תעודת HTTPS פגה לפני {-what} ימים: {host}")
+            body = "החידוש האוטומטי לא מצליח כבר כמה ימים. ביום שהיא פגה הכתובת מפסיקה להיפתח." + why_closed
+        else:
+            title = f"אין תעודת HTTPS תקפה: {host}"
+            body = f"הכתובת לא נפתחת בלי אזהרה ({what})." + why_closed
+        store.event("certs", "warn", title, body, host)
+        notify(title, body, "error", f"certs:{kind}:{host}:{day}")
+        try:
+            BOT.send(f"⚠️ {title}\n{body}")
+        except (tgbot.TgError, urllib.error.URLError, OSError, ValueError) as e:
+            store.event("telegram", "warn", "שליחה לטלגרם נכשלה", str(e)[:200])
+
+
+def certs_line() -> str:
+    """The daily account's line about the certificates: the first to end, and the addresses with none."""
+    rec = store.get("certs") or {}
+    hs = (rec.get("hosts") or []) if rec.get("v") == certs.V else []
+    known = [h for h in hs if h.get("known")]
+    bad = [h["host"] for h in hs if not h.get("ok")]
+    parts = []
+    if known:
+        f = min(known, key=lambda h: h["known"])
+        days = int((f["known"] - time.time()) // 86400)
+        parts.append(f"תעודות HTTPS: הראשונה פגה ב-{_local(f['known'], '%d.%m.%Y')} "
+                     + (f"(בעוד {days} ימים, {f['host']})" if days >= 0 else f"(פגה לפני {-days} ימים, {f['host']})"))
+    if bad:
+        parts.append("בלי תעודה תקפה: " + ", ".join(bad[:5]) + (f" ועוד {len(bad) - 5}" if len(bad) > 5 else ""))
+    return " · ".join(parts)
 
 
 def sender() -> None:
@@ -610,6 +1126,216 @@ def reverse_names() -> None:
     store.add_names(found)
 
 
+# ── an attempt from an address the office does not know: tell the owner, let him approve at once ───
+# Harvested from Exampleu's office (EXU-92, 0.4 v040-103). The bot and its control group are tgbot.py's.
+# Its token lives in «חיבורים ומפתחות» (slot TG_SLOT, this app's connections[]); SECURITY_TELEGRAM_TOKEN in
+# .env is the seed when the slot is empty. No token = no bot: nothing here reaches Telegram, and the
+# owner's notices (and through them the office's group) carry what there is to say. What the control group
+# SAYS to the bot is not read here: Azaria in the group is v040-203, which moves receiving to the
+# Telegram app (one getUpdates reader per bot) — until then the bot hears taps, joins and /pair only.
+TG_TOKEN_SEED = os.environ.get("SECURITY_TELEGRAM_TOKEN", "")
+TG_CHAT = os.environ.get("SECURITY_TELEGRAM_CHAT", "")
+TG_SLOT = "security-telegram-bot-token"
+CONNECTIONS_URL = os.environ.get("CONNECTIONS_URL", "http://connections:8990").rstrip("/")
+TG_LEASE = {"at": 0.0, "error": ""}
+#: an approval from the control group opens the office to that address for this long — a sign-in from it
+#: then keeps it in for 30 days (Trust.signed); Exampleu's approval was for ever, for any address
+APPROVE_SECONDS = 24 * 3600
+#: how long after the bot asked about an address a tap on it still counts
+ASKED_SECONDS = 7 * 86400
+
+
+def _container_id() -> str:
+    """This container's id — the credential plane's second factor (platform-base/connections/identity.py),
+    read out of mountinfo as every consumer reads it."""
+    try:
+        with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                i = line.find("/containers/")
+                c = line[i + 12:i + 76] if i != -1 else ""
+                if len(c) == 64 and all(ch in "0123456789abcdef" for ch in c):
+                    return c
+    except OSError:
+        pass
+    return ""
+
+
+def tg_token():
+    """(token, where) for the bot: the slot in «חיבורים ומפתחות», leased under this container's identity,
+    else the .env seed. None when the plane could not be asked — the bot keeps the token it has. Asked
+    every minute while the bot is not working (the owner is filling the slot), every ten once it is: each
+    lease is a line in the plane's grant log."""
+    # every 10 minutes once the bot works; every 30 while it does not — an office with no bot writes 48 grant
+    # lines a day, not 1,440 — and at once after a pairing code is asked for (telegram_pair resets the clock)
+    if time.time() - TG_LEASE["at"] < (600 if BOT.me else 1800):
+        return None
+    headers = {"Content-Type": "application/json"}
+    cid = _container_id()
+    if cid:
+        headers["X-Conn-Container"] = cid
+    req = urllib.request.Request(f"{CONNECTIONS_URL}/api/broker/lease", method="POST", headers=headers,
+                                 data=json.dumps({"service": "security", "connections": [TG_SLOT]}).encode())
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:                    # noqa: S310 — the office network
+            env = (json.loads(r.read()) or {}).get("env") or {}
+        TG_LEASE.update(at=time.time(), error="")
+    except urllib.error.HTTPError as e:
+        TG_LEASE.update(at=time.time(), error=f"חיבורים ומפתחות סירב: HTTP {e.code}")
+        env = {}
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    tok = (env.get("SECURITY_TELEGRAM_TOKEN") or "").strip()
+    if tok:
+        return tok, "connections"
+    return (TG_TOKEN_SEED, "env") if TG_TOKEN_SEED else ("", "")
+
+
+def tg_say(level: str, title: str, body: str = "") -> None:
+    """What the bot has to tell the owner (connected, bound, removed, a bad token): an event, and his
+    notices — these happen a few times in the bot's life, not a few times a day. `note` is an event only:
+    what anyone who knows the bot's @name can cause (adding it to a group) never reaches his notices."""
+    if level == "note":
+        store.event("telegram", "info", title, body)
+        return
+    store.event("telegram", level, title, body)
+    notify(title, body, "error" if level == "error" else "warning" if level == "warn" else "info", f"telegram:{title}")
+
+
+BOT = tgbot.Bot(store, tg_token, TG_CHAT, tg_say)
+
+
+def allow_address(ip: str, note: str, who: str, seconds: float = APPROVE_SECONDS) -> float:
+    """An address let through the closed office for `seconds` (0 = until taken off by hand): the
+    `allow` rule with its expiry. Returns the expiry."""
+    a = ipaddress.ip_address(ip)
+    # an IPv6 person is their /64 — a phone's privacy address changes inside it within the day
+    value = str(ipaddress.ip_network(f"{a}/64", strict=False)) if a.version == 6 else str(a)
+    until = time.time() + seconds if seconds else 0
+    with RULES_LOCK:                             # one change of the allow-list at a time, as the screen's (reader 9)
+        for r in store.rules("allow"):
+            try:
+                covers = a in ipaddress.ip_network(r["value"], strict=False)
+            except ValueError:
+                covers = False
+            if covers and (not r.get("until") or (until and float(r["until"]) >= until)):
+                return float(r.get("until") or 0)    # allowed already, for as long or longer: a tap never shortens it
+        store.set_rule("allow", value, note[:200], until, who)
+        store.event("rule", "info", f"הותרה {value}" + (f" עד {_local(until, '%d.%m %H:%M')}" if until else ""), note, value)
+    trust.refresh()
+    write_desired()
+    return until
+
+
+def _plausible(ip: str) -> bool:
+    """Is this stranger worth waking the owner for? The internet sends a few of these an hour, all
+    scanners; the office's people arrive from the same provider range as an address that already signed
+    in (a phone, a laptop on another line). Anything else is silence. (Exampleu's office also took any
+    address of its own country — with Israel let through its fence, that asked about nobody; as a product
+    default «a country someone signed in from» makes every scanner of the home country «near».)"""
+    try:
+        a = ipaddress.ip_address(ip)
+        if a.version == 4:
+            net = ipaddress.ip_network(f"{ip}/16", strict=False)
+            return any(ipaddress.ip_address(k) in net for k in trust.signed if ":" not in k)
+    except ValueError:
+        pass
+    return False
+
+
+#: an address knocking at the closed office, as attempts() saw it: [first pass, packets then, passes it grew in]
+_KNOCKS: dict = {}
+# A person reloading keeps at it for minutes and sends many packets; ONE connect() of a scanner already
+# resends its SYN at 1, 3, 7, 15, 31, 63 and 127 s — across three 20-s passes, which Exampleu's 40 s / 3 passes
+# took for a person (the second reader of v040-103). So: 3 minutes, 4 passes, 20 packets.
+KNOCK_SPAN = 180         # seconds of knocking again and again
+KNOCK_PASSES = 4         # passes of attempts() (20 s apart) in which its count grew
+KNOCK_PACKETS = 20       # packets with no answer, at least
+
+
+def attempts() -> None:
+    """Every address that knocks at the closed office and got no answer. What looks like a PERSON — near
+    an address that signed in (`_plausible`), or one that keeps trying (`KNOCK_PASSES` passes over
+    `KNOCK_SPAN` seconds: a browser retrying and a person reloading, where a scanner sends one burst
+    and leaves) — is put to the control group with an approve button, or, with no group, to the
+    owner's notices (only a plausible one). The rest, the internet's background of scanners, is counted
+    by the day's account (digest.py), not messaged one by one."""
+    if not closed_now():
+        return                                   # open, a trial that ended, or a lapsed fence: nobody is unanswered
+    now = time.time()
+    for ip in [k for k, v in _KNOCKS.items() if now - v[0] > 3600]:
+        del _KNOCKS[ip]
+    allowed = set(closed_wish(now).get("allow") or [])
+    for r in store.q("SELECT ip, pin, pout FROM vol WHERE last>=? AND pin>=3", (now - 120,)):
+        ip = r["ip"]
+        if r["pout"] or ip in allowed or trust.why(ip) or not np.is_public(ip):
+            continue
+        if countries_applied() and at_home(ip):
+            continue                             # its country is let in already: nothing to approve
+        k = _KNOCKS.setdefault(ip, [now, r["pin"], 1])
+        if r["pin"] > k[1]:
+            k[1], k[2] = r["pin"], k[2] + 1
+        near = _plausible(ip)
+        keeps = k[2] >= KNOCK_PASSES and now - k[0] >= KNOCK_SPAN and r["pin"] >= KNOCK_PACKETS
+        if not (near or keeps):
+            continue
+        if now - float(store.get(f"tried:{ip}", 0) or 0) < 6 * 3600:
+            continue
+        if now - float(store.get(f"tg_no:{ip}", 0) or 0) < 30 * 86400:
+            continue                             # the group said «התעלם» this month
+        store.put(f"tried:{ip}", now)
+        place = {k2: v for k2, v in (store.one("SELECT cc, city, org FROM addr WHERE ip=?", (ip,)) or {}).items() if v}
+        place = {**(geo.lookup(ip) or {}), **place}
+        where = " · ".join(x for x in (place.get("city"), countries.name(place["cc"]) if place.get("cc") else "",
+                                       (place.get("org") or "")[:40]) if x) or "מקום לא ידוע"
+        why = ("ברשת של כתובת שכבר נכנסה ללשכה" if near else
+               f"מנסה שוב ושוב כבר {int(now - k[0])} שניות — כך נראה אדם, לא סורק")
+        title = f"מישהו מנסה להתחבר ללשכה: {ip}"
+        body = f"{where}. הלשכה סגורה לכתובות לא מוכרות ולא ענתה לו. אם זה אתה או מישהו מהמשרד, אשר."
+        store.event("attempt", "warn", title, f"{body} ({why})", ip)
+        sent = None
+        try:
+            sent = BOT.send(f"🔒 ניסיון כניסה ללשכה\n{ip}\n{where}\n{why}; {r['pin']} חבילות בלי תשובה.\n"
+                            "מכירים? «אשר ל-24 שעות» פותח לו את הלשכה; כניסה ממנה מחזיקה אותו 30 יום.",
+                            [[{"text": "✅ אשר ל-24 שעות", "callback_data": f"ok:{ip}"},
+                              {"text": "🚫 התעלם", "callback_data": f"no:{ip}"}]])
+        except (tgbot.TgError, urllib.error.URLError, OSError, ValueError) as e:
+            store.event("telegram", "warn", "שליחה לטלגרם נכשלה", str(e)[:200])
+        if not sent and near:
+            notify(title, body, "warning", f"attempt:{ip}")
+
+
+def on_tap(verb: str, arg: str, by: str):
+    """A tap in the control group: what the message says now, or None for a button we never sent. Only
+    an address the bot itself asked about in the last ASKED_SECONDS counts (Exampleu's took any address a
+    modified client sent), and «אשר» opens it for APPROVE_SECONDS, not for ever."""
+    try:
+        ip = str(ipaddress.ip_address(arg))
+    except ValueError:
+        return None
+    if time.time() - float(store.get(f"tried:{ip}", 0) or 0) > ASKED_SECONDS:
+        return None
+    if verb == "ok":
+        until = allow_address(ip, f"אושר בקבוצת השליטה בטלגרם על ידי {by}", "telegram")
+        if not until:
+            return f"✅ {ip} מותרת כבר ללא הגבלת זמן — לא שונה דבר"
+        return f"✅ אושר על ידי {by} — {ip} יכול להיכנס עד {_local(until, '%d.%m %H:%M')}"
+    if verb == "no":
+        store.put(f"tg_no:{ip}", time.time())
+        store.event("attempt", "info", f"{ip} לא אושר", f"בקבוצת השליטה בטלגרם, על ידי {by}", ip)
+        return f"🚫 {by} לא אישר — לא נשאל עליו שוב החודש"
+    return None
+
+
+def telegram_poll() -> None:
+    """The group's taps, and the bot joining or leaving a group (tgbot.py): this machine asks Telegram,
+    outbound only, so it works while the office is closed to everyone."""
+    try:
+        if not BOT.poll(on_tap):
+            STOP.wait(10)
+    except (tgbot.TgError, urllib.error.URLError, OSError, ValueError):
+        STOP.wait(10)
+
+
 def loop(name: str, every: float, fn) -> None:
     def run():
         while not STOP.is_set():
@@ -640,6 +1366,21 @@ def boot() -> None:
         store.event("mode", "info", "האבטחה הופעלה במצב צפייה", "לומדת את התנועה הרגילה; חסימות נרשמות ולא נאכפות עד שהבעלים עובר לאכיפה.")
     routers.refresh()
     trust.refresh()
+    if TRUSTED_REFUSED:
+        # the edge (traefik) takes EDGE_TRUSTED_PROXIES as written; the gate and this app drop an entry too wide or
+        # not an address — then the edge trusts a hop the gate does not, and the edge's log names what a visitor
+        # wrote (reader 9). Said once per start.
+        title = "EDGE_TRUSTED_PROXIES: רשומה שהקצה סומך עליה והשער לא"
+        body = (f"{len(TRUSTED_REFUSED)} רשומות ברשימת המתווכים נדחו כאן (רחבות מ-/8, או לא כתובת) — הקצה עדיין סומך "
+                "עליהן. הסר אותן מ-.env והפעל את הקצה מחדש.")
+        store.event("access", "warn", title, body, "")
+        notify(title, body, "warning", "access:trusted-refused")
+    if CLOSED_COUNTRIES:
+        # the countries' kept networks before the first fence is written: a restart must not drop them for
+        # the minutes a walk takes (the second reader of v040-102); a missing or stale answer waits for `geo`
+        nets = geo.country_nets(CLOSED_COUNTRIES, cached_only=True)
+        if nets:
+            COUNTRY_NETS.update(nets=nets, at=time.time())
     write_desired()
     start_tails()
     # (no thread of its own for the location database: the `geo` loop below runs at once, and a second
@@ -654,9 +1395,17 @@ def boot() -> None:
     loop("sensor", 15, sensor_watch)
     loop("retention", 3600, store.retention)
     loop("geo", 6 * 3600, geo.refresh)
+    # the countries' networks, in a loop of their own: a walk that fails (or runs out of memory) never stops
+    # the location database from refreshing; every 10 minutes, so a new edition is walked soon after it lands
+    loop("countries", 600, country_refresh)
     loop("geo-fill", 300, lambda: store.geo_backfill(geo))
     loop("ptr", 120, reverse_names)
     loop("addrs", 5, remember_addrs)
+    loop("attempts", 20, attempts)
+    loop("telegram", 1, telegram_poll)
+    loop("telegram-token", 60, BOT.refresh)
+    loop("digest", 300, digest_tick)
+    loop("certs", 600, certs_tick)           # a full pass every CERT_EVERY; an unanswered one again in 10 minutes
 
 
 # ── HTTP ─────────────────────────────────────────────────────────────────────────────────────────
@@ -1247,14 +1996,22 @@ async def rule_add(req: Request):
         raise HTTPException(400, {"error": "value", "message": "כתובת או טווח לא תקינים"})
     if kind == "block" and not np.is_public(value):
         raise HTTPException(409, {"error": "private", "message": "חוסמים יציאה רק ליעד ציבורי."})
-    minutes = int(body.get("minutes") or 0)
-    store.set_rule(kind, value, str(body.get("note") or "")[:200], time.time() + minutes * 60 if minutes else 0, actor(req))
-    store.event("rule", "info", f"{'הותרה' if kind == 'allow' else 'נחסמה יציאה ל'} {value}", str(body.get("note") or ""), value)
-    if kind == "allow":
-        try:
-            store.unban(value, actor(req), "הותרה")
-        except Exception:                                              # noqa: BLE001
-            pass
+    try:
+        minutes = int(body.get("minutes") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, {"error": "minutes", "message": "התוקף הוא מספר דקות"})
+    until = time.time() + minutes * 60 if minutes else 0
+    with RULES_LOCK:
+        old = next((r for r in store.rules(kind) if r["value"] == value), None) if kind == "allow" else None
+        if old is not None and (not old.get("until") or (until and float(old["until"]) > until)):
+            until = float(old.get("until") or 0)      # an approval is never shortened by approving it again (access_add)
+        store.set_rule(kind, value, str(body.get("note") or "")[:200], until, actor(req))
+        store.event("rule", "info", f"{'הותרה' if kind == 'allow' else 'נחסמה יציאה ל'} {value}", str(body.get("note") or ""), value)
+        if kind == "allow":
+            try:
+                store.unban(value, actor(req), "הותרה")
+            except Exception:                                              # noqa: BLE001
+                pass
     trust.refresh()
     write_desired()
     return {"ok": True}
@@ -1263,7 +2020,22 @@ async def rule_add(req: Request):
 @app.delete("/api/rules/{kind}/{value:path}")
 def rule_drop(kind: str, value: str, req: Request):
     guard_write(req)
-    ok = store.drop_rule(kind, value)
+    with RULES_LOCK:
+        if kind == "allow" and store.get("access_mode") == "enforce":
+            # the screen never takes away the address it is used from while the gate enforces (v040-119): removed,
+            # the person pressing would meet the card at their next sign-in, with no second approved record to come
+            # back by. What still covers them must last at least as long as what is removed (reader 9).
+            me = _caller(req)
+            gone = next((r for r in store.rules("allow") if r["value"] == value), None)
+            # only a rule that covers the caller can lock them out (reader 10: removing someone else's refused)
+            if gone is not None and not np.not_on_the_internet(me) and _on_list(me, [gone["value"]]) \
+                    and _on_access_list(me) \
+                    and not _on_list(me, _cover_nets(without=value, lasting=float(gone.get("until") or 0))):
+                raise HTTPException(409, {"error": "self", "message": "זו הכתובת שממנה אתה עובד עכשיו, והשער אוכף — "
+                                          "הסרה הייתה נועלת אותך בחוץ. כדי להסיר אותה, החזר קודם את השער לצפייה."})
+        ok = store.drop_rule(kind, value)
+    # outside the lock: the refresh asks the link app and docker (seconds), and an async handler waiting on the
+    # lock would hold every request of the app meanwhile (reader 9)
     trust.refresh()
     write_desired()
     return {"ok": ok}
@@ -1293,6 +2065,321 @@ async def settings_put(req: Request):
                     "האבטחה עברה לאכיפה" if m == "enforce" else "האבטחה עברה לצפייה", f"על ידי {actor(req)}")
     write_desired()
     return {"ok": True, "mode": m}
+
+
+@app.get("/api/closed")
+def closed_get():
+    """The closed posture (the kernel fence, harvested from Exampleu's office): on, its dead-man, how many
+    addresses pass and which, what the sensor applied, and the countries let in. `lapsed`: confirmed
+    closed, but nobody could pass it any more, so the fence is down (closed_wish). The fence holds
+    only for visitors who reach THIS machine's own edge: one who comes through another office's
+    published door arrives as a private address and passes (that is v040-106's gate in forward-auth)."""
+    c = store.get("closed", {}) or {}
+    wish = closed_wish(time.time())
+    return {"on": bool(c.get("on")), "now": closed_now(), "until": c.get("until") or 0, "lapsed": bool(wish.get("lapsed")),
+            "allowed": len(wish.get("allow") or []), "allow": wish.get("allow") or [], "ports": CLOSED_OPEN_PORTS,
+            "applied": (read_json(os.path.join(SENSOR, "applied.json"), {}) or {}).get("closed"),
+            "countries": {"codes": CLOSED_COUNTRIES, "nets": len(COUNTRY_NETS["nets"]), "at": COUNTRY_NETS["at"]}}
+
+
+@app.put("/api/closed")
+async def closed_put(req: Request):
+    """{"on": true, "minutes": 10} closes the office to strangers for 10 minutes unless confirmed;
+    {"on": true, "confirm": true} keeps it closed (until nobody could pass it: closed_wish); {"on": false}
+    opens it again."""
+    guard_write(req)
+    body = await req.json()
+    trust.refresh()
+    if not body.get("on"):
+        store.put("closed", {"on": False})
+        store.event("closed", "info", "הלשכה נפתחה מחדש", f"על ידי {actor(req)}")
+    elif body.get("confirm"):
+        # Kept closed only with a way back in for an address that changes (a phone, a café): a working control
+        # group to approve it, or a country let through — else the owner's next address is dropped before it
+        # could ever sign in (the second reader of v040-102). And never from an address the fence would drop.
+        if not _passes_fence(_caller(req)):
+            raise HTTPException(409, {"error": "self", "message": "הכתובת שממנה אתה עובד עכשיו לא ברשימה — "
+                                      "סגירה הייתה נועלת אותך בחוץ."})
+        if not (BOT.ready() or COUNTRY_NETS["nets"] or body.get("no_way_back")):
+            raise HTTPException(409, {"error": "no-way-back", "message": "אין דרך לאשר כתובת חדשה מבחוץ: לא מחוברת "
+                                      "קבוצת שליטה בטלגרם ואין מדינה פתוחה. חברו קבוצה (dgo security telegram pair) "
+                                      "או שלחו no_way_back: true אם זה מכוון."})
+        store.put("closed", {"on": True, "until": 0})
+        store.event("closed", "warn", "הלשכה סגורה לזרים: כתובת שאינה ברשימה לא מקבלת שום תגובה",
+                    f"אושר על ידי {actor(req)}" + ("" if 80 in CLOSED_OPEN_PORTS else
+                                                   "; פורט 80 סגור — תעודות HTTPS לא יתחדשו בזמן שהלשכה סגורה"))
+    else:
+        minutes = max(1, min(60, int(body.get("minutes") or 10)))
+        store.put("closed", {"on": True, "until": time.time() + minutes * 60})
+        store.event("closed", "warn", f"הלשכה נסגרת לזרים לבדיקה של {minutes} דקות", f"על ידי {actor(req)}; בלי אישור היא נפתחת שוב לבד")
+    write_desired()
+    return closed_get()
+
+
+@app.get("/api/access")
+def access_get():
+    """The access list the address gate reads (access.py, v040-105): the mode, the addresses allowed by hand
+    (who, why, until when), how many come from sign-ins, linked offices and this machine, the countries,
+    whether the file was written, since when devices are approved (forward-auth's device cookie, v040-107),
+    and what the gate said by day — refused, would refuse (observe mode), asked, and how many addresses
+    (`days`, from forward-auth's own lines: v040-108/109)."""
+    doc = access_now()
+    rows = [{"value": r["value"], "note": r.get("note") or "", "by": r.get("by") or "", "since": r.get("since"),
+             "until": r.get("until") or 0} for r in store.rules("allow")]
+    days: dict = {}
+    for h, c in sorted(_gate_hours().items()):
+        d = days.setdefault(h[:10], {"refused": 0, "would": 0, "requests": 0})
+        for k in d:
+            d[k] += int(c.get(k) or 0)
+    return {"mode": doc["mode"], "file": ACCESS_FILE, "health": ACCESS_HEALTH, "nets": len(doc["nets"]),
+            "allowed": rows, "signed_in": len(trust.signed), "herd": sorted(trust.herd), "own": sorted(trust.own),
+            "countries": {"codes": CLOSED_COUNTRIES, "nets": len(COUNTRY_NETS["nets"])},
+            "devices_since": doc.get("devices_since") or 0, "days": days, "readiness": access_readiness()}
+
+
+def _host_app(host: str) -> str:
+    """The app a host is, as the owner knows it: its first label through the routers' titles."""
+    label = (host or "").split(":")[0].split(".")[0]
+    return routers.title(label, "") or label
+
+
+@app.get("/api/usage")
+def usage_get(day: str = "", hours: float = 0):
+    """The office's use by person and app (v040-117): from forward-auth's `use:` lines, one per calendar minute per
+    person and host a signed-in request reached. `day=YYYY-MM-DD` (a day of the office's clock), or the last
+    `hours` (default 24). Minutes WITH A REQUEST, not requests: a screen that polls counts while it is open."""
+    import datetime as _dt
+    if day:
+        try:
+            start = _dt.datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=_tz())
+        except ValueError:
+            raise HTTPException(400, {"error": "day", "message": "היום הוא YYYY-MM-DD"})
+        since, until = start.timestamp(), (start + _dt.timedelta(days=1)).timestamp()
+    else:
+        since, until = window(hours or 24), time.time()
+    rows = [{**r, "app": _host_app(r["host"])} for r in store.usage(since, until)]
+    people = sorted({r["user"] for r in rows})
+    return {"since": since, "until": until, "people": len(people), "minutes": sum(r["minutes"] for r in rows),
+            "rows": rows}
+
+
+def access_readiness(now: float | None = None) -> dict:
+    """Is this office ready for the gate to enforce (v040-109)? After 48 hours of observing, with no PERSON the
+    gate would have refused in them — an address it said «would refuse» that then signed in (it was someone of
+    the office, without a device or a session). Counted, never listed."""
+    now = time.time() if now is None else now
+    since = float(store.get("access_observe_since") or now)
+    people = sum(1 for t in (store.get("would_people") or []) if since <= float(t) <= now)
+    hours = (now - since) / 3600
+    # evidence that the gate RAN in observe mode through the window — forward-auth said it loaded the list (its
+    # «access: mode observe» line), and the list is being written — else zero refusals mean nothing (the reader)
+    loaded = store.get("gate_loaded") or {}
+    ran = (loaded.get("mode") == "observe" and now - float(loaded.get("at") or 0) < GATE_HEARTBEAT
+           and bool(ACCESS_HEALTH.get("ok")))
+    alive = loaded.get("mode") in access.MODES and now - float(loaded.get("at") or 0) < GATE_HEARTBEAT
+    return {"observing_since": since, "hours": round(hours, 1), "people_would_be_refused": people,
+            "gate_seen": loaded, "gate_alive": alive, "ready": store.get("access_mode", "observe") == "observe" and ran
+            and hours >= 48 and people == 0}
+
+
+#: the intermediaries in front of the edge this office trusts (EDGE_TRUSTED_PROXIES, v040-113) — the same list, read
+#: the same way, as forward-auth's: the screen's guards must judge the address the gate judges
+TRUSTED_REFUSED: list = []      # entries the gate refuses (too wide, not an address) while the edge trusts them
+TRUSTED_PROXIES = np.EDGE_TRUSTED = np.trusted_nets(os.environ.get("SECURITY_TRUSTED_PROXIES", ""), TRUSTED_REFUSED)
+#: an approval that ends sooner than this is no cover for taking another away (rule_drop): it would lock the
+#: person out when it ends (reader 8)
+COVER_HORIZON = 3600
+#: one write of the allow-list at a time: a guard's check and the change it guards are one step (reader 8: two
+#: removals at once each passed the check made before the other)
+RULES_LOCK = threading.Lock()
+
+
+def _caller(req: Request) -> str:
+    """The address the person pressing came from, as forward-auth's gate judges it: the right-most X-Forwarded-For
+    hop that is not a trusted intermediary (limit.go clientIP). NOT `req.client`: uvicorn, told to trust every proxy
+    (the image's --forwarded-allow-ips=*), puts the LEFT-most hop there — the one a client can write."""
+    return np.client_of(req.headers.getlist("x-forwarded-for"), (req.client.host if req.client else "") or "",
+                        TRUSTED_PROXIES)
+
+
+def _on_access_list(addr: str) -> bool:
+    """Would the address gate let this address see the sign-in page — on the list, or not on the internet?"""
+    return _on_list(addr, access_now()["nets"])
+
+
+def _cover_nets(without: str = "", lasting: float | None = None) -> list:
+    """The gate's list as it will STAND: the `allow` rules but `without` that outlast COVER_HORIZON — and, when
+    `lasting` is given, that last at least that long (0: only those with no end) — with this machine, the herd and
+    the sign-ins as they are. A guard that counted an approval ending in five minutes as cover locked the person
+    out five minutes later (reader 9)."""
+    soon = time.time() + COVER_HORIZON
+
+    def lasts(r) -> bool:
+        u = float(r.get("until") or 0)
+        if not u:
+            return True
+        if lasting == 0:
+            return False
+        return u > max(soon, lasting or 0)
+    rules = [r for r in store.rules("allow") if r["value"] != without and lasts(r)]
+    return access.build("enforce", trust.own, trust.herd, trust.signed, rules, COUNTRY_NETS["nets"])["nets"]
+
+
+def _on_list(addr: str, nets) -> bool:
+    """The gate's own judgement (forward-auth access.go judge): passes unjudged off the internet, else on the list."""
+    ip = np._addr(addr)
+    if ip is None:
+        return False
+    if np.not_on_the_internet(str(ip)):
+        return True
+    for n in nets:
+        net = ipaddress.ip_network(n, strict=False)
+        if net.version == 6 and net.network_address.ipv4_mapped is not None and net.prefixlen >= 96:
+            net = ipaddress.ip_network(f"{net.network_address.ipv4_mapped}/{net.prefixlen - 96}", strict=False)
+        if net.version == ip.version and ip in net:
+            return True
+    return False
+
+
+@app.post("/api/access")
+async def access_add(req: Request):
+    """{"value": "203.0.113.7" | "203.0.113.0/24", "note": "…", "hours": 24} — an address allowed through
+    the gate (an `allow` rule; hours 0 = until taken off). The file follows at once."""
+    guard_write(req)
+    body = await req.json()
+    try:
+        value = str(ipaddress.ip_network(str(body.get("value") or "").strip(), strict=False))
+    except ValueError:
+        raise HTTPException(400, {"error": "value", "message": "כתובת או טווח לא תקינים"})
+    try:
+        hours = max(0.0, min(float(body.get("hours") or 0), 24 * 400))
+    except (TypeError, ValueError):
+        raise HTTPException(400, {"error": "hours", "message": "התוקף הוא מספר שעות"})
+    until = time.time() + hours * 3600 if hours else 0
+    with RULES_LOCK:
+        # approving an address again never SHORTENS its approval (reader 8: the form's «24 שעות» over the owner's
+        # own approval «ללא הגבלה» turned it into a day, and locked them out the next one). To shorten: remove, add.
+        old = next((r for r in store.rules("allow") if r["value"] == value), None)
+        if old is not None and (not old.get("until") or (until and float(old["until"]) > until)):
+            until = float(old.get("until") or 0)
+        store.set_rule("allow", value, str(body.get("note") or "")[:200], until, actor(req))
+        store.event("rule", "info", f"הותרה {value}" + (f" עד {_local(until, '%d.%m %H:%M')}" if until else ""),
+                    str(body.get("note") or ""), value)
+    trust.refresh()
+    write_desired()
+    return access_get()
+
+
+@app.put("/api/access")
+async def access_mode_put(req: Request):
+    """{"mode": "enforce" | "observe"}. Enforce is refused while the caller's own address would be refused —
+    the switch never locks out the person who pressed it. {"forget_devices": true}: every approved device
+    issued until now no longer passes (a lost phone); people sign in again from an approved address."""
+    guard_write(req)
+    body = await req.json()
+    if body.get("forget_devices"):
+        if store.get("access_mode") == "enforce" and not _on_list(_caller(req), _cover_nets()):
+            raise HTTPException(409, {"error": "self", "message": "הכתובת שממנה אתה עובד עכשיו לא ברשימה, והשער אוכף — "
+                                      "שכחת המכשירים הייתה נועלת אותך בחוץ. הוסף אותה קודם."})
+        store.put("access_devices_since", int(time.time()))
+        store.event("access", "warn", "שער הכתובות שכח את כל המכשירים המאושרים", f"על ידי {actor(req)}")
+        write_desired()
+        if "mode" not in body:
+            return access_get()
+    m = body.get("mode")
+    if m not in access.MODES:
+        raise HTTPException(400, {"error": "mode", "message": "המצב הוא observe או enforce"})
+    if m == "enforce":
+        if not ACCESS_FILE:
+            raise HTTPException(409, {"error": "no-gate", "message": "בלשכה הזאת אין קובץ גישה לשער (SECURITY_ACCESS_FILE) — "
+                                      "אכיפה לא הייתה סוגרת דבר."})
+        if not _on_list(_caller(req), _cover_nets()):
+            raise HTTPException(409, {"error": "self", "message": "הכתובת שממנה אתה עובד עכשיו לא ברשימה לזמן "
+                                      "שמספיק — אכיפה הייתה נועלת אותך בחוץ. אשר אותה קודם לזמן ארוך יותר."})
+    if store.get("access_mode") != m:
+        store.put("access_mode", m)
+        if m == "observe":
+            store.put("access_observe_since", time.time())   # a new window of watching before enforce (v040-109)
+        title = ("שער הכתובות אוכף: רק כתובת מאושרת רואה את דף הכניסה" if m == "enforce"
+                 else "שער הכתובות במצב צפייה: אף אחד לא נדחה, ונרשם מי היה נדחה")
+        store.event("mode", "warn" if m == "enforce" else "info", title, f"על ידי {actor(req)}")
+        notify(title, f"על ידי {actor(req)}", "warning", f"access-mode:{m}")
+    write_desired()
+    return access_get()
+
+
+@app.get("/api/digest")
+def digest_get(hours: float = 24, counted: int = 0):
+    """The account the owner gets once a day (digest_tick), for any window, now; `counted=1` is the
+    version that leaves the office."""
+    title, body = digest_now(hours, counted=bool(counted))
+    return {"title": title, "body": body, "at": f"{DIGEST_HOUR:02d}:{DIGEST_MINUTE:02d}", "tz": DIGEST_TZ,
+            "sent": store.get("digest_day")}
+
+
+@app.get("/api/report")
+def report_get(day: str = "", counted: int = 0):
+    """The account of a day as it was made and sent (kept 400 days, v040-118); with no `day`, the days kept. A day
+    with no account kept (the office was down at the hour, or the day has not reached it) says so — it is not made
+    up afterwards: `/api/digest` makes one for any window, now."""
+    if not day:
+        return {"days": store.report_days(), "at": f"{DIGEST_HOUR:02d}:{DIGEST_MINUTE:02d}", "tz": DIGEST_TZ}
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        raise HTTPException(400, {"error": "day", "message": "היום הוא YYYY-MM-DD"})
+    r = store.report(day)
+    if not r:
+        raise HTTPException(404, {"error": "no-report", "message": f"אין דוח שמור ל-{day}: הלשכה לא הייתה למעלה בשעה "
+                                  f"{DIGEST_HOUR:02d}:{DIGEST_MINUTE:02d}, או שהיום עוד לא הגיע אליה."})
+    whole = r["body"] is not None and not counted
+    return {"day": r["day"], "at": r["at"], "title": r["title"], "counted": not whole,
+            "body": r["body"] if whole else r["counted"],
+            **({} if whole or counted else {"note": "הדוח המלא נשמר 35 יום; זה הדוח הסופר."})}
+
+
+@app.post("/api/report/resend")
+async def report_resend(req: Request):
+    """{"day": "YYYY-MM-DD"} — the kept COUNTED account of that day, sent again to the notices (and the bot)."""
+    guard_write(req)
+    body = await req.json()
+    day = str(body.get("day") or "")
+    r = store.report(day) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else None
+    if not r:
+        raise HTTPException(404, {"error": "no-report", "message": f"אין דוח שמור ל-{day or '?'}"})
+    notify(r["title"], r["counted"], "info", f"daily:{day}:again:{int(time.time())}")
+    try:
+        BOT.send(f"🛡️ {r['title']}\n{r['counted']}")
+    except (tgbot.TgError, urllib.error.URLError, OSError, ValueError) as e:
+        store.event("telegram", "warn", "שליחה לטלגרם נכשלה", str(e)[:200])
+    store.event("digest", "info", f"הדוח של {day} נשלח שוב", f"על ידי {actor(req)}")
+    return {"ok": True, "day": day}
+
+
+@app.get("/api/telegram")
+def telegram_get():
+    """The bot and its control group (tgbot.py): is there a token and where from, which bot, which group
+    and who added it, groups waiting for their pairing code, and what is wrong — never the token."""
+    return {**BOT.health(), "slot": TG_SLOT, "lease_error": TG_LEASE["error"]}
+
+
+@app.post("/api/telegram/pair")
+def telegram_pair(req: Request):
+    """A pairing code for the control group (tgbot.Bot.pair_code): said in the group as `/pair <code>`."""
+    guard_write(req)
+    if TG_CHAT:
+        raise HTTPException(409, {"error": "pinned", "message": "SECURITY_TELEGRAM_CHAT קובע את הקבוצה; אין מה לצמד."})
+    if not BOT.me:
+        TG_LEASE["at"] = 0.0                      # a slot filled a moment ago is read within the minute
+        BOT.refresh()
+    code = BOT.pair_code()
+    store.event("telegram", "info", "נוצר קוד צימוד לקבוצת השליטה", f"על ידי {actor(req)}, ל-{tgbot.PAIR_TTL // 60} דקות")
+    return {"code": code, "minutes": tgbot.PAIR_TTL // 60, "bot": BOT.me.get("username") or ""}
+
+
+@app.get("/api/certs")
+def certs_get():
+    """The HTTPS certificate of each public address as the edge presents it (certs_tick, every 6 hours):
+    {at, hosts: [{host, ok, until | why}], line} — `line` is what the daily account says about them."""
+    return {**(store.get("certs") or {"at": 0, "hosts": []}), "line": certs_line(), "warn_days": CERT_WARN_DAYS}
 
 
 @app.get("/api/network")

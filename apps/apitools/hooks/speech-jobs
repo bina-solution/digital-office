@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: speech-jobs — the 20 most recent transcription jobs, and the queue's counts:  ./bbox apitools speech-jobs
+#: speech-jobs — the 20 most recent transcription jobs, and the queue's counts:  ./dgo apitools speech-jobs
 # Pipes the app's own CLI (apps/apitools/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

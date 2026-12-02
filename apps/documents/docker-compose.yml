@@ -6,7 +6,7 @@
 # The screen comes after the owner's pick of the mock (DGO-1630), so the host is routed behind sign-in and has no tile.
 services:
   documents:
-    image: python:3.12-alpine
+    image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
     container_name: documents-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: documents
     restart: unless-stopped
@@ -32,7 +32,7 @@ services:
       TZ: Asia/Jerusalem
     volumes:
       - ./server:/app:ro
-      # in the DGO folder's data/documents/state (DGO-2019); it was the volume documents_data, moved once by `bbox run`
+      # in the DGO folder's data/documents/state (DGO-2019); it was the volume documents_data, moved once by `dgo run`
       - ../../data/documents/state:/data
       # the office's ONE flow.v1 publisher (DGO-1402) — the platform's file, never a copy of it here
       - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro

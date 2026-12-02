@@ -29,8 +29,17 @@
      sky    what is in motion, what only informs · a link
      lime   look here — a warning, something waiting
      plum   a person must act — a failure, a removal, the one final action
+   THE BRAND IS THE LOGO'S GREEN, AND OLIVE IS ONE HUE AMONG THE FOUR (the owner, 2026-11-12, group msg 918:
+   «תציע צביעה מחדש לפי הצבעים של הלשכה ולא רק ירוק חייב שזה יהיה בכל מקום»; DGO-1593). The proposal he was sent
+   on 11-17 (msgs 1174-1177) led with «חורש עמוק»: the accent, the side bar and the brand's pattern in the logo's
+   own colours (its tile on the light ground, its mint on the dark one), the dark ground the logo's deep green
+   instead of olive's, and every app in a hue of its own. That is what the accent tokens below say; olive keeps
+   «what is well» and its place among the hues, and every screen that names the accent follows by itself.
    Contrast, measured (WCAG): ink on the ground 13.7 · muted 4.65 · light text on olive 5.51 and on
    plum 9.54 · ink on lime 6.88 · its ink on sky 6.32 · sky-d 4.61 · lime-d 4.70 · violet 5.32 ·
+   the logo's glyph on its tile (the accent's ink) 7.44 · the accent's text step, the tile a shade deeper so a
+   hover or a press still moves: on the ground 8.88, on a card 9.71, on its own tint 7.90 · on the side bar its
+   ink 7.00, its muted 6.15 ·
    on the desk: its ink 6.32 (dark: 13.96), and 11.2 where the sky pales (dark: 5.12). */
 :root,:root[data-theme="light"]{
   color-scheme:light;
@@ -44,13 +53,13 @@
   --sky:#7baae3; --sky-d:#2a6fc4; --sky-soft:#edf3fb; --sky-line:#cddff4; --sky-ink:#13263f;
   --lime:#a9b84c; --lime-d:#69732e; --lime-soft:#f3f5e6; --lime-line:#dee4bb; --lime-ink:#1f2a17;
   --plum:#5b3349; --plum-d:#4a303b; --plum-soft:#e8e2e6; --plum-line:#c1b1ba; --plum-ink:#f3f5f7;
-  --accent:var(--olive); --accent-d:var(--olive-d); --accent-soft:var(--olive-soft); --accent-ink:var(--olive-ink);
+  --accent:var(--mark-tile); --accent-d:#164d3d; --accent-soft:#d3eee2; --accent-line:#c4e9d8; --accent-ink:var(--mark-glyph);
   --blue:var(--sky-d); --amber:var(--lime-d); --red:var(--plum);
   --violet:#7c5c6d;   /* plum, lifted a fifth toward white: someone has to look — nothing has failed */
   --ok:var(--olive); --warn:var(--lime-d); --danger:var(--plum); --info:var(--sky-d);
   --ok-soft:var(--olive-soft); --warn-soft:var(--lime-soft); --danger-soft:var(--plum-soft); --info-soft:var(--sky-soft);
   --red-soft:var(--plum-soft); --amber-soft:var(--lime-soft); --blue-soft:var(--sky-soft); --violet-soft:var(--plum-soft);
-  --side:var(--olive); --side-ink:#f3f5f7; --side-mut:#dce1da; --side-line:#788765;
+  --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
@@ -82,20 +91,22 @@
 [data-office-hue="plum"]   { --office-hue:var(--plum); }
 [data-office-hue="blue"]   { --office-hue:var(--blue); }
 [data-office-hue="violet"] { --office-hue:var(--violet); }
-/* the dark ground is the same four hues on the palette's own ink, and the SAME legend. Olive on that
-   ink is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.14
-   on a card, 4.82 on its own tint) — and the brand, the main action and «it is well» take that step.
+/* the dark ground is the same four hues on the logo's deep green, and the SAME legend. Olive on that
+   ground is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.49
+   on a card, 4.82 on its own tint) — and «it is well» takes that step; the brand and the main action
+   take the logo's mint (8.55 on a card, 5.89 on its own tint, the card on it 8.55). The ground itself,
+   measured: ink 16.42 on it and 14.40 on a card · muted 8.54 and 7.49.
    Lime stays «look here» and the sky «in motion», as on the light ground: were lime the accent here
    (it was, for a day), a warning, a selection and «it is well» were one colour. Each «-d» on its
    own «-soft» there, measured: olive 4.82 · sky 4.62 · lime 4.63 · plum 4.71. */
 @media (prefers-color-scheme:dark){
   :root{ color-scheme:dark;
-         --bg:#141b0f; --surface:#1f2a17; --surface-2:#192213; --ink:#f3f5f7; --muted:#a2a8a2; --line:#414a3b;
+         --bg:#0f1915; --surface:#172620; --surface-2:#13201b; --ink:#f3f5f7; --muted:#a9b6af; --line:#2d4239;
          --olive-d:#a5ba8c; --olive-soft:#384629; --olive-line:#56693f;
          --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
          --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
          --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
-         --accent:var(--olive-d); --accent-ink:var(--surface);
+         --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
          --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
          --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
          --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.3);
@@ -103,12 +114,12 @@
 }
 :root[data-theme="midnight"]{
   color-scheme:dark;
-  --bg:#141b0f; --surface:#1f2a17; --surface-2:#192213; --ink:#f3f5f7; --muted:#a2a8a2; --line:#414a3b;
+  --bg:#0f1915; --surface:#172620; --surface-2:#13201b; --ink:#f3f5f7; --muted:#a9b6af; --line:#2d4239;
   --olive-d:#a5ba8c; --olive-soft:#384629; --olive-line:#56693f;
   --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
   --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
   --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
-  --accent:var(--olive-d); --accent-ink:var(--surface);
+  --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
   --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
   --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
   --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.3);
@@ -684,7 +695,7 @@ svg{width:1em;height:1em}
 .bnv-item[aria-disabled="true"],.bnv-item:disabled{opacity:.5;cursor:default}
 
 /* a REMOTE app — one that runs on a LINKED office, not on this machine
-   (ai/context/dgo-remote-apps.md §4). The row is a row like any other: same height, same hover,
+   (context/private/docs/dgo-remote-apps.md §4). The row is a row like any other: same height, same hover,
    same active tint. What says "not this machine" is one corner bracket in the logo's apps-line
    colour, mirrored at the row's inline-start corner in BOTH directions (logical properties only —
    this component has no physical direction anywhere, and the mark is not going to be the first).

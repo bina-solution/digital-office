@@ -33,6 +33,15 @@
       "dependency": "weak"
     }
   ],
+  "connections": [
+    {
+      "id": "security-telegram-bot-token",
+      "required": false,
+      "service": [
+        "security"
+      ]
+    }
+  ],
   "compose": "docker-compose.yml",
   "routing": [
     {
@@ -62,7 +71,7 @@
   },
   "data": {
     "volumes": [],
-    "paths": ["data/security/data", "data/security/sensor"],
+    "paths": ["data/security/data", "data/security/sensor", "data/security/edge"],
     "moved_from": {"data/security/data": "security_data", "data/security/sensor": "security_sensor"},
     "on_uninstall": "keep"
   },
@@ -71,6 +80,22 @@
     "memory": "480M"
   },
   "contributes": {
+    "connection_providers": [
+      {
+        "id": "security-telegram-bot-token",
+        "title": "Telegram bot of the control group — every attempt to reach the closed office, approved from there",
+        "title_he": "בוט טלגרם — קבוצת השליטה והבקרה של הלשכה",
+        "kind": "text-secret",
+        "pillar": "auth",
+        "env": "SECURITY_TELEGRAM_TOKEN",
+        "optional": true,
+        "probe": {
+          "type": "present"
+        },
+        "now": "הטוקן של הבוט, מ-@BotFather (‏/newbot). מדביקים אותו כאן פעם אחת, מוסיפים את הבוט לקבוצת טלגרם (למשל «שליטה ובקרה»), ובמסך האבטחה מבקשים קוד צימוד וכותבים בקבוצה ‎/pair ואחריו הקוד. מאותו רגע כל ניסיון להיכנס ללשכה כשהיא סגורה לזרים מגיע לקבוצה עם כפתור «אשר ל-24 שעות», וכל חבר בקבוצה יכול לאשר; הסיכום היומי של הכניסה מגיע לשם פעם ביום. האבטחה קוראת את הטוקן מכאן בלי הפעלה מחדש. כדי להעביר את השליטה לקבוצה אחרת, מוציאים את הבוט מהקבוצה הנוכחית, מוסיפים אותו לחדשה ומצמדים בקוד חדש.",
+        "wizard": "@BotFather → /newbot → paste the token here; add the bot to the control group; say /pair <code from the security screen> there"
+      }
+    ],
     "env": {
       "any-concurrency": {
         "SPAN_SOURCE_SECURITY": "http://security:8995/timeline/spans",

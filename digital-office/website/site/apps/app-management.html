@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0e5e49">
+<title>ניהול אפליקציות | הלשכה הדיגיטלית</title>
+<meta name="description" data-da-content="content.website.startup.seo-meta" content="הלשכה הדיגיטלית היא מרחב קוד פתוח לניהול העסק מא׳ ועד ת׳: כל המחשבים במרכז ניהול ובקרה אחד, וכל אפליקציה שהעסק צריך בלחיצת כפתור. לעסק, לחיים האישיים וליצירה. מבית בינה סולושנס.">
+<meta property="og:title" content="הלשכה הדיגיטלית | מערכת ההפעלה של העידן המודרני">
+<meta property="og:description" content="מרחב קוד פתוח לניהול העסק מא׳ ועד ת׳. לעסק, לחיים האישיים וליצירה.">
+<meta name="keywords" content="הלשכה הדיגיטלית, מערכת ההפעלה של העידן המודרני, מערכת הפעלה לעסק, ניהול עסק, קוד פתוח, חנות אפליקציות קוד פתוח, ניהול חשבוניות, אוטומציה לעסקים, ניהול לקוחות, בינה מלאכותית בעסקים, דיגיטציה של עסקים, ניהול החיים הדיגיטליים, יוצרי תוכן, בינה סולושנס, Digital Office">
+<meta property="og:type" content="website"><meta property="og:site_name" content="הלשכה הדיגיטלית">
+<meta property="og:url" content="https://digital-office.co.il/apps/app-management.html">
+<link rel="canonical" href="https://digital-office.co.il/apps/app-management.html">
+<meta property="og:image" content="https://digital-office.co.il/assets/og.png"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"><link rel="icon" type="image/png" sizes="96x96" href="/assets/favicon-96.png"><link rel="icon" type="image/png" sizes="192x192" href="/assets/favicon-192.png"><link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+<link rel="preload" as="font" type="font/woff2" href="/assets/fonts/NGS6v5_NC0k9P9H0TbFhsqMA6aw.woff2" crossorigin><link rel="preload" as="font" type="font/woff2" href="/assets/fonts/NGS6v5_NC0k9P9H2TbFhsqMA.woff2" crossorigin>
+<style>/* self-hosted fonts (hebrew + latin subsets, variable weight) */
+@font-face{font-family:"Heebo";font-style:normal;font-weight:400 800;font-display:swap;src:url(/assets/fonts/NGS6v5_NC0k9P9H0TbFhsqMA6aw.woff2) format("woff2");unicode-range:U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F}
+@font-face{font-family:"Heebo";font-style:normal;font-weight:400 800;font-display:swap;src:url(/assets/fonts/NGS6v5_NC0k9P9H2TbFhsqMA.woff2) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+/* end fonts */
+/* הלשכה הדיגיטלית — site stylesheet. Palette mirrors the product UI (green ink on pale grey). */
+:root{
+  --bg:#f4f6f5; --card:#ffffff; --ink:#132019; --ink-2:#334139; --muted:#5b6c66; --muted-2:#7a8a84;
+  --line:#e6eae8; --line-2:#eef1f0;
+  --green:#0e9f6e; --green-d:#0b7a58; --green-dd:#085d40; --hero1:#0e5e49; --hero2:#0b7b5d;
+  --sidebar:#0f2a22; --sidebar-2:#0c211b; --gold:#c07f16; --amber-bg:#fdf1dc; --amber-ink:#92400e;
+  --blue:#2563eb; --red:#dc2626; --purple:#7c53c9;
+  --radius:14px; --shadow:0 1px 2px rgba(19,32,25,.06),0 8px 24px -12px rgba(19,32,25,.18);
+  --font:"Heebo","Segoe UI",system-ui,-apple-system,"Noto Sans Hebrew","Assistant",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:var(--font);color:var(--ink);background:var(--bg);line-height:1.6;font-size:17px;-webkit-font-smoothing:antialiased}
+a{color:var(--green-d);text-decoration:none}
+a:hover{text-decoration:underline}
+img,svg{max-width:100%;display:block}
+code,pre{font-family:var(--mono);font-size:.92em}
+pre{direction:ltr;text-align:left;background:var(--sidebar);color:#d9efe6;padding:16px 18px;border-radius:10px;overflow:auto;line-height:1.5}
+code:not(pre code){background:#e8efec;padding:2px 6px;border-radius:6px;direction:ltr;unicode-bidi:embed}
+h1,h2,h3,h4{line-height:1.2;margin:0 0 .5em;font-weight:700;letter-spacing:-.01em}
+h1{font-size:clamp(2rem,5vw,3.4rem);font-weight:800}
+h2{font-size:clamp(1.6rem,3.2vw,2.2rem)}
+h3{font-size:1.2rem}
+p{margin:0 0 1em}
+.wrap{max-width:1160px;margin:0 auto;padding:0 20px}
+.narrow{max-width:820px}
+
+/* header */
+.top{position:sticky;top:0;z-index:50;background:rgba(244,246,245,.85);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:18px;height:66px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.15rem;color:var(--ink)}
+.brand:hover{text-decoration:none}
+.brand .mark{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,var(--hero1),var(--green));display:grid;place-items:center;color:#fff;font-weight:800;font-size:.95rem}
+.brand small{display:block;font-size:.7rem;font-weight:600;color:#4f5f59;letter-spacing:.04em}
+nav.main{display:flex;gap:4px;margin-inline-start:auto;flex-wrap:wrap}
+nav.main a{padding:8px 11px;border-radius:8px;color:var(--ink-2);font-weight:500;font-size:.95rem}
+nav.main a:hover,nav.main a[aria-current]{background:#e7eeeb;color:var(--ink);text-decoration:none}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:10px;font-weight:600;border:1px solid transparent;cursor:pointer;transition:.15s;white-space:nowrap}
+.btn:hover{text-decoration:none;transform:translateY(-1px)}
+.btn-primary{background:var(--green-d);color:#fff}
+.btn-primary:hover{background:var(--green-dd)}
+.btn-ghost{background:transparent;border-color:var(--line);color:var(--ink)}
+.btn-ghost:hover{background:#fff}
+.btn-light{background:#fff;color:var(--hero1)}
+.btn-outline-light{border-color:rgba(255,255,255,.45);color:#fff}
+.btn-outline-light:hover{background:rgba(255,255,255,.1)}
+.menu-btn{display:none;margin-inline-start:auto;background:none;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;cursor:pointer}
+
+/* hero */
+.hero{background:linear-gradient(160deg,var(--sidebar) 0%,var(--hero1) 55%,var(--hero2) 100%);color:#fff;padding:84px 0 72px;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;inset:auto -10% -40% auto;width:60%;height:120%;background:radial-gradient(closest-side,rgba(255,255,255,.12),transparent);pointer-events:none}
+.hero .wrap{position:relative;display:grid;grid-template-columns:1.1fr .9fr;gap:48px;align-items:center}
+.hero h1{color:#fff;margin-bottom:18px}
+.hero .lead{font-size:1.2rem;color:rgba(255,255,255,.94);max-width:560px}
+.hero .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:26px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:.85rem;font-weight:600;letter-spacing:.02em;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);padding:6px 12px;border-radius:999px;margin-bottom:18px}
+.eyebrow .dot{width:8px;height:8px;border-radius:50%;background:#5ee3a8;box-shadow:0 0 0 4px rgba(94,227,168,.25)}
+.hero-shot{background:#fff;border-radius:16px;box-shadow:0 30px 60px -20px rgba(0,0,0,.5);overflow:hidden;border:1px solid rgba(255,255,255,.2)}
+.hero-shot iframe{width:100%;aspect-ratio:16/10;border:0;display:block;pointer-events:none;transform-origin:top right}
+.hero-shot .bar{display:flex;gap:6px;padding:10px 12px;background:#eef1f0;border-bottom:1px solid var(--line)}
+.hero-shot .bar i{width:10px;height:10px;border-radius:50%;background:#cfd6d3}
+.trust{display:flex;gap:22px;flex-wrap:wrap;margin-top:30px;font-size:.9rem;color:rgba(255,255,255,.9)}
+.trust span::before{content:"✓";color:#5ee3a8;margin-inline-end:6px;font-weight:800}
+
+/* sections */
+section{padding:72px 0}
+section.alt{background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.sec-head{max-width:720px;margin-bottom:38px}
+.sec-head .kicker{color:var(--green-d);font-weight:700;font-size:.9rem;letter-spacing:.05em;text-transform:uppercase;margin-bottom:8px}
+.sec-head p{color:var(--muted);font-size:1.08rem}
+.grid{display:grid;gap:18px}
+.g2{grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+.g4{grid-template-columns:repeat(4,1fr)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow)}
+.card h3{display:flex;align-items:center;gap:10px}
+.card p{color:var(--muted);margin:0}
+.ico{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font-size:1.2rem;background:#e6f4ee;color:var(--green-dd);flex:none}
+.card.soft{background:#f8faf9;box-shadow:none}
+.tag{display:inline-block;font-size:.75rem;font-weight:700;padding:3px 9px;border-radius:999px;background:#e6f4ee;color:var(--green-dd);vertical-align:middle}
+.tag.amber{background:var(--amber-bg);color:var(--amber-ink)}
+.tag.gray{background:#e9ecea;color:var(--muted)}
+.tag.purple{background:#efe9fa;color:#5b3a9e}
+.steps{counter-reset:s}
+.step{position:relative;padding-inline-start:60px;margin-bottom:26px}
+.step::before{counter-increment:s;content:counter(s);position:absolute;inset-inline-start:0;top:0;width:42px;height:42px;border-radius:50%;background:var(--green-d);color:#fff;font-weight:800;display:grid;place-items:center}
+.step h3{margin-bottom:4px}
+.step p{color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:20px 22px}
+.stat b{display:block;font-size:2rem;font-weight:800;color:var(--green-dd);line-height:1.1}
+.stat span{color:var(--muted);font-size:.95rem}
+.quote{background:var(--sidebar);color:#e6f1ec;border-radius:var(--radius);padding:38px 40px;font-size:1.25rem;line-height:1.6}
+.quote small{display:block;margin-top:14px;color:#a9d1c1;font-size:.9rem}
+.cta-band{background:linear-gradient(135deg,var(--hero1),var(--green));color:#fff;border-radius:20px;padding:48px 40px;display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap}
+.cta-band h2{color:#fff;margin:0 0 6px}
+.cta-band p{margin:0;color:rgba(255,255,255,.95)}
+.cta-band .cta{display:flex;gap:12px;flex-wrap:wrap}
+.wrap.cta-band{width:calc(100% - 40px);max-width:1120px}
+p > .btn{margin-block:6px}
+
+/* pricing */
+.plans{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;align-items:stretch}
+.plan{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:26px;display:flex;flex-direction:column;box-shadow:var(--shadow);position:relative}
+.plan.featured{border-color:var(--green);box-shadow:0 0 0 3px rgba(14,159,110,.15),var(--shadow)}
+.plan .name{font-weight:800;font-size:1.15rem}
+.plan .price{font-size:2.1rem;font-weight:800;margin:10px 0 2px;color:var(--ink)}
+.plan .price small{font-size:.95rem;font-weight:500;color:var(--muted)}
+.plan .desc{color:var(--muted);font-size:.95rem;min-height:3em}
+.plan ul{list-style:none;padding:0;margin:16px 0 22px;flex:1}
+.plan li{padding:6px 0;border-top:1px solid var(--line-2);font-size:.95rem}
+.plan li::before{content:"✓";color:var(--green);font-weight:800;margin-inline-end:8px}
+.plan li.no::before{content:"–";color:var(--muted-2)}
+.plan .btn{justify-content:center}
+.ribbon{position:absolute;top:-12px;inset-inline-end:18px}
+
+/* tables & docs */
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:.95rem}
+th,td{padding:12px 14px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+th{background:#f8faf9;font-weight:700}
+tr:last-child td{border-bottom:0}
+.docs{display:grid;grid-template-columns:250px 1fr;gap:40px;align-items:start}
+.toc{position:sticky;top:86px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px}
+.toc a{display:block;padding:6px 8px;border-radius:6px;color:var(--ink-2);font-size:.95rem}
+.toc a:hover{background:#eef3f0;text-decoration:none}
+.prose h2{margin-top:2.2em;padding-top:.4em;border-top:1px solid var(--line)}
+.prose h2:first-child{margin-top:0;border:0}
+.prose ul,.prose ol{padding-inline-start:1.3em}
+.prose li{margin:.3em 0}
+.callout{border-inline-start:4px solid var(--green);background:#fff;border-radius:10px;padding:16px 18px;margin:20px 0;box-shadow:var(--shadow)}
+.callout.warn{border-color:var(--gold);background:var(--amber-bg)}
+.faq details{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-bottom:10px}
+.faq summary{font-weight:700;cursor:pointer}
+.faq details p{margin:10px 0 0;color:var(--ink-2)}
+.timeline{list-style:none;padding:0;margin:0;border-inline-start:2px solid var(--line)}
+.timeline li{position:relative;padding:0 26px 22px}
+.timeline li::before{content:"";position:absolute;inset-inline-start:-8px;top:8px;width:14px;height:14px;border-radius:50%;background:var(--green);border:3px solid var(--bg)}
+.timeline li.next::before{background:#fff;border-color:var(--green)}
+.timeline li.later::before{background:#fff;border-color:var(--muted-2)}
+.timeline b{display:block}
+.timeline span{color:var(--muted);font-size:.95rem}
+
+/* footer */
+footer{background:var(--sidebar);color:#c9dcd4;padding:56px 0 30px;margin-top:40px}
+footer .cols{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:30px}
+footer h3.fh{color:#fff;margin-bottom:12px;font-size:1rem}
+footer a{color:#b9cec5;display:block;padding:3px 0}
+footer a:hover{color:#fff}
+footer .brand{color:#fff}
+footer .brand small{color:#8fb5a6}
+footer .fine{border-top:1px solid #1e3d33;margin-top:36px;padding-top:20px;font-size:.85rem;color:#a9c4b8;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+
+/* demo */
+.demo-frame{height:calc(100vh - 66px);border:0;width:100%;display:block;background:#fff}
+.demo-note{background:var(--amber-bg);color:var(--amber-ink);padding:8px 20px;font-size:.9rem;text-align:center;border-bottom:1px solid #f2d9a8}
+
+@media (max-width:980px){
+  .hero .wrap{grid-template-columns:1fr}
+  .g3,.g4,.plans,.stats{grid-template-columns:repeat(2,1fr)}
+  .docs{grid-template-columns:1fr}
+  .toc{position:static}
+  footer .cols{grid-template-columns:1fr 1fr}
+}
+@media (max-width:640px){
+  body{font-size:16px}
+  section{padding:52px 0}
+  .hero{padding:56px 0 48px}
+  .g2,.g3,.g4,.plans,.stats{grid-template-columns:1fr}
+  nav.main{display:none;position:absolute;top:66px;inset-inline:0;background:#fff;flex-direction:column;padding:10px;border-bottom:1px solid var(--line)}
+  nav.main.open{display:flex}
+  .menu-btn{display:block}
+  .top .btn{display:none}
+  .cta-band{padding:32px 24px}
+  .cta-band .cta{width:100%}
+  .cta-band .cta .btn{flex:1 1 auto;justify-content:center;min-height:48px}
+  .quote{padding:26px}
+  footer .cols{grid-template-columns:1fr}
+}
+
+/* header robustness: never wrap the brand; collapse nav to the menu button below 980px */
+.brand{white-space:nowrap}
+.brand small{white-space:nowrap}
+@media (max-width:980px){
+  nav.main{display:none;position:absolute;top:66px;inset-inline:0;background:#fff;flex-direction:column;padding:10px;border-bottom:1px solid var(--line);box-shadow:var(--shadow)}
+  nav.main.open{display:flex}
+  .menu-btn{display:block}
+}
+
+/* scaled product preview: the simulator is a fixed 1440x900 desktop UI, so render it at that size and scale it to fit */
+.hero-shot .vp{position:relative;width:100%;aspect-ratio:16/10;overflow:hidden;background:#f4f6f5}
+.hero-shot .vp iframe{position:absolute;top:0;right:0;width:1440px;height:900px;border:0;pointer-events:none;transform-origin:top right}
+.demo-wrap{height:calc(100vh - 66px - 38px);overflow:auto;background:#fff}
+.demo-wrap iframe{display:block;border:0;width:100%;min-width:1440px;height:100%;min-height:900px}
+
+/* infographics (inline SVG) */
+.ig{width:100%;height:auto;display:block;font-family:var(--font);direction:rtl}
+.ig text{text-anchor:middle;fill:var(--ink);font-size:15px;font-weight:700}
+.ig .ig-sub{font-size:11.5px;font-weight:500;fill:var(--muted)}
+.ig .ig-h{font-size:17px;font-weight:800;fill:var(--ink)}
+.ig .ig-cap{font-size:13px;font-weight:600;fill:var(--muted)}
+.ig .ig-node rect{fill:#fff;stroke:var(--line);stroke-width:1.5;filter:drop-shadow(0 6px 14px rgba(19,32,25,.10))}
+.ig .ig-chip rect{fill:#f1f5f3;stroke:var(--line)}
+.ig .ig-chip text{font-size:13px;font-weight:600;fill:var(--ink-2)}
+.ig .ig-chip-ok rect{fill:#e6f4ee;stroke:#bfe3d3}
+.ig .ig-chip-ok text{fill:var(--green-dd)}
+.ig .ig-chip-warn rect{fill:var(--amber-bg);stroke:#f2d9a8}
+.ig .ig-chip-warn text{fill:var(--amber-ink)}
+.ig .ig-chip-dark rect{fill:#1e3d33;stroke:#2b5446}
+.ig .ig-chip-dark text{fill:#d7efe4}
+.ig-wrap{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:22px;box-shadow:var(--shadow);margin:26px 0}
+.ig-wrap figcaption{text-align:center;color:var(--muted);font-size:.9rem;margin-top:10px}
+@media (max-width:640px){.ig-wrap{padding:10px}.ig text{font-size:17px}.ig .ig-sub{font-size:13px}.ig-ba text{font-size:15px}}
+.prose .sec-head h2{margin-top:0;border:0;padding-top:0}
+/* on phones the SVG infographics get too small: swap in a chip list */
+.ig-alt{display:none;flex-wrap:wrap;gap:8px;justify-content:center;padding:6px 0}
+.ig-alt span{background:#e6f4ee;color:var(--green-dd);border:1px solid #bfe3d3;border-radius:999px;padding:6px 12px;font-size:.9rem;font-weight:600}
+.ig-alt span.warn{background:var(--amber-bg);color:var(--amber-ink);border-color:#f2d9a8}
+.ig-alt span.dark{background:var(--sidebar);color:#d7efe4;border-color:#2b5446}
+.ig-alt b{width:100%;text-align:center;font-size:.95rem;margin:6px 0 2px}
+@media (max-width:640px){.ig{display:none}.ig-alt{display:flex}}
+.ig-hub{max-width:820px;margin:0 auto}
+.ig .ig-center text{fill:#fff;font-size:22px;font-weight:800}
+.ig .ig-center .ig-center-sub{fill:#d7efe4;font-size:13px;font-weight:500}
+.ig .live{fill:var(--green)}
+.ig .ig-legend text{text-anchor:start}
+.ig-layers .l0 .ig-h{fill:#fff}.ig-layers .l0 .ig-sub{fill:#b9cec5}
+.ig text[text-anchor="start"]{text-anchor:start}.ig text[text-anchor="end"]{text-anchor:end}
+/* docs/vision layout on small screens: no overflow, TOC as a scrollable row */
+.docs>*{min-width:0}
+.prose table,.prose pre{max-width:100%}
+@media (max-width:980px){
+  .toc{display:flex;overflow-x:auto;gap:4px;padding:10px;position:static;-webkit-overflow-scrolling:touch}
+  .toc a{white-space:nowrap;flex:none;background:#f1f5f3}
+}
+@media (max-width:640px){
+  .prose table{display:block;overflow-x:auto}
+  .plans,.stats{grid-template-columns:1fr}
+}main p a:not([class]),main li a:not([class]){text-decoration:underline;text-underline-offset:.2em}</style>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://digital-office.co.il/#org","name":"הלשכה הדיגיטלית","alternateName":["Digital Office","DGO","הלשכה הדיגיטלית DGO"],"url":"https://digital-office.co.il/","logo":"https://digital-office.co.il/assets/logo-512-square.png","email":"hello@digital-office.co.il","founder":{"@type":"Person","name":"Owner Owner"},"parentOrganization":{"@type":"Organization","name":"Bina Solutions","url":"https://bina-solutions.co.il"},"areaServed":"IL","sameAs":["https://github.com/bina-solution/digital-office"]},{"@type":"WebSite","@id":"https://digital-office.co.il/#site","url":"https://digital-office.co.il/","name":"הלשכה הדיגיטלית","inLanguage":"he","publisher":{"@id":"https://digital-office.co.il/#org"}},{"@type":"SoftwareApplication","name":"הלשכה הדיגיטלית","alternateName":["DGO","הלשכה הדיגיטלית DGO","Digital Office"],"applicationCategory":"BusinessApplication","operatingSystem":"Linux, macOS, Windows","inLanguage":"he","url":"https://digital-office.co.il/","description":"מערכת ההפעלה של העידן המודרני, בקוד פתוח: כל המחשבים במרכז ניהול ובקרה אחד, וכל אפליקציה שהעסק צריך בלחיצת כפתור. מסמכים, לקוחות, דרייב, מייל, וואטסאפ, אוטומציות ובינה מלאכותית, לעסק, לחיים האישיים וליצירה. חינם להתקנה עצמית, ענן מנוהל בקרוב.","offers":[{"@type":"Offer","name":"קהילה (התקנה עצמית)","price":"0","priceCurrency":"ILS"},{"@type":"Offer","name":"ענן מנוהל · עסק","price":"290","priceCurrency":"ILS","availability":"https://schema.org/PreOrder"}],"softwareVersion":"2026.09","license":"https://www.gnu.org/licenses/agpl-3.0.html","author":{"@id":"https://digital-office.co.il/#org"},"@id":"https://digital-office.co.il/#app","isAccessibleForFree":true},{"@type":"SoftwareSourceCode","@id":"https://digital-office.co.il/#code","name":"הלשכה הדיגיטלית DGO","alternateName":["DGO","Digital Office"],"codeRepository":"https://github.com/bina-solution/digital-office","url":"https://github.com/bina-solution/digital-office","license":"https://www.gnu.org/licenses/agpl-3.0.html","programmingLanguage":["Python","Go","Shell","JavaScript"],"runtimePlatform":"Docker","targetProduct":{"@id":"https://digital-office.co.il/#app"},"author":{"@id":"https://digital-office.co.il/#org"}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "הלשכה הדיגיטלית", "item": "https://digital-office.co.il/"}, {"@type": "ListItem", "position": 2, "name": "אפליקציות", "item": "https://digital-office.co.il/apps/"}, {"@type": "ListItem", "position": 3, "name": "ניהול אפליקציות", "item": "https://digital-office.co.il/apps/app-management.html"}]}</script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="/"><img class="mark" src="/assets/logo.svg" alt="הלשכה הדיגיטלית" width="34" height="34"><span><span data-da="identity.product.name">הלשכה הדיגיטלית</span><small data-da="identity.product.tagline">DIGITAL OFFICE · מבית בינה סולושנס</small></span></a>
+  <button class="menu-btn" aria-label="תפריט">☰</button>
+  <nav class="main">
+    <a href="/business.html">לחברות וארגונים</a><a href="/personal.html">לחיים האישיים</a><a href="/creators.html">ליוצרי תוכן</a><a href="/apps/">אפליקציות</a><a href="/demo.html">הדגמה</a><a href="/vision.html">חזון</a><a href="/pricing.html">תמחור</a><a href="/docs/">תיעוד</a><a href="/about.html">אודות</a>
+  </nav>
+  <a class="btn btn-primary" href="/download.html">הורדה</a>
+</div></header>
+<main>
+
+<section>
+  <div class="wrap narrow prose">
+    <p style="color:var(--muted);font-size:.9rem"><a href="/apps/">אפליקציות</a> › הלשכה מבפנים</p>
+    <div class="sec-head"><div class="kicker">הלשכה מבפנים</div><h1 style="font-size:clamp(1.8rem,3.4vw,2.4rem)">ניהול אפליקציות</h1><p>התקנה, הפעלה, כיבוי והסרה של אפליקציות מהחנות החתומה.</p><p><span class="tag">רץ בעסקים</span></p></div>
+    <h2>מה זה עושה</h2>
+    <ul><li>החנות: האפליקציות שלי, הקטלוג והליבה</li><li>כל אפליקציה בחנות חתומה, והחתימה נבדקת לפני ההתקנה</li><li>לפני ההתקנה רואים מה האפליקציה תדרוש</li><li>אפליקציה שמעבירים לארכיון שומרת את המידע שלה</li></ul>
+    
+    
+    <h2>איפה זה רץ</h2>
+    <p>כמו כל אפליקציה בלשכה: על המחשבים שלכם, על שרת משלכם או בענן המנוהל.</p>
+    <h2>עוד אפליקציות</h2>
+    <div class="grid g3"><a class="card soft" href="/apps/connections.html" style="display:block;color:inherit"><h3>חיבורים ומפתחות</h3><p>כל הסיסמאות והמפתחות לשירותים חיצוניים במקום אחד.</p></a><a class="card soft" href="/apps/notifications.html" style="display:block;color:inherit"><h3>הודעות</h3><p>שגיאות ואירועים מכל האפליקציות, בזרם אחד.</p></a><a class="card soft" href="/apps/machine.html" style="display:block;color:inherit"><h3>המחשב</h3><p>מעבד, זיכרון ודיסק של המחשב שהלשכה רצה עליו.</p></a></div>
+    <p style="margin-top:26px"><a class="btn btn-primary" href="/demo.html">לראות בהדגמה החיה</a> &nbsp; <a class="btn btn-ghost" href="/apps/">כל האפליקציות</a></p>
+  </div>
+</section>
+</main>
+<footer><div class="wrap">
+  <div class="cols">
+    <div><a class="brand" href="/"><img class="mark" src="/assets/logo.svg" alt="הלשכה הדיגיטלית" width="34" height="34"><span><span data-da="identity.product.name">הלשכה הדיגיטלית</span><small data-da="identity.product.tagline">DIGITAL OFFICE · מבית בינה סולושנס</small></span></a><p style="margin-top:14px;max-width:360px">מערכת ההפעלה של העידן המודרני, בקוד פתוח. פותחה ומתוחזקת על ידי בינה סולושנס, ונבנית בפומבי יחד עם הקהילה.</p></div>
+    <div><h3 class="fh">למי</h3><a href="/business.html">חברות וארגונים</a><a href="/personal.html">חיים אישיים</a><a href="/creators.html">יוצרי תוכן</a><a href="/apps/">אפליקציות</a><a href="/demo.html">הדגמה חיה</a></div>
+    <div><h3 class="fh">פרויקט</h3><a href="/download.html">הורדה והתקנה</a><a href="/vision.html">חזון ותוכנית עסקית</a><a href="/business-model.html">מודל עסקי</a><a href="/pricing.html">תמחור</a><a href="/docs/">תיעוד</a><a href="/community.html">קהילה</a><a href="/license.html">רישיון</a><a href="/about.html">אודות</a></div>
+    <div><h3 class="fh">קשר</h3><a href="mailto:hello@digital-office.co.il">hello@digital-office.co.il</a><a href="https://github.com/bina-solution/digital-office">הקוד בגיטהאב</a><a href="https://bina-solutions.co.il">בינה סולושנס</a></div>
+  </div>
+  <div class="fine"><span>© 2026 הלשכה הדיגיטלית · מבית <a href="https://bina-solutions.co.il">בינה סולושנס</a></span><span>קוד פתוח ברישיון ציבורי · נבנה בישראל</span></div>
+</div></footer>
+<script src="/assets/site.js?v=14" defer></script>
+</body>
+</html>

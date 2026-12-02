@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: meetings [days] [--json] — Zoom's own list of the user's recorded meetings, read now (default 30 days):  ./dgo meet-zoom meetings 14
+# Pipes the app's own CLI (apps/meet-zoom/cli.py) into its container (../where.sh).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+mz_cli meetings "$@"

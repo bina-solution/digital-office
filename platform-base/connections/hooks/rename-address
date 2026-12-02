@@ -4,7 +4,7 @@
 # rename-address — a connection's value can be held as an override in the vault (`<connection>` for its
 # primary key, `<connection>:<KEY>` for a companion such as N8N_OWNER_EMAIL), and an override wins over .env:
 # the app that owns the account moves the account and its key (its own rename-address), and the vault would
-# still hand out <local>@<old domain> for ever. So, in the SECOND pass of `bbox rename-address` — when every
+# still hand out <local>@<old domain> for ever. So, in the SECOND pass of `dgo rename-address` — when every
 # app's first pass is in DGO_RENAME_LEDGER (rename_note) — an override of KEY on <local>@<old> follows from
 # the STATE of the app that owns KEY:
 #   that app failed (down, an error)          → waits: nothing is assumed about an app nobody could ask

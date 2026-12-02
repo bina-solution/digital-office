@@ -1,4 +1,4 @@
-# Lifted from apps/domains/webengine.py — ai/context/web-engine.md marks it "generic (lift as-is)". The only
+# Lifted from apps/domains/webengine.py — context/dgo/web-engine.md marks it "generic (lift as-is)". The only
 # edits are the logger name and (webengine) the env names of the DB path. Keep the two copies in step.
 """webengine — the generic engine behind every screen that depends on a SLOW source.
 

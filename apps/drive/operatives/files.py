@@ -2,7 +2,7 @@
 """The drive API's answer, one line per file: created | name | link (DGO-948).
 
 The drive recipes pipe into it — `curl -s "http://drive:8975/api/search?q=…" | python3
-apps/drive/operatives/files.py`, or the same path through `./bbox remote <office> <alias> "…"`, whose first
+apps/drive/operatives/files.py`, or the same path through `./dgo remote <office> <alias> "…"`, whose first
 line (`HTTP <status>  GET <url>`) it skips. An answer that holds no file list (an error, a refusal,
 nothing at all) is printed as it came and exits 1, so nobody is told "no such file" when the drive did
 not answer; an empty list is said as "0 files".

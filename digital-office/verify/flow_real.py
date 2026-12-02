@@ -1,9 +1,9 @@
 # V2 real-side harness: run the SAME canonical flow ids as flow_mock.py, but against the LIVE
-# platform (the routed *.localhost stack that `bbox run` brings up). Records a webm + checkpoints
+# platform (the routed *.localhost stack that `dgo run` brings up). Records a webm + checkpoints
 # per flow into verify/out/flows-real/, mirroring flow_mock's manifest so compose_flows.py can
 # stack them real|mock and diff checkpoints.
 #
-# Prereq: a healthy stack (`./bbox run`). Base URLs below match deployment-context routing; adjust
+# Prereq: a healthy stack (`./dgo run`). Base URLs below match deployment-context routing; adjust
 # the login/nav selectors to the real DOM (the mock's data-* hooks do NOT exist on the real app —
 # these steps click real buttons/links by role/text). Left as an explicit, reviewed mapping so the
 # real capture is honest rather than auto-generated.

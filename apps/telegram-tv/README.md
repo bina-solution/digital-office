@@ -64,7 +64,7 @@ static/        the screen: rows, search, settings drawer, player, connection wiz
 ## Operating
 
 ```bash
-./bbox apps enable telegram-tv
+./dgo apps enable telegram-tv
 ./scripts/dc up -d --build telegram-tv
 ./scripts/dc logs --tail 50 telegram-tv
 curl -s http://telegram-tv:8982/readyz          # 200 only when an account is connected

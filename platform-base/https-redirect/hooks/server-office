@@ -7,7 +7,7 @@
 set -uo pipefail
 say() { printf '%s\n' "$*"; }
 say "declaring the port-80 answer (308 to https — DGO-1595)…"
-if ! bash "${REPO_ROOT}/bbox" apps enable https-redirect; then
+if ! bash "${REPO_ROOT}/dgo" apps enable https-redirect; then
   say "⚠ the port-80 answer is not declared: port 80 of this office will answer CLEARTEXT."
-  say "  cure: ./bbox apps enable https-redirect   (then ./bbox run)"
+  say "  cure: ./dgo apps enable https-redirect   (then ./dgo run)"
 fi

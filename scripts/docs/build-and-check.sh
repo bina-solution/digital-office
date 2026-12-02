@@ -11,7 +11,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"; cd "$REPO"
 VPS="${DGO_DOCS_VPS:-computer_ssh-b154fa0c}"
 # DGO_DOCS_SSH: a plain ssh command to vps1 (`ssh -o BatchMode=yes <user>@<host>`), used instead of the office's
 # computers app while this machine's engine cannot serve it (2026-11-11: the Mac's engine jammed by its own take).
-remote() { if [ -n "${DGO_DOCS_SSH:-}" ]; then $DGO_DOCS_SSH "$1"; else ./bbox computers ssh "$VPS" "$1"; fi; }
+remote() { if [ -n "${DGO_DOCS_SSH:-}" ]; then $DGO_DOCS_SSH "$1"; else ./dgo computers ssh "$VPS" "$1"; fi; }
 mkdir -p ci-artifacts; LOG="ci-artifacts/dgo-docs-build-$N.out"
 SRC="${TMPDIR:-/tmp}/dgo-docs-src.tgz"; DIST="${TMPDIR:-/tmp}/dgo-docs-dist"
 BASE=/a/sites/public/dgo-docs

@@ -72,11 +72,18 @@ func (u *user) in(group string) bool {
 	return false
 }
 
-// namesAdmin reports whether any line of the file names the admin group. Asked per request (a file holds a
-// handful of people), so a store a test builds by hand answers like one loaded from a file.
+// agent reports whether this is the office's own agent's line as ensureAgent (enter.go) writes it: the name
+// `agent` and a hash nothing can match. A person the owner named `agent`, with a password, is a person.
+func (u *user) agent() bool { return u.Name == agentName && u.unusable }
+
+// namesAdmin reports whether any line of the file names the admin group, the agent's own line excepted. The
+// machine writes that line by itself the first time an agent asks for a sign-in link (DGO-2623), so it is no admin
+// the owner named: counting it ended the fallback on vps1, whose owner's line is `-`, and every app of the office's
+// admins refused him (measured 2026-11-28, DGO-2628's follow-up). Asked per request (a file holds a handful of
+// people), so a store a test builds by hand answers like one loaded from a file.
 func (s *userStore) namesAdmin() bool {
 	for _, u := range s.byName {
-		if u.admin() {
+		if u.admin() && !u.agent() {
 			return true
 		}
 	}
@@ -89,7 +96,7 @@ func (s *userStore) namesAdmin() bool {
 // loadUsers), so refusing the root apps to everyone without the group would lock the owner out of their own
 // office (measured 2026-11-10: the Mac's and vps1's files name nobody, every line `-`). A line with any group is
 // what that group says — an invited person's `people`, an imported `incoming-docs-admin` — never an admin by this
-// rule. The file is never rewritten here: naming the admins in it ends the fallback.
+// rule. The file is never rewritten here: naming the admins in it ends the fallback (the agent's line does not).
 func (s *userStore) effective(u *user) *user {
 	if u.admin() || len(u.Groups) > 0 || s.namesAdmin() {
 		return u
@@ -285,7 +292,7 @@ func hashPassword(password string) (string, error) {
 // not do it: the users file is read ONCE at boot and mounted read-only, because a second writer for
 // "who may sign in" is exactly what §2.7 of the design note refuses (the credential plane is the
 // one writer). Nothing is lost by waiting: the imported hash is already stronger than a fresh one
-// from here. The migration note (`ai/context/core-go-forward-auth.md`, "Migration") states the
+// from here. The migration note (`context/private/docs/core-go-forward-auth.md`, "Migration") states the
 // upgrade as it is actually done — the credential plane re-writes the line the next time it writes
 // the file — and this program only REPORTS how many entries still carry the old family, so the
 // window can watch that number reach zero.

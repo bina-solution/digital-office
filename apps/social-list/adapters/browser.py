@@ -3,7 +3,7 @@
 Every platform has a script file (scripts/<platform>.yaml). A script is DATA: per op, an ordered list
 of steps with accessible-name locators, a `status`, and a `verify` that reads the effect back. This
 module is the one interpreter for all of them, on top of the browser-session contract
-(browser_session.py, ai/context/browser-session-connection.md).
+(browser_session.py, context/dgo/browser-session-connection.md).
 
 The rules it enforces, each one bought by an incident somewhere in this office:
 

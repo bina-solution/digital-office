@@ -12,7 +12,7 @@
     { "id": "console", "type": "frontend", "label": "Console", "sublabel": "tile <alias>.<office>", "pos": [30, 110], "size": [150, 60] },
     { "id": "projection", "type": "backend", "label": "Projection", "sublabel": "every 60 s", "pos": [30, 280], "size": [150, 60] },
     { "id": "control", "type": "backend", "label": "app-management", "sublabel": "writes the block", "pos": [30, 450], "size": [150, 60] },
-    { "id": "cli", "type": "external", "label": "Agent / CLI", "sublabel": "bbox agent --office", "pos": [245, 450], "size": [150, 60] },
+    { "id": "cli", "type": "external", "label": "Agent / CLI", "sublabel": "dgo agent --office", "pos": [245, 450], "size": [150, 60] },
 
     { "id": "door", "type": "security", "label": "Door", "sublabel": "9000 + slot", "pos": [465, 110], "size": [150, 60], "tag": "Host routed" },
     { "id": "catalog", "type": "security", "label": "Catalog door", "sublabel": "8983", "pos": [465, 280], "size": [150, 60] },

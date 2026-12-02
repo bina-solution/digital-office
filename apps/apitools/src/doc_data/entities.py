@@ -504,7 +504,7 @@ def _delete(table, rid):
 
 
 # ── the customers: «ישויות» (DGO-2101) ──────────────────────────────────────
-# «ישויות» (entities, entities.v1, ai/context/business-domains.md) is the one place an office keeps everyone the
+# «ישויות» (entities, entities.v1, context/private/docs/business-domains.md) is the one place an office keeps everyone the
 # business works with, each with the roles it holds. Once it runs in the office, `/customers` IS its customers, in
 # the table's shape below (the id is the entity's, `ent_…`): one added or changed from a document is added or
 # changed there, and one removed is archived there (never deleted: a document may name it). A document keeps its

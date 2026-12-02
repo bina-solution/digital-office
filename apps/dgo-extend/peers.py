@@ -78,7 +78,7 @@ def _file(oid: str, alias: str) -> Path:
 def home_label() -> str:
     """How THIS office names itself — the name the tile of a placed app says it belongs to.
 
-    `converge.set_home_label` is the only writer (`bbox dgo label`, and the office record), and this
+    `converge.set_home_label` is the only writer (`dgo link label`, and the office record), and this
     is its read side for the peer record below: the record is the tile the owner sees, and the tile's
     sentence is `<office> לא זמינה כרגע` — which is worth nothing if `<office>` is a machine id like
     `local`. An office that never named itself falls back to its id rather than to an empty string.

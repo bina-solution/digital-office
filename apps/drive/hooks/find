@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-#: find — files and folders of «קבצים» whose name holds the text, with their paths:  ./bbox drive [-p <drive>] find הקלטה
+#: find — files and folders of «קבצים» whose name holds the text, with their paths:  ./dgo drive [-p <drive>] find הקלטה
 # The app's one door (hooks/cli → apps/drive/cli.py), on any of the office's drives.
 exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/cli" find "$@"

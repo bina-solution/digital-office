@@ -12,7 +12,7 @@
 # `notifications-<deployment>` exists, and says so in its log.
 services:
   notify-relay:
-    image: python:3.12-alpine
+    image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
     pull_policy: missing
     container_name: notify-relay-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
@@ -26,7 +26,7 @@ services:
       - ./:/app:ro
       - ../../.generated/registry:/registry:ro
       # the notices kept while the hub does not answer (spool.jsonl): state, so in the DGO folder's
-      # data/notify-relay/spool (DGO-2019, gate G118); it was the volume notify_relay_data, moved once by `bbox run`
+      # data/notify-relay/spool (DGO-2019, gate G118); it was the volume notify_relay_data, moved once by `dgo run`
       - ../../data/notify-relay/spool:/data
     networks:
       traefik-network:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: integrity — the ledger's numbering continuity and tamper chain:  ./bbox my-docs integrity
+#: integrity — the ledger's numbering continuity and tamper chain:  ./dgo my-docs integrity
 # Pipes the app's own CLI (apps/my-docs/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -83,8 +83,8 @@ def herd_part(state):
 
 
 def work_part(state):
-    """The work items as the page counts them: what is in progress, what waits for the owner, today's opens and closes,
-    and the topics that move most."""
+    """The work items as the page counts them: what is in progress, what waits for a person's hand (a password, a
+    payment, a code: the open items labelled «בעלים»), today's opens and closes, and the topics that move most."""
     totals = state.get("totals")
     if not totals:
         raise ValueError((state.get("errors") or {}).get("plane") or "Plane has not been read yet")

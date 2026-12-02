@@ -67,7 +67,7 @@ const EVENT_HE = { create: 'נוצר', update: 'עודכן', issue: 'הופק', 
 const SIG_HE = { secured: 'חתימה מאובטחת', certified: 'חתימה מאושרת' };
 // …and the system a history was imported from, where the import writes it — «morning · <file>», «… (morning)» —
 // and nowhere else: an address or a name holding the word stays as it is (DGO-2042; the trail read «import · morning ·
-// 40001.pdf», and a first cut drew «person84@example.com» as «office@מורנינג.co»). The file after it keeps its own
+// 40001.pdf», and a first cut drew «person43@example.com» as «office@מורנינג.co»). The file after it keeps its own
 // direction, all of it (U+2068…U+2069): in the Hebrew line «40001.pdf» was drawn «pdf.40001»
 const SOURCE_HE = { morning: 'מורנינג' };
 const FSI = String.fromCharCode(0x2068), PDI = String.fromCharCode(0x2069);
@@ -330,7 +330,7 @@ const VIEWS = { dash: 'לוח בקרה', docs: 'מסמכים', signatures: 'חת
    `/a/my-docs/<route>` — and the shell mirrors whatever this page's URL says, so nothing here talks
    to the console. Two screens are worth an address: a VIEW (`dash` · `docs` · `customers` · `items` ·
    `settings`) and a DOCUMENT (`doc/<id>`, the drawer). "Look at this invoice" is what a person
-   sends. See ai/context/build-your-first-app.md § "the address is the state". */
+   sends. See context/dgo/build-your-first-app.md § "the address is the state". */
 const MOUNT = new URL(document.baseURI).pathname.replace(/\/+$/, "");
 const routeOf = () => {
   const p = location.pathname;

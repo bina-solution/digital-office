@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+#: the facts a copy of n8n is checked against — ONE list, printed by hooks/backup and read by `dgo export --verify`
+#
+# facts [<mode>]   — invoked by hooks/backup and by scripts/deployment-archive.py verify, never by hand.
+#
+# Read-only: counts and checksums asked of n8n's database and the key's fingerprint, nothing dumped or written. <mode>
+# is the archive's (full | config): `executions` is a fact of a full export only, as the backup records it.
+#
+# One file because verify compares what backup printed with what this prints, key by key: two copies of these
+# queries are two lists that drift, and a fact only one side prints is a fact nobody checked (vps1, 2026-11-28: an n8n
+# archive verified with nothing compared, and exit 0). hooks/restore keeps its own reading: n8n is stopped there, so
+# the key's fingerprint comes from the restored .env, not from the n8n container.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+. "${REPO_ROOT}/scripts/archive-lib.sh"   # factq
+
+MODE="${1:-full}"
+PGU="$(read_env POSTGRES_USER)"; PGD="$(read_env POSTGRES_DB)"; PGP="$(read_env POSTGRES_PASSWORD)"
+
+running "${PG_CONTAINER}" || { echo "[n8n/facts] ${PG_CONTAINER} is not running — no fact can be read" >&2; exit 1; }
+
+# -h 127.0.0.1: n8n's database is in its own Postgres or, on a new office, in the platform's sql (lib.sh PG_CONTAINER,
+# DGO-2542) — both trust it, and the platform's socket takes no role but `postgres` from a root exec
+q() { docker exec -e PGPASSWORD="${PGP}" "${PG_CONTAINER}" psql -h 127.0.0.1 -U "${PGU}" -d "${PGD}" -tAc "$1" 2>/dev/null | tr -d '\r' | tr -d ' '; }
+
+factq workflows "$(q 'select count(*) from workflow_entity;')"
+factq workflows_active "$(q 'select count(*) from workflow_entity where active;')"
+factq credentials "$(q 'select count(*) from credentials_entity;')"
+factq webhooks "$(q 'select count(*) from webhook_entity;')"
+factq tags "$(q 'select count(*) from tag_entity;')"
+# `user` is a reserved word, so the identifier must reach psql double-quoted. Written with a bash
+# double-quoted string because inside SINGLE quotes the backslashes survive literally and psql gets
+# `\"user\"` — which it rejects, and `q` swallows stderr, so the FACT silently came out EMPTY. An
+# empty fact compares equal to nothing and would have made the owner-account check vacuous.
+factq users "$(q "select count(*) from \"user\";")"
+factq settings "$(q 'select count(*) from settings;')"
+[ "${MODE}" = "full" ] && factq executions "$(q 'select count(*) from execution_entity;')"
+# A checksum over every credential's ciphertext. Row counts prove the rows arrived; this proves the
+# SECRETS arrived byte-identical, which is the half that a dump/restore across encryption keys
+# silently loses.
+factq credential_blob_sha "$(q "select coalesce(md5(string_agg(data, '' order by id)), 'empty') from credentials_entity;")"
+# 16-char sha256 prefix of the live key — the same fingerprint form hooks/push already compares
+# against blueprint.yml, so operators see one spelling of "the keys match", not two.
+KEY="$(docker exec "${N8N_CONTAINER}" printenv N8N_ENCRYPTION_KEY 2>/dev/null | tr -d '\r' || true)"
+[ -n "${KEY}" ] && factq encryption_key_fp "$(printf '%s' "${KEY}" | sha256sum | cut -c1-16)"
+exit 0

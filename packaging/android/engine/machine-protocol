@@ -1,4 +1,4 @@
-# What the phone's native core and its machine speak (ai/context/research/android-path.md, "the machine
+# What the phone's native core and its machine speak (context/dgo/research/android-path.md, "the machine
 # on demand"), read by android-app.yml: a guest disk goes into an APK only when the commit it was built
 # from names the same number as the APK's own commit — a machine of another protocol never proves itself
 # to the core, and the owner's first container app would wait for it forever.

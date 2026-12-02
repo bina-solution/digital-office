@@ -64,6 +64,9 @@ services:
       - SITE_ADDRESS=:80
       - DATABASE_URL=postgresql://plane:${PLANE_DB_PASSWORD:?set PLANE_DB_PASSWORD in .env — scripts/ci-env.sh mints it on a fresh machine}@plane-db:5432/plane
       - REDIS_URL=redis://plane-redis:6379/0
+      # the OFFICE redis's password, for flowpub only (spans.py, DGO-1885) — Plane itself reads REDIS_URL above,
+      # its own plane-redis, and no REDIS_PASSWORD (its settings and its live server were read for it)
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
       - AWS_REGION=${PLANE_S3_REGION:-us-east-1}
       - AWS_ACCESS_KEY_ID=${PLANE_S3_ACCESS_KEY:-CHANGE_ME}
       - AWS_SECRET_ACCESS_KEY=${PLANE_S3_SECRET_KEY:?set PLANE_S3_SECRET_KEY in .env — scripts/ci-env.sh mints it on a fresh machine}
@@ -92,6 +95,11 @@ services:
       # 5–15 s sleep in tasks.py (DGO-1340). The app is internal; its real limit is its gunicorn workers, which
       # queue a burst instead of refusing it.
       - API_KEY_RATE_LIMIT=${PLANE_API_KEY_RATE_LIMIT:-300/minute}
+      # The office timeline's feed (spans.py) re-reads every item of every project; the next read waits this many
+      # times the last one's length. 4 kept it on ~20 % of Plane while every agent queued behind it; 8 is ~11 % —
+      # the feed is background, the agents' reads are progress (platform/profiles/priority.yml, DGO-2623). It was
+      # never passed in here, so .env could not set it.
+      - PLANE_SPANS_SPACING=${PLANE_SPANS_SPACING:-8}
       # Plane keeps the FULL response of every request made with an API key, and the office's own
       # task CLI makes those all day (every `tasks list` is the whole project): about 200 MB a day
       # on hp-laptop. Upstream keeps 14 days; three is enough to see what an agent did, and the
@@ -123,9 +131,15 @@ services:
       - CONNECTIONS_URL=${CONNECTIONS_URL:-http://connections:8990}
     volumes:
       # the instance's own keys and state, and its logs — in the DGO folder's data/project-pln/{state,logs} (DGO-2019;
-      # they were the volumes project_pln_data and project_pln_logs, moved once by `bbox run`)
+      # they were the volumes project_pln_data and project_pln_logs, moved once by `dgo run`)
       - ../../data/project-pln/state:/app/data
       - ../../data/project-pln/logs:/app/logs
+      # The timeline feed is app source, mounted over the image's copy so it lands with the checkout, without
+      # an image build (the way apps/bina-claude mounts its adapter, DGO-1506); a change reaches it at a recreate.
+      # It tells every work item that moves on dgo:flow:project-pln (spans.py `tell_moves`, DGO-1885), through
+      # the office's ONE flow.v1 publisher, read-only, and REDIS_PASSWORD (environment) is what it sends with.
+      - ./spans.py:/app/spans.py:ro
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
     depends_on:
       plane-db:
         condition: service_healthy
@@ -177,7 +191,7 @@ services:
 
   plane-db:
     container_name: plane-db-${DEPLOYMENT_NAME:-bina-deployment}
-    image: postgres:15.7-alpine
+    image: postgres:15.7-alpine@sha256:468d34fefd6338031787c7b8e94078975b3aaf4d66c7ead25c39cd3ba46a15c6
     restart: unless-stopped
     # 1000 is Plane's own default; 200 is what one gunicorn worker, one Celery worker and a
     # migrator can actually use, and it keeps the shared-memory footprint of a 5 GiB engine sane.
@@ -188,7 +202,7 @@ services:
       POSTGRES_DB: plane
     volumes:
       # every work item: in the DGO folder's data/project-pln/db (DGO-2019; it was the volume project_pln_db, moved
-      # once by `bbox run` with the database stopped). Backed up by hooks/backup's pg_dump, never as files (SKIPVOL)
+      # once by `dgo run` with the database stopped). Backed up by hooks/backup's pg_dump, never as files (SKIPVOL)
       - ../../data/project-pln/db:/var/lib/postgresql/data
     networks: [project-pln-net]
     healthcheck:
@@ -197,13 +211,17 @@ services:
       timeout: ${HEALTHCHECK_TIMEOUT:-5s}
       retries: 12
       start_period: 20s
+    # THE CPU FLOOR (gate G65): the budget scaled this cap to 0.17 of a core on the HP, and at that Plane's issue list
+    # took 30–53 s per query on N items — every `tasks show` of the office waited minutes behind it (2026-11-27,
+    # DGO-2622). The database every agent reads is spent first, whole.
+    x-cpu-floor: 1
     deploy:
       resources:
-        limits: { cpus: '0.5', memory: 384M }
+        limits: { cpus: '1.0', memory: 384M }
 
   plane-redis:
     container_name: plane-redis-${DEPLOYMENT_NAME:-bina-deployment}
-    image: valkey/valkey:7.2.11-alpine
+    image: valkey/valkey:7.2.11-alpine@sha256:10328d00120dc14fbc87b2ed61b7677ddbb0d011e705361b4788329a0ec69a93
     restart: unless-stopped
     volumes:
       # cache, sessions and broker of THIS instance, in data/project-pln/redis (DGO-2019; it was project_pln_redis) —
@@ -224,7 +242,7 @@ services:
     # The image Plane's own CE release compose ships. `minio/minio` and `quay.io/minio/minio` no
     # longer publish these tags, so this rebuild (pgsty, the Pigsty project) is upstream's choice,
     # not ours — recorded here because a third-party rebuild deserves to be a deliberate one.
-    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     restart: unless-stopped
     command: server /export --console-address ":9090"
     environment:

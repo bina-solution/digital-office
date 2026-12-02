@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what the platform database holds, one `<name> <value>` per line:  ./bbox postgres state
+#: state — what the platform database holds, one `<name> <value>` per line:  ./dgo postgres state
 #: In its database (data/postgres/db): Drive's files and objects, the business documents, the vault's secrets and the
 #: tables of every schema the office made — -1 for a table this version does not have. Beside it
 #: (data/postgres/config): a fingerprint of pgsodium's root key (`k` + a hash's prefix, never the key; `none` when

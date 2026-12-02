@@ -3,7 +3,7 @@
 last seen — errors first — and what the answer can and cannot say.
 
 The notifications recipe pipes into it — `curl -s '…/api/notifications?unread=1&limit=10' | python3
-platform-base/notifications/operatives/notices.py 10`, or the same path through `./bbox remote <office>
+platform-base/notifications/operatives/notices.py 10`, or the same path through `./dgo remote <office>
 alerts …`, whose first line (`HTTP <status>  GET <url>`) it skips and whose office it names. The
 argument is the limit the call asked for — here no line names it — so a full page says there may be
 more on either path. A title

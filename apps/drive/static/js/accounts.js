@@ -9,9 +9,11 @@
   "use strict";
   const { html, hooks, state, set, L, ic, api, tell, ask, copyText } = F;
 
-  const LOCAL = "drive_local", GOOGLE = "drive_google_oauth", SA = "drive_google_service_account";
-  const kindOf = (c) => (!c ? "" : c.protocol === LOCAL ? "local" : c.protocol === SA ? "sa" : c.protocol === GOOGLE ? "google" : "other");
+  const LOCAL = "drive_local", GOOGLE = "drive_google_oauth", SA = "drive_google_service_account", HOST = "drive_host";
+  const kindOf = (c) => (!c ? "" : c.protocol === LOCAL ? "local" : c.protocol === HOST ? "host" : c.protocol === SA ? "sa" : c.protocol === GOOGLE ? "google" : "other");
   const KIND = {
+    /* the computer's own folders (drive-host, DGO-2683): declared, admin-only, never the agents' default */
+    host:   { icon: "server", he: "קבצי המחשב", en: "This computer's files" },
     local:  { icon: "drive", he: "אחסון הלשכה", en: "Office storage" },
     google: { icon: "cloud", he: "Google Drive", en: "Google Drive" },
     sa:     { icon: "cloud", he: "Google Drive · חשבון שירות", en: "Google Drive · service account" },
@@ -19,7 +21,7 @@
   };
   const kindHe = (c) => { const k = KIND[kindOf(c)] || KIND.other; return L(k.he, k.en); };
   /* a drive is called what a person knows it by: a profile by its name, an account by its address */
-  const nameOf = (c) => (!c ? "" : kindOf(c) === "local" ? (c.label || c.profile_id || c.id) : (c.account_hint || c.label || c.id));
+  const nameOf = (c) => (!c ? "" : kindOf(c) === "local" || kindOf(c) === "host" ? (c.label || c.profile_id || c.id) : (c.account_hint || c.label || c.id));
   const enc = encodeURIComponent;
 
   async function load() {
@@ -48,9 +50,9 @@
   function actions(c) {
     const out = [{ icon: KIND[kindOf(c)].icon, label: L("פתיחה", "Open"), run: () => open(c) },
       { icon: "refresh", label: L("בדיקת החיבור", "Check the connection"), run: () => probe(c) }];
-    if (!isDefault(c)) out.push({ icon: "bot", label: L("ברירת המחדל של הסוכנים", "Make it the agents' default"), run: () => makeDefault(c) });
+    if (!isDefault(c) && kindOf(c) !== "host") out.push({ icon: "bot", label: L("ברירת המחדל של הסוכנים", "Make it the agents' default"), run: () => makeDefault(c) });
     if (kindOf(c) === "local" && isAdmin()) out.push({ sep: true }, { icon: "users", label: L("ניהול פרופילים", "Manage profiles"), run: () => set({ dialog: { type: "profiles" } }) });
-    if (kindOf(c) !== "local") out.push({ sep: true }, { icon: "trash", label: L("ניתוק החשבון", "Disconnect the account"), danger: true, run: () => remove(c) });
+    if (kindOf(c) !== "local" && kindOf(c) !== "host") out.push({ sep: true }, { icon: "trash", label: L("ניתוק החשבון", "Disconnect the account"), danger: true, run: () => remove(c) });
     return out;
   }
   async function probe(c) {

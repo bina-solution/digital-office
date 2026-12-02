@@ -30,7 +30,7 @@ DASHBOARD = """<table><thead><tr><th></th><th>דומיין</th><th>חידוש א
 ZONE = """<table>
 <tr><td><input name="name_0" value="digital-office.co.il."></td><td><input name="ttl_0" value="86400"></td>
     <td><select name="rectype_0"><option>A</option><option selected>CNAME</option></select></td>
-    <td><input name="specs_0" value="93.184.216.5"></td></tr>
+    <td><input name="specs_0" value="93.184.216.1"></td></tr>
 <tr><td><input name="name_3" value="digital-office.co.il."></td><td><input name="ttl_3" value="3600"></td>
     <td><select name="rectype_3"><option>A</option><option selected>TXT</option></select></td>
     <td><textarea name="specs_3">"v=spf1 a -all"</textarea></td></tr>
@@ -738,7 +738,7 @@ class PanelScriptTests(unittest.TestCase):
         self.page.set_content(page_with(ZONE))
         rows = self.run_js(portal._JS_ZONE)["rows"]
         self.assertEqual([(r["type"], r["content"]) for r in rows],
-                         [("CNAME", "93.184.216.5"), ("TXT", '"v=spf1 a -all"')])
+                         [("CNAME", "93.184.216.1"), ("TXT", '"v=spf1 a -all"')])
 
     def test_the_panels_hidden_templates_are_never_records(self):
         """DGO-1476, the live panel 2026-11-08: `#office365_template` ships six Microsoft 365 CNAMEs with the
@@ -750,12 +750,12 @@ class PanelScriptTests(unittest.TestCase):
                     "</option></select></td><td><input name='specs_1' value='autodiscover.outlook.com.'></td></tr>"
                     "</table></div><div id=empty_zone_record style='display:none'><table><tr><td>"
                     "<input name='name_9' value='x.digital-office.co.il.'></td><td><select name='rectype_9'>"
-                    "<option selected>A</option></select></td><td><input name='specs_9' value='93.184.216.7'></td>"
+                    "<option selected>A</option></select></td><td><input name='specs_9' value='93.184.216.3'></td>"
                     "</tr></table></div>")
         self.page.set_content(page_with(template + ZONE))
         rows = self.run_js(portal._JS_ZONE)["rows"]
         self.assertEqual([(r["type"], r["content"]) for r in rows],
-                         [("CNAME", "93.184.216.5"), ("TXT", '"v=spf1 a -all"')])
+                         [("CNAME", "93.184.216.1"), ("TXT", '"v=spf1 a -all"')])
         served = json.loads(self.page.evaluate(
             "(doc => JSON.stringify((" + portal._ZONE_ROWS + ")(doc)))"
             "(new DOMParser().parseFromString(document.documentElement.outerHTML, 'text/html'))"))

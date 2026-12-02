@@ -2,7 +2,7 @@
 
 The screen is Element Desktop under Selkies (Dockerfile.desktop). This container is the CLI's and the API's
 door. It holds its OWN Matrix device: Element Desktop keeps its session encrypted in its own store, and the
-office never reads a vendor's files (ai/context/wrapped-official-app.md). So the owner signs this device in
+office never reads a vendor's files (context/dgo/wrapped-official-app.md). So the owner signs this device in
 once, with a password or with an access token he copies from Element, and the token lives in this app's
 volume, never in a log or an answer.
 
@@ -178,7 +178,7 @@ def mx(hs, method, path, body=None, token=None, query=None):
 def signed_in():
     s = session()
     if not s:
-        raise Fail(409, "signed-out", "this device is not signed in — `./bbox element login`")
+        raise Fail(409, "signed-out", "this device is not signed in — `./dgo element login`")
     return s
 
 

@@ -6,7 +6,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "${HERE}/../../.." && pwd)"
-[ -n "${1:-}" ] || { echo "usage: bbox dgo-cloud admin <email>" >&2; exit 2; }
+[ -n "${1:-}" ] || { echo "usage: dgo dgo-cloud admin <email>" >&2; exit 2; }
 exec bash "${REPO}/scripts/dc" exec -T -e DGC_EMAIL="$1" dgo-cloud python3 -c '
 import datetime, json, os, sqlite3, sys
 c = sqlite3.connect("/data/dgo-cloud.db", isolation_level=None)
@@ -18,7 +18,7 @@ now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isofor
 c.execute("BEGIN IMMEDIATE")
 c.execute("UPDATE accounts SET admin=1, proven=1 WHERE id=?", (r[0],))
 c.execute("INSERT INTO audit(at,actor,action,target,detail,ip) VALUES (?,?,?,?,?,?)",
-          (now, "operator", "account.admin.granted", "a:%d" % r[0], json.dumps({"by": "bbox dgo-cloud admin"}), ""))
+          (now, "operator", "account.admin.granted", "a:%d" % r[0], json.dumps({"by": "dgo dgo-cloud admin"}), ""))
 c.execute("COMMIT")
 print("admin: %s (account %d)" % (e, r[0]))
 '

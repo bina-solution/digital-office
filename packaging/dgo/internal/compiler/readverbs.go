@@ -78,6 +78,23 @@ func ServicesCmd(repo string, args []string, stdout, stderr io.Writer) int {
 	for _, x := range csv(a.Exclude) {
 		drop[x] = true
 	}
+	// the parts the office does not run are no lane's (DGO-2542): a lane brings up what the office compiles — so a
+	// part that comes on for what it serves is judged by the office's whole plan, where the app that uses it may be
+	// outside these roots. Asked only where a part of the closure serves anything; a whole plan that cannot be had
+	// leaves the closure's own.
+	whole := order
+	if len(csv(a.Roots)) > 0 && partsServe(cat, order) {
+		if w, _, werr := Resolve(repo, cat, st, nil); werr == nil {
+			whole = w
+		}
+	}
+	_, offParts, _, err := runningParts(repo, cat, st, whole)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	offApps, offmap := partsOffServices(cat, order, offParts)
+	off := offServiceList(offApps, offmap)
 	var lane []string
 	known := map[string]bool{}
 	for _, aid := range order {
@@ -88,7 +105,7 @@ func ServicesCmd(repo string, args []string, stdout, stderr io.Writer) int {
 		}
 		for _, s := range names {
 			known[s] = true
-			if !drop[s] && !contains(lane, s) {
+			if !drop[s] && !contains(off, s) && !contains(lane, s) {
 				lane = append(lane, s)
 			}
 		}

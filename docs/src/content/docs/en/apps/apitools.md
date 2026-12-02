@@ -44,11 +44,11 @@ A first download of a document is a change too: the ledger records it as «origi
 
 | Command | What it does |
 |---|---|
-| `./bbox apitools speech-health` | The model's state, the queue's length and the limits |
-| `./bbox apitools speech-jobs` | The transcription jobs |
-| `./bbox apitools speech-models` | The models |
-| `./bbox apitools ocr-health` | Whether document reading answers |
-| `./bbox apitools test` | The app's tests |
+| `./dgo apitools speech-health` | The model's state, the queue's length and the limits |
+| `./dgo apitools speech-jobs` | The transcription jobs |
+| `./dgo apitools speech-models` | The models |
+| `./dgo apitools ocr-health` | Whether document reading answers |
+| `./dgo apitools test` | The app's tests |
 
 ## What does not work yet today
 

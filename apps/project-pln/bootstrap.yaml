@@ -1,7 +1,7 @@
 # apps/project-pln/bootstrap.yaml — the DECLARED starting state of a fresh office.
 #
 # This file is Plane's analogue of an authentik blueprint or an n8n workflow import: the app's own
-# bring-up is DATA, in the repo, applied by `hooks/onboard` (which `bbox run` calls for every enabled
+# bring-up is DATA, in the repo, applied by `hooks/onboard` (which `dgo run` calls for every enabled
 # app once the stack is up). Nothing here is clicked in a UI, and re-applying is free.
 #
 # WHY IT EXISTS AT ALL. Plane ships no bootstrap: a fresh instance refuses every sign-in until a
@@ -9,7 +9,7 @@
 # workspace, a project and its states before the product is usable. Every other app in this office is
 # configured by its own manifest and a hook — n8n opens already holding this office's workflows, the
 # forge opens with an account that already exists. This file, `bootstrap.py` and `hooks/onboard` are
-# that same promise for Plane: `./bbox run` leaves a working instance with a login, a workspace and a
+# that same promise for Plane: `./dgo run` leaves a working instance with a login, a workspace and a
 # first project, and the owner's part is to open the URL and sign in.
 #
 # NOT HERE, deliberately: the owner's email and password. They are secrets-or-identity, they belong

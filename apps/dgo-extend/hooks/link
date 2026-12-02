@@ -2,11 +2,11 @@
 #: link — this office's links and their tunnels: what is declared, and how to bring one up or take it
 #: away. The tunnel is applied by the `link` converge step, on BOTH ends, through `computers`.
 #
-#   ./bbox dgo link status            # what is declared, and what is rendered right now
-#   ./bbox dgo link history [n]       # every pair's recorded transitions — did it hold, and who fixed it
-#   ./bbox dgo link up   [<office>]   # converge the `link` step (both ends, then a real ping)
-#   ./bbox dgo link down [<office>]   # `unlink`: takes the tunnel down on both ends and revokes tokens
-#   ./bbox dgo link transport <office> tcp|udp
+#   ./dgo link status            # what is declared, and what is rendered right now
+#   ./dgo link history [n]       # every pair's recorded transitions — did it hold, and who fixed it
+#   ./dgo link up   [<office>]   # converge the `link` step (both ends, then a real ping)
+#   ./dgo link down [<office>]   # `unlink`: takes the tunnel down on both ends and revokes tokens
+#   ./dgo link transport <office> tcp|udp
 #                                     # the pair's datagrams ride the carriers' TCP path (dgo-carry),
 #                                     # or WireGuard's own UDP — said on BOTH offices of the pair
 set -uo pipefail
@@ -19,7 +19,7 @@ OFFICE="${2:-}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 
 # bound <seconds> <cmd…> — the command and everything it started, killed once it has run that long (DGO-1784: on
-# 2026-11-10, at load 21 on the MacBook, `bbox dgo link status` printed nothing for 180 s, three runs in a row —
+# 2026-11-10, at load 21 on the MacBook, `dgo link status` printed nothing for 180 s, three runs in a row —
 # the one command that says whether the herd is connected went silent exactly when the herd was busy).
 # The group is killed HERE, not by `timeout`: Ubuntu 25.10+ ships uutils' `timeout` (0.8.0 on the Dell), which
 # kills only the command it started — measured 2026-11-10 on the Dell, `timeout -s KILL 2` around a grandchild
@@ -64,7 +64,7 @@ api() {                    # api <method> <path> [json-body]
   container || return 1
   # `-i`: the program arrives on stdin. Without it docker attaches no stdin, python ran an empty
   # script, and every verb here read an empty answer as JSON — from a host shell (where the app's
-  # name does not resolve, so this is the path taken) `bbox dgo link status` was a traceback.
+  # name does not resolve, so this is the path taken) `dgo link status` was a traceback.
   docker exec -i "${CONTAINER}" python3 - "${method}" "${path}" "${body}" "${LINK_PY_MAX}" <<'PY'
 import json, sys, urllib.request
 method, path, body = sys.argv[1], sys.argv[2], (sys.argv[3] or "")
@@ -283,7 +283,7 @@ for it in (d.get("items") or []):
   transport)
     MODE="${3:-}"
     [ -n "${OFFICE}" ] && { [ "${MODE}" = tcp ] || [ "${MODE}" = udp ]; } \
-      || { echo "usage: bbox dgo link transport <office> tcp|udp" >&2; exit 2; }
+      || { echo "usage: dgo link transport <office> tcp|udp" >&2; exit 2; }
     api POST /api/link/transport "{\"office\":\"${OFFICE}\",\"transport\":\"${MODE}\"}" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
@@ -321,7 +321,7 @@ for r in rows:
 '
     ;;
   up)
-    [ -n "${OFFICE}" ] || { echo "usage: bbox dgo link up <office> [use|serve]" >&2; exit 2; }
+    [ -n "${OFFICE}" ] || { echo "usage: dgo link up <office> [use|serve]" >&2; exit 2; }
     DIRECTION="${3:-use}"
     # DECLARING IS PART OF CREATING: `link down` is the revoke, and a revoke removes the link ENTRY —
     # so the way back is a declaration, not a converge. Re-running `up` on a link that is already
@@ -343,11 +343,11 @@ d = json.load(sys.stdin)
 if d.get("error"): print(d["error"]); raise SystemExit(1)
 r = (d.get("run") or {})
 print("converge %s: %s" % (r.get("office"), r.get("status")))
-print("watch: bbox dgo status   (or GET /api/office/%s/run)" % r.get("office"))
+print("watch: dgo link state   (or GET /api/office/%s/run)" % r.get("office"))
 '
     ;;
   down)
-    [ -n "${OFFICE}" ] || { echo "usage: bbox dgo link down <office>" >&2; exit 2; }
+    [ -n "${OFFICE}" ] || { echo "usage: dgo link down <office>" >&2; exit 2; }
     api POST "/api/office/${OFFICE}/converge" '{"steps":["unlink"]}' | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
@@ -355,5 +355,5 @@ if d.get("error"): print(d["error"]); raise SystemExit(1)
 print("unlink started for %s" % ((d.get("run") or {}).get("office")))
 '
     ;;
-  *) echo "usage: bbox dgo link [status|history|up|down|transport] [office|lines] [tcp|udp]" >&2; exit 2 ;;
+  *) echo "usage: dgo link [status|history|up|down|transport] [office|lines] [tcp|udp]" >&2; exit 2 ;;
 esac

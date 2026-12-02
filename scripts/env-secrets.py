@@ -9,6 +9,14 @@
     python3 scripts/env-secrets.py [--env FILE] --rotate [KEY…] --plan
                                                               how each key (default: every key --check names)
                                                               is rotated, and every consumer; writes nothing
+    python3 scripts/env-secrets.py [--env FILE] --take KEY --from OFFICE [--move]
+                                                              KEY's line of .env from the copy of its row that
+                                                              OFFICE gave this vault over the link (C21);
+                                                              fingerprints only, and recreates nothing
+    python3 scripts/env-secrets.py [--env FILE] --retire KEY… [--plan]
+                                                              a dead key's lines out of .env, only when nothing
+                                                              reads it: no compose file, no tracked code, no
+                                                              running container (C8); --plan writes nothing
 
 WHY. .env.ex carried the office's real secrets, on purpose (a52d8118), and every way an office is made
 except ci-env.sh — debian-install.sh, scripts/onboarding, packaging/linux/header.sh, README's `cp` — copied
@@ -20,7 +28,7 @@ empty, or a known placeholder; only those are filled. A value that is already re
 Supabase anon/service keys are HS256 JWTs signed by the office's own SUPABASE_JWT_SECRET.
 
 FRESH. A secret that unlocks data cannot change once the data exists: a new CONNECTIONS_ROOT_KEY locks
-the vault, a new POSTGRES_PASSWORD meets a database made with the old one. So `--if-fresh` (what `bbox run`,
+the vault, a new POSTGRES_PASSWORD meets a database made with the old one. So `--if-fresh` (what `dgo run`,
 converge and the installer call) fills every key only while none of DATA_VOLUMES exists on this machine —
 as a volume, or as the folder of the DGO folder's data/ it moved to (data.moved_from, DGO-2019).
 With data, it makes only an EMPTY key whose own app keeps no data yet (LOCKED_BY): an app switched on later
@@ -93,8 +101,14 @@ TABLE = {
 #: Keys of an OUTSIDE provider: the owner pastes them, and a random value would read as configured. Empty.
 EXTERNAL = ("GMAIL_IMAP_APP_PW", "N8N_GOOGLE_OAUTH_CLIENT_SECRET", "N8N_GMAIL_OAUTH_CLIENT_SECRET",
             "GOOGLE_OAUTH_CLIENT_SECRET", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "GEMINI_API_KEY",
-            "OPENHANDS_GEMINI_API_KEY", "GOOGLE_VISION_API_KEY", "JINA_API_KEY", "TELEGRAM_BOT_TOKEN", "PRIORITY_PASS", "PRIORITY_TEST_PASS",
-            "DOCUMENT_AI_SA_PRIVATE_KEY", "GOOGLE_WORKSPACE_AGENT_OPENAI_API_KEY")
+            "OPENHANDS_GEMINI_API_KEY", "GOOGLE_VISION_API_KEY", "TELEGRAM_BOT_TOKEN", "PRIORITY_PASS", "PRIORITY_TEST_PASS",
+            "DOCUMENT_AI_SA_PRIVATE_KEY", "GOOGLE_WORKSPACE_AGENT_OPENAI_API_KEY",
+            # the security app's control-group bot (Telegram's BotFather gives it; its home is the vault slot
+            # «security-telegram-bot-token», .env.ex only seeds it — 1a2789ee1, DGO-2504)
+            "SECURITY_TELEGRAM_TOKEN",
+            # the wildcard certificate's DNS-01 endpoint (lego httpreq, basic auth USER:SECRET): the herd's acme zone
+            # issues it; empty means no wildcard (.env.ex), so a random value would read as one (910199eb0)
+            "TRAEFIK_WILDCARD_SECRET")
 
 #: Made by the app that owns it (an empty value is how it knows to): n8n issues its API key (apps/n8n/hooks/
 #: push-app ensure_api_key); meet, glitchtip, portainer and plane mint their admin/owner secrets in their
@@ -227,7 +241,7 @@ def owner_for(real):
     """(uid, gid) the rewritten file keeps: the old file's owner, unless that was root — then the owner of the
     directory the file is in (the checkout, for an office's .env). The new file is created by whoever runs this,
     and on an office with two writers that is often root (the follow cycle, bina-ds), while the office's own user
-    (Bina Claude) runs bbox as itself: measured on the HP, 2026-11-12 18:36Z, the follow cycle's write left .env
+    (Bina Claude) runs dgo as itself: measured on the HP, 2026-11-12 18:36Z, the follow cycle's write left .env
     root:root 0600, and from then on every bbox the office user ran read no .env — DEPLOYMENT_NAME fell back to
     bina-deployment, Plane «does not run on this office», no DGO_BRANCH (DGO-1863). None when nothing is to be
     changed (no fchown here, or root's file in root's directory)."""
@@ -244,8 +258,10 @@ def owner_for(real):
 
 
 def write(path, text, backup=True):
+    """→ the backup's path (None when none was made)."""
     real = os.path.realpath(path)
     owner = owner_for(real)
+    bak = None
     if backup and os.path.exists(real):
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         for n in range(1000):        # two writes in one second (a rotation and its restore) never collide
@@ -266,6 +282,7 @@ def write(path, text, backup=True):
             except OSError:                      # not root (EPERM), an unmapped id (EINVAL): the writer owns what it
                 pass                             # wrote and may read it, and the write itself must not fail here
     os.replace(tmp, real)
+    return bak
 
 
 #: `--moved-data`'s «no store that moved to data/ holds data»: a code no crash exits with (lib.sh office_holds_data,
@@ -401,11 +418,19 @@ def public_outside_table(path, known=None):
 #: copied into n8n's credentials (N8N_COPIES) — is a TOKEN: no stored data behind it. The verb rotates a token, and an
 #: n8n-copy key (a token n8n also keeps, re-seeded with it).
 ROTATION = {
+    # keys nothing in the tree reads any more (C8, DGO-2640): no rotation, their lines go — `--retire` takes them out
+    # of an office's .env once nothing there reads them either. The two Supabase role passwords were `db-role`, but
+    # platform-base/postgres/volumes/db/roles.sql sets every role from POSTGRES_PASSWORD (DGO-1495); the rest are apps
+    # never built or long gone (librechat, ChatBase, Firecrawl, Evolution, Jina's one consumer, Plane cloud)
+    "retired": {"SUPABASE_POSTGRES_PASSWORD", "SUPABASE_AUTHENTICATOR_PASSWORD", "LIBRECHAT_CREDS_KEY",
+                "LIBRECHAT_JWT_SECRET", "LIBRECHAT_JWT_REFRESH_SECRET", "LIBRECHAT_RAG_DB_PASSWORD", "CHATBASE_PASSWORD",
+                "CHATBASE_SESSION_SECRET", "FIRECRAWL_API_KEY", "FIRECRAWL_BULL_AUTH_KEY", "WHSP2_EVOLUTION_API_KEY",
+                "JINA_API_KEY", "PLANE_API_KEY"},
     # an identity others verify: chat's relay signs every event with it, and a new key makes every event already
     # signed unverifiable (apps/chat/app.json: "must stay stable … never re-minted")
     "locked": {"CHAT_RELAY_KEY"},
     "db-role": {"POSTGRES_PASSWORD", "AUTHENTIK_POSTGRES_PASSWORD", "GLITCHTIP_DB_PASSWORD", "SUPABASE_DB_PASSWORD",
-                "PLANE_DB_PASSWORD", "SUPABASE_POSTGRES_PASSWORD", "SUPABASE_AUTHENTICATOR_PASSWORD", "N8N_DB_DSN"},
+                "PLANE_DB_PASSWORD", "N8N_DB_DSN"},
     "redis": {"REDIS_PASSWORD"},
     "signing": {"SUPABASE_JWT_SECRET", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_KEY"},
     "encryption": {"N8N_ENCRYPTION_KEY", "CONNECTIONS_ROOT_KEY", "BROWSER42_STATE_PASSPHRASE"},
@@ -426,7 +451,7 @@ SIGNING = ("SUPABASE_JWT_SECRET", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_KEY")
 #: Secret-SHAPED names that are not secrets this office keeps: lists of which keys travel, an address GlitchTip
 #: issues (a DSN carries its project key, and GlitchTip makes it again).
 NOT_SECRETS = re.compile(r"^DGO_(SERVE|TAKE)_SECRETS$|_SENTRY_DSN$")
-#: Files that COPY a key into n8n's own database: the env-managed credentials `bbox n8n push` re-PATCHes, which a
+#: Files that COPY a key into n8n's own database: the env-managed credentials `dgo n8n push` re-PATCHes, which a
 #: recreate does not (apps/n8n/app.json). A key they name rotates only with that push — not by the token step.
 N8N_COPIES = re.compile(r"^apps/n8n/(blueprint\.yml$|credentials/)")
 #: The copies that push re-PATCHes from .env (its step 1.5) are the `  <id>: {json}` lines after
@@ -443,12 +468,14 @@ RESEED_SAID = re.compile(r"reseeded \d+/\d+ .*|reseed-only: .*|SKIP [A-Za-z0-9_-
                          r"n8n push refused[^.]*\. Nothing was changed|"
                          r"N8N_ENCRYPTION_KEY in \.env does not match the running instance")
 STEPS = {
+    "retired": "nothing in the tree reads it any more: no rotation — `dgo secrets retire KEY` takes its lines out of "
+               ".env once nothing on this office reads it either (no compose file, no running container)",
     "token": "mint a new value; recreate every consumer below together (./scripts/dc up -d <services>); --check",
     "locked": "data on this office was made with it (LOCKED_BY): its own app's step, not this verb's",
     "n8n-copy": "n8n keeps a copy in its env-managed credentials: the re-seed proven on today's .env, mint, write "
-                ".env, recreate the readers, then `bbox n8n push all --reseed-only` re-PATCHes the copy (nothing "
+                ".env, recreate the readers, then `dgo n8n push all --reseed-only` re-PATCHes the copy (nothing "
                 "restarted) — or all of it is undone, n8n's copy included; a key n8n itself reads goes with "
-                "`bbox n8n push all`",
+                "`dgo n8n push all`",
     "app-made": "the app issues it (its own hook or API: n8n push-app, meet's prepare, plane's, portainer's): rotate "
                 "through that app, never mint it here",
     "db-role": "verified backup; ALTER ROLE … PASSWORD inside the database; write .env; recreate the consumers; --check",
@@ -480,26 +507,58 @@ def rotation_class(key, root=None):
 
 
 _TREES = {}
+_UNREAD = {}
+#: The layers a key's consumers live in, as _tree reads them.
+TREE_TOPS = ("apps", "platform-base", "scripts", "platform", "packaging")
+
+
+def _tracked(root):
+    """Every path the checkout at `root` tracks (empty without git)."""
+    try:
+        files = subprocess.run(["git", "-C", root, "ls-files", "-z"], capture_output=True, timeout=60).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        files = b""
+    return sorted(p for p in files.decode("utf-8", "replace").split("\0") if p)
+
+
+def _tracked_text(root, rel):
+    """A tracked file's text → (text, read). A binary file is read, with no text to match (None, True). One this user
+    may not open — root's 0600, measured on the HP — or that is gone from the work tree is read from the index: what
+    the checkout tracks of it. (None, False) only when neither gives it."""
+    try:
+        with open(os.path.join(root, rel), encoding="utf-8") as fh:
+            return fh.read(), True
+    except UnicodeDecodeError:
+        return None, True
+    except OSError:
+        pass
+    try:
+        r = subprocess.run(["git", "-C", root, "show", f":{rel}"], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None, False
+    if r.returncode != 0:
+        return None, False
+    try:
+        return r.stdout.decode("utf-8"), True
+    except UnicodeDecodeError:
+        return None, True
 
 
 def _tree(root):
-    """[(path, text)] of the tracked text files a key's consumers live in, read once per run and root."""
+    """[(path, text)] of the tracked text files a key's consumers live in, read once per run and root; the ones that
+    could not be read at all are kept in _UNREAD."""
     if root not in _TREES:
-        rows = []
-        try:
-            files = subprocess.run(["git", "-C", root, "ls-files", "-z"], capture_output=True, timeout=60).stdout
-        except (OSError, subprocess.TimeoutExpired):
-            files = b""
-        for rel in sorted(p for p in files.decode("utf-8", "replace").split("\0") if p):
-            if rel.split("/")[0] not in ("apps", "platform-base", "scripts", "platform", "packaging") \
+        rows, unread = [], []
+        for rel in _tracked(root):
+            if rel.split("/")[0] not in TREE_TOPS \
                     or "/legacy/" in rel or rel == "scripts/env-secrets.py" or rel.startswith("scripts/test_"):
                 continue
-            try:
-                with open(os.path.join(root, rel), encoding="utf-8") as fh:
-                    rows.append((rel, fh.read()))
-            except (OSError, UnicodeDecodeError):
-                continue
-        _TREES[root] = rows
+            text, ok = _tracked_text(root, rel)
+            if text is not None:
+                rows.append((rel, text))
+            elif not ok:
+                unread.append(rel)
+        _TREES[root], _UNREAD[root] = rows, unread
     return _TREES[root]
 
 
@@ -688,6 +747,65 @@ def _n8n_gap(key, root, lines):
     return None
 
 
+#: What a rotation asks this office's connections, from INSIDE its container (loopback, as --take asks it): the SOURCE of
+#: every row whose env is one of the keys — «db», a value SAVED in the vault, which wins over .env for whatever resolves
+#: or leases the row (platform-base/connections/app.py resolve), or «env». One JSON line of ids, envs and sources: the
+#: masked preview each row also carries is read in there and never leaves it.
+VAULT_SOURCE_ASK = r"""
+import json, os, sys, urllib.request
+keys = set(sys.argv[1:])
+try:
+    with urllib.request.urlopen("http://localhost:" + os.environ.get("PORT", "8990") + "/api/connections",
+                                timeout=90) as r:
+        rows = json.load(r).get("connections") or []
+except Exception as e:
+    print(json.dumps({"ok": False, "error": type(e).__name__}))
+    sys.exit(0)
+print(json.dumps({"ok": True, "rows": [{"id": str(c.get("id")), "env": str(c.get("env")), "source": str(c.get("source"))}
+                                        for c in rows if isinstance(c, dict) and c.get("env") in keys]}))
+"""
+VAULT_ROW = re.compile(r"[A-Za-z0-9_.:\-]{1,80}")
+
+
+def vault_sources(run, dc, keys):
+    """[(row id, source)] of this office's connections rows whose env is one of `keys` — the source only, never a value
+    nor its masked preview — or None when connections did not answer (issues/a-connections-vault-override-wins-over-a-
+    rotated-key-for-its-lease-readers.yaml, stage 1)."""
+    rc, out = _sh(run, [dc, "exec", "-T", "connections", "python3", "-c", VAULT_SOURCE_ASK, *keys], timeout=150)
+    ans = None
+    for ln in reversed((out or "").splitlines()):
+        if ln.startswith("{"):
+            try:
+                ans = json.loads(ln)
+            except ValueError:
+                ans = None
+            break
+    if rc != 0 or not isinstance(ans, dict) or not ans.get("ok"):
+        return None
+    rows = []
+    for r in ans.get("rows") or []:
+        rid, src = str((r or {}).get("id", "")), str((r or {}).get("source", ""))
+        if (r or {}).get("env") in keys and VAULT_ROW.fullmatch(rid) and re.fullmatch(r"[a-z]{1,16}", src):
+            rows.append((rid, src))
+    return rows
+
+
+def vault_said(rows):
+    """What a rotation says of connections' rows for its key (stage 1 of the issue: said, not yet refused)."""
+    if rows is None:
+        return "; connections did not say which of its rows hold it, nor their source"
+    if not rows:
+        return "; no connections row has it as its env"
+    said = "; connections' row(s): " + ", ".join(f"{i} (source {s})" for i, s in rows)
+    db = [i for i, s in rows if s == "db"]
+    if db:
+        said += (f" — WARNING: {', '.join(db)} hold(s) a value SAVED in connections' vault, which wins over .env for "
+                 f"whatever resolves or leases it, so this rotation does not reach it there: remove the saved value in "
+                 f"the connections screen, or rotate it there (issues/a-connections-vault-override-wins-over-a-rotated-"
+                 f"key-for-its-lease-readers.yaml)")
+    return said
+
+
 def rotate(path, key, root=None, run=subprocess.run, popen=subprocess.Popen, killpg=os.killpg):
     """Rotate ONE key of the TOKEN or N8N-COPY class — or the SIGNING class's three together — on this office (DGO-1015)
     → (exit code, one sentence, names only). The signing secret and the two keys it signs go as one (a key re-signed
@@ -739,8 +857,10 @@ def rotate(path, key, root=None, run=subprocess.run, popen=subprocess.Popen, kil
     except OSError:
         lock.close()
         return 1, f"{key}: another rotation holds this office's .env; nothing written"
+    note = []                                          # what connections said of its rows, once asked
     try:
-        return _rotate_locked(path, keys, root, c, run, popen, killpg)
+        code, said = _rotate_locked(path, keys, root, c, run, popen, killpg, note)
+        return code, said + "".join(note)
     finally:
         lock.close()
 
@@ -895,7 +1015,7 @@ def _group(popen, killpg, cmd, timeout, out=None):
         raise
 
 
-def _rotate_locked(path, keys, root, c, run, popen, killpg):
+def _rotate_locked(path, keys, root, c, run, popen, killpg, note):
     import signal
     dc = os.path.join(root, "scripts", "dc")
     key = keys[0]                                        # what a sentence names: the one key, or the signing secret
@@ -916,6 +1036,11 @@ def _rotate_locked(path, keys, root, c, run, popen, killpg):
     if rc != 0 or seen is None:
         return 1, f"{key}: the office's services could not be read (./scripts/dc config / ps); nothing written"
     states, service_of = seen
+    # a value SAVED in connections' vault wins over .env for whatever resolves or leases its row: asked BEFORE anything
+    # is written, said with the outcome (stage 1 of issues/a-connections-vault-override-wins-over-a-rotated-key-for-its-
+    # lease-readers.yaml; refusing it is stage 2)
+    if states.get("connections") == "running":
+        note.append(vault_said(vault_sources(run, dc, keys)))
     # a lease reader takes the key from connections at start (lease_readers): out of compose's proof, recreated by
     # this verb itself after connections serves the new value
     lease = sorted(set(c.get("lease", [])) & set(out.split()))
@@ -941,7 +1066,7 @@ def _rotate_locked(path, keys, root, c, run, popen, killpg):
         # n8n itself reading it means recreating n8n: in-flight chains killed and their doc_step locks left held —
         # the full push restarts the runners after it and sweeps those locks (apps/n8n/hooks/push), this does not
         if any(s.startswith("apps/n8n/") for s in c["services"] + c["whole_env"]):
-            return 2, (f"{key}: n8n itself reads it, so its rotation restarts n8n — that is `bbox n8n push all`'s "
+            return 2, (f"{key}: n8n itself reads it, so its rotation restarts n8n — that is `dgo n8n push all`'s "
                        f"(the runners after it, the doc_step locks swept), not this verb's; nothing written")
         if states.get("n8n") not in (None, "running"):
             return 2, (f"{key}: n8n exists but is not running (it would come back holding the old copy) — start it "
@@ -964,7 +1089,7 @@ def _rotate_locked(path, keys, root, c, run, popen, killpg):
         return 1, f"{key}: the engine could not be asked which containers it holds; nothing written"
     if foreign:
         return 2, (f"{key}: {', '.join(foreign)} runs under another compose project (it keeps the old value) — "
-                   f"bbox status names it; nothing written")
+                   f"dgo status names it; nothing written")
     if targets or leased:                              # a lease reader's force-recreate would deploy what it has pending
         pending = _recreates(run, dc, targets + leased)
         if pending is None:
@@ -1022,10 +1147,10 @@ def _rotate_locked(path, keys, root, c, run, popen, killpg):
         n8n: waited out first, and said when it could not be."""
         settled = ended or _reseed_settled(run, dc)
         if not _reseed(popen, killpg, root)[0]:
-            return "; n8n could NOT be re-seeded with the old one: run `bbox n8n push all --reseed-only` now"
+            return "; n8n could NOT be re-seeded with the old one: run `dgo n8n push all --reseed-only` now"
         if not settled:
             return (", n8n re-seeded with the old one — but the cut-off re-seed could not be seen to end inside n8n: "
-                    "run `bbox n8n push all --reseed-only` again in two minutes")
+                    "run `dgo n8n push all --reseed-only` again in two minutes")
         return ", n8n re-seeded with the old one"
 
     def seeded(said):
@@ -1034,7 +1159,7 @@ def _rotate_locked(path, keys, root, c, run, popen, killpg):
         if not seed:
             return 0, said
         if not n8n_up:
-            return 0, (f"{said}; n8n has no container here — once it runs, `bbox n8n push all --reseed-only` gives its "
+            return 0, (f"{said}; n8n has no container here — once it runs, `dgo n8n push all --reseed-only` gives its "
                        f"credentials the new value")
         reseeded.append(True)
         ok, hook, ended = _reseed(popen, killpg, root)
@@ -1086,7 +1211,7 @@ def _rotate_locked(path, keys, root, c, run, popen, killpg):
             try:
                 said = unseed(False) if reseeded else ""
             except Exception:                              # noqa: BLE001 — the first error is the one raised
-                said = "; n8n could NOT be re-seeded with the old one: run `bbox n8n push all --reseed-only` now"
+                said = "; n8n could NOT be re-seeded with the old one: run `dgo n8n push all --reseed-only` now"
             print(f"env-secrets: {key}: stopped — .env restored"
                   + (f", {', '.join(targets + (leased if relet else []))} recreated with the old one "
                      f"({'healthy' if back else 'NOT healthy: look at them now'})" if targets else "")
@@ -1095,6 +1220,454 @@ def _rotate_locked(path, keys, root, c, run, popen, killpg):
     finally:
         for s, h in previous.items():
             signal.signal(s, h if h is not None else signal.SIG_DFL)
+
+
+# ── take: a key of .env from the copy of its row another office gave this vault (C21, DGO-1330) ──
+#: What --take asks this office's own connections, from INSIDE its container (loopback: the operator's path, as `bbox
+#: connections slot` asks it): the row copy whose env is KEY and whose giver is OFFICE, and its value — one JSON line on
+#: the exec's stdout, which this process reads and never prints.
+TAKE_ASK = r"""
+import json, os, sys, urllib.error, urllib.request
+key, office = sys.argv[1], sys.argv[2]
+base = "http://localhost:" + os.environ.get("PORT", "8990")
+
+
+def call(method, path, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(base + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r)
+
+
+def say(**kw):
+    print(json.dumps(kw))
+    sys.exit(0)
+
+
+try:
+    copies = [c for c in call("GET", "/api/copies").get("copies") or [] if c.get("env") == key]
+    mine = [c for c in copies if c.get("office") == office]
+    if not mine:
+        say(ok=False, why="absent", others=sorted({str(c.get("office")) for c in copies}))
+    got = call("POST", "/api/reveal/" + mine[0]["id"], {})
+except urllib.error.HTTPError as e:
+    say(ok=False, why="http", status=e.code)
+except (urllib.error.URLError, OSError, ValueError) as e:
+    say(ok=False, why="unreachable", error=type(e).__name__)
+if got.get("copy_of") != office or got.get("source") != "db" or not isinstance(got.get("value"), str):
+    say(ok=False, why="absent", others=[])
+say(ok=True, id=mine[0]["id"], value=got["value"], rotate_warn=mine[0].get("rotate_warn") or "")
+"""
+#: An office id, as the link names it (hp-laptop, vps1, portable-ubuntu).
+OFFICE_ID = re.compile(r"[a-z0-9][a-z0-9_.\-]{0,62}")
+#: A value .env carries as it is: compose reads `KEY=value` unquoted, so a space, `#`, `$`, a quote or a backslash in it
+#: would be read as something else (a comment, an interpolation, a quoting).
+ENV_PLAIN = re.compile(r"[A-Za-z0-9_\-.:/+=@%,~^]+")
+
+
+def fingerprint(value):
+    """sha256's first 16 hex characters — all that is ever shown of a secret (env-consistency-check.py's)."""
+    return hashlib.sha256(value.encode()).hexdigest()[:16]
+
+
+def take(path, key, office, move=False, root=None, run=subprocess.run):
+    """KEY's line of the office's .env from the copy of its catalog row that `office` gave this vault over the link
+    (C21, DGO-1330: the holder's `DGO_SERVE_SECRETS=<this office>=row:<id>`, this office's `DGO_TAKE_SECRETS=<office>=
+    row:<id>`, and its dgo-extend's pull, which keeps the copy as the row's value marked as `office`'s) → (exit code,
+    lines: names and fingerprints only, never a value).
+
+    .env is backed up first (write()), every `KEY=` line takes the copy (one is added when there is none), and NOTHING
+    is recreated: the readers named here keep the old value until they are recreated, as a step of its own. Refused,
+    writing nothing: no copy of KEY's row from `office` in this vault (or a connections that predates row copies); an
+    empty or placeholder value, or one .env cannot carry unquoted; another file than the office's own .env; a key .env
+    sets in another form than `KEY=`; another rotation or take holding .env; and a key of the ENCRYPTION class without
+    `move` — what it encrypts on this office opens no more under another key (n8n: this office's own OAuth grants)."""
+    root = root or ROOT
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key or "") or not OFFICE_ID.fullmatch(office or ""):
+        return 2, ["--take KEY --from OFFICE: a key name (A-Z, 0-9, _) and an office id; nothing written"]
+    cls = rotation_class(key, root)
+    if cls is None:
+        return 2, [f"{key}: not a secret this office keeps; nothing written"]
+    if os.path.realpath(path) != os.path.realpath(os.path.join(root, ".env")):
+        return 2, [f"{key}: compose reads the office's own .env, not {path}; nothing written"]
+    orphans = (f"{key} is of the encryption class: what this office encrypted under its current value opens no more "
+               f"under {office}'s — for n8n, this office's OWN OAuth grants are orphaned and must be connected again "
+               f"(the row's rotate_warn)")
+    if cls == "encryption" and not move:
+        return 2, [f"{key}: refused without --move. {orphans}. --move says this office is taking {office}'s estate, "
+                   f"whose credentials open with that value; nothing written"]
+    import fcntl
+    lock = open(os.path.realpath(path) + ".rotate.lock", "a")   # rotate's lock: a take and a rotation never overlap
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        return 1, [f"{key}: another rotation or take holds this office's .env; nothing written"]
+    try:
+        return _take_locked(path, key, office, root, run, orphans if cls == "encryption" else "")
+    finally:
+        lock.close()
+
+
+def _take_locked(path, key, office, root, run, orphans):
+    plain = re.compile(r"^%s=" % re.escape(key))
+    lines = read(path)                                   # read UNDER the lock
+    if any(re.match(r"^\s*(export\s+)?%s\s*=" % re.escape(key), ln) and not plain.match(ln) for ln in lines):
+        return 2, [f"{key}: .env sets it in a form other than `{key}=…` (export, indent, spaces); nothing written"]
+    dc = os.path.join(root, "scripts", "dc")
+    rc, out = _sh(run, [dc, "exec", "-T", "connections", "python3", "-c", TAKE_ASK, key, office], timeout=90)
+    ans = None
+    for ln in reversed((out or "").splitlines()):
+        if ln.startswith("{"):
+            try:
+                ans = json.loads(ln)
+            except ValueError:
+                ans = None
+            break
+    if rc != 0 or not isinstance(ans, dict):
+        return 1, [f"{key}: this office's connections did not answer (./scripts/dc exec connections); nothing written"]
+    if not ans.get("ok"):
+        why = ans.get("why")
+        if why == "http":
+            return 1, [f"{key}: this office's connections answered HTTP {ans.get('status')} — one that predates row "
+                       f"copies (C21) answers 404: update it; nothing written"]
+        if why == "unreachable":
+            return 1, [f"{key}: this office's connections did not answer from inside its container; nothing written"]
+        others = [o for o in ans.get("others") or [] if OFFICE_ID.fullmatch(str(o))]
+        return 2, [f"{key}: this vault holds no copy of its row from {office}"
+                   + (f" (it holds one from {', '.join(others)})" if others else "")
+                   + f" — {office} gives it with DGO_SERVE_SECRETS=<this office>=row:<id>, this office takes it with "
+                     f"DGO_TAKE_SECRETS={office}=row:<id>, and its dgo-extend pulls it within 10 minutes; nothing written"]
+    value, cid = ans.get("value"), str(ans.get("id") or "")
+    if not isinstance(value, str) or missing(value) or not ENV_PLAIN.fullmatch(value):
+        return 2, [f"{key}: {office}'s copy is empty, a placeholder, or holds a character .env cannot carry unquoted; "
+                   f"nothing written"]
+    old = [ln for ln in lines if plain.match(ln)]
+    was = _value(old[-1]) if old else ""            # the last line of a key is what compose reads
+    same = bool(old) and all(_value(ln) == value for ln in old)
+    said = [f"{key}: {'unchanged' if same else 'taken'} from {office}'s copy (row {cid}) — fingerprint "
+            f"{fingerprint(was) if was else 'absent'} → {fingerprint(value)}"]
+    if same:
+        return 0, [said[0] + "; .env already holds it, nothing written"]
+    mine = f"{key}={value}"
+    text = [mine if plain.match(ln) else ln for ln in lines]   # every line of the key gets the one value
+    if not old:
+        while text and text[-1] == "":
+            text.pop()
+        text += ["", f"# taken from {office}'s copy of the row {cid} by scripts/env-secrets.py --take (C21)", mine, ""]
+    bak = write(path, "\n".join(text))
+    said[0] += f"; .env backed up to {bak}" if bak else ""
+    c = consumers(key, root)
+    lease = lease_readers(key, root)
+    said += [f"  nothing was recreated: these read {key} and keep the old value until they are recreated together "
+             f"(./scripts/dc up -d <services>)",
+             f"  compose services that read it ({len(c['services'])}):"] + [f"    {s}" for s in c["services"]]
+    said += [f"  services that load a whole env file, and so read it too ({len(c['whole_env'])}):"] + \
+        [f"    {s}" for s in c["whole_env"]]
+    said += [f"  services that lease it from connections at start ({len(lease)}):"] + [f"    {s}" for s in lease]
+    if orphans:
+        warn = str(ans.get("rotate_warn") or "")
+        said.append(f"  WARNING: {orphans}" + (f". The row says: {warn}" if warn else ""))
+    return 0, said
+
+
+# ── retire: a dead key's lines out of .env, only when nothing reads it (C8, DGO-2640) ──
+#: What --retire's word match never counts as a reader: prose — docs, issues, notes, the work items' plans, research,
+#: reports —, the retirement archive, the templates .env is made from (TEMPLATE, said apart), and this generator with
+#: its tests. Every other file the checkout tracks is code, a script or a declaration that may read a key.
+NOT_READERS = re.compile(r"^(docs|issues|context|legacy)/|^apps/project-pln/plans/"
+                         r"|/legacy/|\.(md|mdx|markdown|rst|txt|adoc)$|(^|/)\.env\.(ex|example)$"
+                         r"|^scripts/env-secrets\.|^scripts/test_env_secrets\.py$")
+TEMPLATE = re.compile(r"(^|/)\.env\.(ex|example)$")
+COMPOSE_FILE = re.compile(r"(^|/)(docker-)?compose[^/]*\.ya?ml$")
+#: Files whose full-line `#` is a comment, and the C family's `//` and `/* … */` — what _code_only takes out.
+HASH_COMMENTS = re.compile(r"\.(sh|bash|zsh|ya?ml|toml|conf|cfg|ini|env|properties|tf|rb|pl)$"
+                           r"|(^|/)(Dockerfile[^/]*|Makefile|Caddyfile|\.gitignore|\.dockerignore)$")
+SLASH_COMMENTS = re.compile(r"\.(js|mjs|cjs|ts|tsx|jsx|go|java|kt|swift|rs|c|h|cc|cpp|css|scss)$")
+_TOKEN = re.compile(r"(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{2,}(?![A-Za-z0-9_])")   # _index's word, the same reading
+
+
+def _word(key):
+    return re.compile(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(key))
+
+
+def _python_code(text):
+    """Python source without its comments and docstrings — or as it is, when it does not tokenize or parse."""
+    import ast
+    import io
+    import tokenize
+    try:
+        tree = ast.parse(text)
+        toks = list(tokenize.generate_tokens(io.StringIO(text).readline))
+    except (SyntaxError, ValueError, tokenize.TokenError):
+        return text
+    docs = {(node.body[0].lineno, node.body[0].col_offset) for node in ast.walk(tree)
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body
+            and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant)
+            and isinstance(node.body[0].value.value, str)}
+    lines, spans = text.split("\n"), []
+    for t in toks:
+        if t.type == tokenize.COMMENT:
+            spans.append((t.start, t.end))
+        elif t.type == tokenize.STRING:                    # a docstring: where ast says it starts (its column in bytes)
+            row, col = t.start
+            if (row, len(lines[row - 1][:col].encode("utf-8"))) in docs:
+                spans.append((t.start, t.end))
+    for (r1, c1), (r2, c2) in spans:
+        if r1 == r2:
+            lines[r1 - 1] = lines[r1 - 1][:c1] + " " * (c2 - c1) + lines[r1 - 1][c2:]
+        else:
+            lines[r1 - 1] = lines[r1 - 1][:c1]
+            for r in range(r1, r2 - 1):
+                lines[r] = ""
+            lines[r2 - 1] = " " * c2 + lines[r2 - 1][c2:]
+    return "\n".join(lines)
+
+
+def _code_only(rel, text):
+    """`text` without what cannot read a key: Python's comments and docstrings; full-line `#` comments in shell, YAML and
+    the like (an extensionless script whose first line is a shebang too); full-line `//` and `/* … */` in the C family.
+    Any other file is all code — a mention there counts."""
+    first = text.split("\n", 1)[0]
+    bare = not os.path.splitext(os.path.basename(rel))[1]
+    if rel.endswith(".py") or (bare and first.startswith("#!") and "python" in first):
+        return _python_code(text)
+    if HASH_COMMENTS.search(rel) or (bare and first.startswith("#!")):
+        return "\n".join("" if ln.lstrip().startswith("#") else ln for ln in text.split("\n"))
+    if SLASH_COMMENTS.search(rel):
+        out, block = [], False
+        for ln in text.split("\n"):
+            s = ln.lstrip()
+            if block or s.startswith("/*"):
+                rest = ln if block else s[2:]
+                block = "*/" not in rest
+                out.append("" if block else rest.split("*/", 1)[1])
+            else:
+                out.append("" if s.startswith("//") else ln)
+        return "\n".join(out)
+    return text
+
+
+_RETIRE = {}
+
+
+def _retire_index(root):
+    """One pass per run and root over what --retire reads: _tree's files (the rotation's own scan) and every other
+    tracked file outside NOT_READERS, templates included → {"text": {rel: text}, "named": {KEY: [rel]}, "unread":
+    [rel]}."""
+    if root in _RETIRE:
+        return _RETIRE[root]
+    texts = dict(_tree(root))
+    named = {k: list(v) for k, v in _index(root)["named"].items()}
+    unread = list(_UNREAD.get(root, []))
+    for rel in _tracked(root):
+        if rel.split("/")[0] in TREE_TOPS or (NOT_READERS.search(rel) and not TEMPLATE.search(rel)):
+            continue
+        text, ok = _tracked_text(root, rel)
+        if text is None:
+            if not ok:
+                unread.append(rel)
+            continue
+        texts[rel] = text
+        for tok in set(_TOKEN.findall(text)):
+            named.setdefault(tok, []).append(rel)
+    _RETIRE[root] = {"text": texts, "named": named, "unread": [p for p in unread if not NOT_READERS.search(p)]}
+    return _RETIRE[root]
+
+
+def _retire_tree(key, root):
+    """(readers, comment-only, templates) of `key` in the tracked tree, names only. A reader is a file outside
+    NOT_READERS that names the key as a word outside its comments (a compose file: each service that does); the
+    rotation's own reading of the compose files (consumers) counts too."""
+    r = _retire_index(root)
+    word, readers, quiet, templates = _word(key), set(consumers(key, root)["services"]), [], []
+    for rel in sorted(set(r["named"].get(key, ()))):
+        if TEMPLATE.search(rel):
+            templates.append(rel)
+            continue
+        if NOT_READERS.search(rel) or rel not in r["text"]:
+            continue
+        code = _code_only(rel, r["text"][rel])
+        if not word.search(code):
+            quiet.append(rel)
+        elif COMPOSE_FILE.search(rel):
+            svcs = [s for s, lines in _compose_services(code) if word.search("\n".join(lines))]
+            readers.update([f"{rel}: {s}" for s in svcs] or [rel])
+        else:
+            readers.add(rel)
+    return sorted(readers), quiet, templates
+
+
+def _names(env):
+    """The variable names of a compose `environment` (a mapping or `NAME=value` lines) or a container's Env —
+    the values are dropped here."""
+    if isinstance(env, dict):
+        return set(env)
+    return {str(e).split("=", 1)[0] for e in env or ()}
+
+
+def _retire_live(keys, root, run):
+    """{key: [readers]} from the office as it runs, names only — or None when compose or the engine cannot be asked
+    (never «nothing reads it»). Compose's own config, not interpolated: a service that declares the key in its
+    environment or names `${KEY`/`$KEY` anywhere in it, a secret or config taken from it, a `${KEY` at its top level.
+    Every running container's environment, by the variable's name. A service that loads the office's WHOLE .env
+    (env_file) holds every line of it and drops the key at its next recreate, so its holding it is not a read — what
+    its code does with the key is in the tree, which _retire_tree reads."""
+    dc = os.path.join(root, "scripts", "dc")
+    rc, out = _sh(run, [dc, "config", "--no-interpolate", "--format", "json"])
+    try:
+        cfg = json.loads(out) if rc == 0 else None
+    except ValueError:
+        cfg = None
+    if not isinstance(cfg, dict):
+        return None
+    office_env = os.path.realpath(os.path.join(root, ".env"))
+    services = cfg.get("services") or {}
+    whole = {s for _, s in _index(root)["whole_env"]}
+    for svc, d in services.items():
+        for f in (d.get("env_file") or []) if isinstance(d, dict) else ():
+            p = f.get("path") if isinstance(f, dict) else f
+            if isinstance(p, str) and os.path.realpath(p) == office_env:
+                whole.add(svc)
+    said = {k: [] for k in keys}
+    refs = {k: re.compile(r"\$\{?%s(?![A-Za-z0-9_])" % re.escape(k)) for k in keys}
+    for svc, d in sorted(services.items()):
+        names, text = _names((d or {}).get("environment")), json.dumps(d)
+        for k in keys:
+            if k in names:
+                said[k].append(f"compose service {svc} (its environment)")
+            elif refs[k].search(text):
+                said[k].append(f"compose service {svc} (interpolates it)")
+    for section in ("secrets", "configs"):
+        for name, d in sorted((cfg.get(section) or {}).items()):
+            for k in keys:
+                if (isinstance(d, dict) and d.get("environment") == k) or refs[k].search(json.dumps(d)):
+                    said[k].append(f"compose {section[:-1]} {name}")
+    rest = json.dumps({s: v for s, v in cfg.items() if s not in ("services", "secrets", "configs")})
+    for k in keys:
+        if refs[k].search(rest):
+            said[k].append("compose's top level (interpolates it)")
+    project = cfg.get("name")
+    del cfg, services, out
+    for _ in range(2):                                   # a container that went away between the two calls: once more
+        rc, ids = _sh(run, ["docker", "ps", "-q", "--no-trunc"])
+        if rc != 0:
+            return None
+        if not ids.split():
+            return said
+        rc, rows = _sh(run, ["docker", "inspect", "--format",
+                             "{{json .Name}}\t{{json .Config.Labels}}\t{{json .Config.Env}}", *ids.split()])
+        if rc == 0:
+            break
+    else:
+        return None
+    for ln in rows.splitlines():
+        try:
+            name, labels, env = (json.loads(x) for x in ln.split("\t", 2))
+        except ValueError:
+            return None
+        labels, names = labels or {}, _names(env)
+        del env
+        if labels.get("com.docker.compose.project") == project and labels.get("com.docker.compose.service") in whole:
+            continue                                     # it loads the whole .env: see above
+        for k in keys:
+            if k in names:
+                said[k].append(f"running container {str(name).lstrip('/')}")
+    return said
+
+
+def retire_scan(keys, root=None, run=subprocess.run):
+    """{key: (readers, notes)} — who still reads each key on this office, by the tree (_retire_tree) and as it runs
+    (_retire_live); names only. None when the office could not be asked. A tracked file that could not be read is a
+    reader of every key: nothing can say it does not read one."""
+    root = root or ROOT
+    live = _retire_live(keys, root, run)
+    if live is None:
+        return None
+    unread = [f"{p} (tracked, and could not be read)" for p in _retire_index(root)["unread"]]
+    out = {}
+    for k in keys:
+        readers, quiet, templates = _retire_tree(k, root)
+        notes = [f"named only in a comment or docstring (not a reader): {', '.join(quiet)}"] if quiet else []
+        notes += [f"the template still carries its line (an office made from it gets it empty): "
+                  f"{', '.join(templates)}"] if templates else []
+        out[k] = (readers + live[k] + unread, notes)
+    return out
+
+
+def retire(path, keys, plan=False, root=None, scan=None):
+    """Take dead keys' lines out of the office's .env (C8, DGO-2640) → (exit code, lines: names only, never a value).
+
+    A key goes only when NOTHING reads it — no compose file (compose's own config, and every `${KEY` of the tracked
+    compose files), no tracked code or script (a word match over the tree, outside its comments, NOT_READERS left
+    out), no running container's environment (by the variable's name; a service that loads the whole .env excepted).
+    A key that is read is refused, its readers named; one not in .env is said and skipped; one the generator makes
+    (TABLE) is refused, since --if-fresh would write it again. Every other key's `KEY=` lines go in ONE write(): the
+    backup first, 0600, atomic. `plan`: what would go, and nothing is written. `scan(keys)` is retire_scan's
+    stand-in: {key: (readers, notes)}, or None when the office could not be asked — then nothing is written. Exit 0
+    when nothing was refused, 2 when a key was, 1 when the office could not be asked or another writer holds .env."""
+    root = root or ROOT
+    if os.path.realpath(path) != os.path.realpath(os.path.join(root, ".env")):
+        return 2, [f"--retire: compose reads the office's own .env, not {path}; nothing written"]
+    scan = scan or (lambda ks: retire_scan(ks, root))
+    if plan:
+        return _retire_locked(path, keys, True, scan)
+    import fcntl
+    lock = open(os.path.realpath(path) + ".rotate.lock", "a")   # rotate's lock: a retire, a take, a rotation, one at a time
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        return 1, ["--retire: another rotation, take or retire holds this office's .env; nothing written"]
+    try:
+        return _retire_locked(path, keys, False, scan)
+    finally:
+        lock.close()
+
+
+def _retire_locked(path, keys, plan, scan):
+    lines, said, asked, refused = read(path), [], [], 0
+    for key in dict.fromkeys(keys):
+        plain = re.compile(r"^%s=" % re.escape(key))
+        if key in TABLE:
+            said.append(f"{key}: refused — the generator makes it (TABLE): --if-fresh would write it again; take it "
+                        f"out of TABLE first")
+            refused += 1
+        elif any(re.match(r"^\s*(export\s+)?%s\s*=" % re.escape(key), ln) and not plain.match(ln) for ln in lines):
+            said.append(f"{key}: refused — .env sets it in a form other than `{key}=…` (export, indent, spaces)")
+            refused += 1
+        elif not any(plain.match(ln) for ln in lines):
+            said.append(f"{key}: not in .env — skipped")
+        else:
+            asked.append(key)
+    found = scan(asked) if asked else {}
+    if found is None:
+        return 1, said + [f"{', '.join(asked)}: this office's compose or engine could not be asked who reads them; "
+                          f"nothing written"]
+    gone = []
+    for key in asked:
+        readers, notes = found.get(key) or (None, [])
+        n = sum(1 for ln in lines if re.match(r"^%s=" % re.escape(key), ln))
+        if readers is None:
+            said.append(f"{key}: refused — its readers could not be told")
+            refused += 1
+        elif readers:
+            said.append(f"{key}: refused — {len(readers)} reader(s):")
+            said += [f"    {x}" for x in readers]
+            refused += 1
+        else:
+            gone.append(key)
+            said.append(f"{key}: {'would be removed' if plan else 'removed'} — {n} line(s), nothing reads it")
+            said += [f"    {x}" for x in notes]
+    if plan:
+        said.append(f"--plan: {len(gone)} key(s) would be removed, {refused} refused; nothing written")
+    elif gone:
+        drop = re.compile(r"^(%s)=" % "|".join(map(re.escape, gone)))
+        bak = write(path, "\n".join(ln for ln in read(path) if not drop.match(ln)))   # the newest .env, under the lock
+        said.append(f"{len(gone)} key(s) removed, {refused} refused; .env backed up to {bak}")
+    else:
+        said.append(f"nothing removed, {refused} refused; nothing written")
+    return (2 if refused else 0), said
 
 
 def still_public(path, history=False, known=None):
@@ -1123,7 +1696,7 @@ def main(argv):
     if "--env" in argv:
         path = argv[argv.index("--env") + 1]
     if "--moved-data" in argv:
-        # lib.sh's office_holds_data (bbox run's no-.env guard), after the containers and the volumes: 0 a store that
+        # lib.sh's office_holds_data (dgo run's no-.env guard), after the containers and the volumes: 0 a store that
         # moved to the checkout's data/ holds data (one line per old volume), NONE (10) none, 2 a manifest cannot be
         # read. «None» has a code of its own: 1 is what ANY crash exits with (an I/O error at import, an odd manifest),
         # and a crash read as «none» would mint secrets over the folders (the guards' second reader). The checkout of
@@ -1137,11 +1710,37 @@ def main(argv):
         for v in held:
             print(v)
         return 0 if held else MOVED_NONE
-    modes = [m for m in ("--fill", "--if-fresh", "--check", "--rotate") if m in argv]
+    modes = [m for m in ("--fill", "--if-fresh", "--check", "--rotate", "--take", "--retire") if m in argv]
     if len(modes) > 1:                    # `--rotate --fill --plan` would have minted: one mode a run, said
         print(f"env-secrets: one mode at a time — {' and '.join(modes)} were given together; nothing written",
               file=sys.stderr)
         return 2
+    if "--retire" in argv:
+        # --retire KEY… [--plan]: key names and --plan only (a stray word may be a value: refused, never repeated)
+        words = [a for i, a in enumerate(argv) if a not in ("--retire", "--plan", "--env")
+                 and not (i and argv[i - 1] == "--env")]
+        keys = [a for a in words if re.fullmatch(r"[A-Z][A-Z0-9_]*", a)]
+        if not keys or len(keys) != len(words):
+            print("env-secrets: --retire KEY… [--plan] takes key NAMES only (A-Z, 0-9, _) — a word that is not one was "
+                  "refused and is not repeated here; nothing written", file=sys.stderr)
+            return 2
+        code, said = retire(path, keys, plan="--plan" in argv)
+        print("\n".join(s if s.startswith(" ") else f"env-secrets: {s}" for s in said))
+        return code
+    if "--take" in argv:
+        # --take KEY --from OFFICE [--move]: exactly these words, and none repeated (a stray word may be a value)
+        operand = {"--take", "--from", "--env"}
+        words = [a for i, a in enumerate(argv) if not (i and argv[i - 1] in operand) and a not in operand | {"--move"}]
+        at, src = argv.index("--take"), (argv.index("--from") if "--from" in argv else -1)
+        key = argv[at + 1] if at + 1 < len(argv) else ""
+        office = argv[src + 1] if 0 <= src < len(argv) - 1 else ""
+        if words or src < 0 or any(argv.count(f) > 1 for f in operand | {"--move"}):
+            print("env-secrets: --take KEY --from OFFICE [--move] — a word that is not one of these was refused and "
+                  "is not repeated here; nothing written", file=sys.stderr)
+            return 2
+        code, said = take(path, key, office, move="--move" in argv)
+        print("env-secrets: " + "\n".join(said), file=sys.stderr if code else sys.stdout)
+        return code
     if "--fill" in argv:
         filled = fill(path)
         print(f"env-secrets: {len(filled)} secret(s) minted for this office" + (f": {', '.join(filled)}" if filled else ""))

@@ -73,7 +73,7 @@ provider's real name is `notify` — and `python3 platform/manager/reconcile.py 
 `OK — 41 manifest(s) valid` without a word. Nothing was broken by it, because nothing read it: the
 compiler resolves providers only inside `resolve()`, which walks the ENABLED apps and only the HARD
 strengths (`requires`/`requisite`/`binds_to`). 35 of this repo's 91 declared uses are `wants`, so for
-those not even `bbox plan` on an enabled app ever looks at the name. A `use` naming something nobody
+those not even `dgo plan` on an enabled app ever looks at the name. A `use` naming something nobody
 provides is therefore not a dependency at all — it is a sentence the graph never reads, and the app
 that wrote it goes looking at runtime for a provider that was never there.
 
@@ -94,7 +94,7 @@ compose file nobody re-reads:
     "use": [{ "capability": "sql", "own_instance": true,
               "reason": "authentik's migrations assume exclusive ownership of the cluster" }]
 
-Then `bbox plan` can print it, an operator can see it, and a reviewer can argue with it. An app that
+Then `dgo plan` can print it, an operator can see it, and a reviewer can argue with it. An app that
 declares `sql` and quietly runs its own is the only thing this gate refuses.
 """
 import argparse
@@ -492,7 +492,7 @@ provider, or - if it genuinely needs its own - by SAYING SO in the manifest:
 
     "use": [{ "capability": "sql", "own_instance": true, "reason": "why" }]
 
-which keeps it visible in `bbox plan` and arguable in review.""", file=sys.stderr)
+which keeps it visible in `dgo plan` and arguable in review.""", file=sys.stderr)
     return 1
 
 

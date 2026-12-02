@@ -7,8 +7,8 @@
 #   bash scripts/apparmor-host.sh status            # what this host does: the label, the signal, the verdict
 #   bash scripts/apparmor-host.sh status --machine  # the same in key=value lines (baseline reads this)
 #   bash scripts/apparmor-host.sh validate          # parse our profile; loads nothing, needs no root
-#   ./bbox apparmor install                         # write it to the host (gets root itself: scripts/as-host-root.sh)
-#   ./bbox apparmor uninstall                       # take it off again
+#   ./dgo apparmor install                         # write it to the host (gets root itself: scripts/as-host-root.sh)
+#   ./dgo apparmor uninstall                       # take it off again
 #   bash scripts/apparmor-host.sh verify            # after install: the signal must get through
 #
 # THE CONDITION. Ubuntu's `kernel.apparmor_restrict_unprivileged_unconfined=1` (its default) makes
@@ -26,7 +26,7 @@
 # the signals (packaging/linux/apparmor/docker-default.dgo; its two dbus lines are DGO-1797's, named there). It is NOT `kernel.apparmor_restrict_unprivileged_
 # unconfined=0` and NOT `apparmor=unconfined` — the host keeps its hardening and the container keeps
 # a real profile. Loading a profile is a host policy change, so it is never automatic: install is
-# run by the owner, and `bbox baseline` names the condition on a host that has it.
+# run by the owner, and `dgo baseline` names the condition on a host that has it.
 #
 # install also writes the profile to /etc/apparmor.d/docker-default, so the fix survives a REBOOT
 # (`apparmor.service` loads that directory at boot, and dockerd leaves a profile of that name alone
@@ -57,8 +57,8 @@ probe() {
   docker info >/dev/null 2>&1 || { echo "PROBE=no-docker"; return 0; }
   if ! docker image inspect "${PROBE_IMAGE}" >/dev/null 2>&1; then
     # AA_PULL=1 lets a caller fetch the probe image; the default is OFF, so a caller on a bring-up
-    # path bounds its own time instead of hanging on a pull. `bbox run` passes it with a 20 s cap
-    # (it pulls far more in the same run), `bbox baseline` with the default, and `status` always.
+    # path bounds its own time instead of hanging on a pull. `dgo run` passes it with a 20 s cap
+    # (it pulls far more in the same run), `dgo baseline` with the default, and `status` always.
     [ "${AA_PULL:-0}" = 1 ] || { echo "PROBE=no-image"; return 0; }
     timeout "${AA_PULL_TIMEOUT:-90}" docker pull -q "${PROBE_IMAGE}" >/dev/null 2>&1 || { echo "PROBE=no-image"; return 0; }
   fi
@@ -140,12 +140,12 @@ say_facts() {
       warn "at ~80% CPU, autovacuum is cancelled, pg_reload_conf()/pg_cancel_backend() answer"
       warn "Permission denied, and docker stop kills the container (tini cannot forward SIGTERM)."
       echo "  fix (a host policy change that does not weaken the host; it gets root itself):"
-      echo "      ./bbox apparmor install"
-      echo "  check it first without touching anything:  ./bbox apparmor validate" ;;
+      echo "      ./dgo apparmor install"
+      echo "  check it first without touching anything:  ./dgo apparmor validate" ;;
     traded)
       warn "this host runs containers with NO AppArmor profile at all (apparmor=unconfined): it works,"
       warn "and the host's hardening was traded away for it. That is a decision for a given host,"
-      warn "never a product default — ./bbox apparmor install is the way back to a real profile." ;;
+      warn "never a product default — ./dgo apparmor install is the way back to a real profile." ;;
     ok)
       [ "${label}" = "stacked" ] && echo "  verdict : the stacked label is present and signals get through — nothing to do" \
                                   || echo "  verdict : this host is fine" ;;
@@ -194,7 +194,7 @@ case "${1:-status}" in
 
   install)
     export AA_PULL="${AA_PULL:-1}"
-    [ "$(id -u)" = 0 ] || die "installing an AppArmor profile changes this host's policy and needs root: ./bbox apparmor install gets it itself (sudo, or this host's docker engine)"
+    [ "$(id -u)" = 0 ] || die "installing an AppArmor profile changes this host's policy and needs root: ./dgo apparmor install gets it itself (sudo, or this host's docker engine)"
     command -v apparmor_parser >/dev/null 2>&1 || die "apparmor_parser is not on this host — nothing to install"
     bash "${BASH_SOURCE[0]}" validate >/dev/null || die "the profile does not validate — not loading it"
     engine="$(docker version --format '{{.Server.Version}}' 2>/dev/null | cut -d. -f1)"
@@ -212,7 +212,7 @@ case "${1:-status}" in
         fi ;;
       *)
         # A measurement that did not happen is NOT "no condition": say which, and touch nothing.
-        die "the host could not be measured ($(facts | sed -n 's/.*reason=//p' | head -1)), so this cannot tell whether it needs the profile. Nothing was changed. Measure it: ./bbox apparmor status" ;;
+        die "the host could not be measured ($(facts | sed -n 's/.*reason=//p' | head -1)), so this cannot tell whether it needs the profile. Nothing was changed. Measure it: ./dgo apparmor status" ;;
     esac
     install -D -m 0644 "${PROFILE}" "${INSTALLED}" || die "could not write ${INSTALLED}"
     # apparmor.service loads this directory at boot, and dockerd leaves a profile of that name alone
@@ -222,18 +222,18 @@ case "${1:-status}" in
       ok "loaded docker-default from ${INSTALLED} — Docker's rules plus the stacked peer, and the desk's one question on a session bus (DGO-1797)"
       echo "  it survives a reboot: apparmor.service loads ${INSTALLED} before the engine starts"
       warn "containers that are ALREADY RUNNING keep the rules they started with — recreate them"
-      warn "(./bbox run does); otherwise the hung ones stay hung."
-      echo "  undo:  ./bbox apparmor uninstall"
+      warn "(./dgo run does); otherwise the hung ones stay hung."
+      echo "  undo:  ./dgo apparmor uninstall"
     else
       bad "the profile loaded but the signal still does not get through — the kernel may be logging a"
       bad "different denial; read: journalctl -k | grep DENIED | tail"
-      echo "  undo:  ./bbox apparmor uninstall"
+      echo "  undo:  ./dgo apparmor uninstall"
       exit 1
     fi
     exit 0 ;;
 
   uninstall)
-    [ "$(id -u)" = 0 ] || die "removing a host profile needs root: ./bbox apparmor uninstall gets it itself"
+    [ "$(id -u)" = 0 ] || die "removing a host profile needs root: ./dgo apparmor uninstall gets it itself"
     if [ ! -f "${INSTALLED}" ] && [ "${2:-}" != "--force" ]; then
       die "there is no ${INSTALLED} on this host, so the loaded docker-default is not ours — removing it would take the engine's own profile away. Nothing was changed (--force does it anyway)."
     fi

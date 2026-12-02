@@ -26,7 +26,7 @@ the only door a running app takes a link through: `claude-desktop claude://login
 
 HOW IT ENDS, and what the person sees (the hand-off `open-url` opened, apps/browser42/handoff.py):
   · signed in — the code was handed to the app AND the app holds a session made AFTER it
-    (`./bbox bina-claude signed-in` exits 0 and its claude.ai session cookie is a new one — leftover
+    (`./dgo bina-claude signed-in` exits 0 and its claude.ai session cookie is a new one — leftover
     bytes of an old session, or another cookie written during the exchange, are not this sign-in): the
     hand-off turns `done` and every console takes the person back to the app;
   · not — no answer in time, the app gone from its display, a delivered code that did not sign the app
@@ -107,7 +107,7 @@ def current(ours):
 
 
 def repo_root():
-    if os.path.exists("/workspace/office/bbox"):
+    if os.path.exists("/workspace/office/dgo"):
         return "/workspace/office"
     return os.environ.get("BBOX_REPO_HOST") or "/workspace/office"
 
@@ -116,7 +116,7 @@ def bbox(*args, timeout=600):
     """One office command; a timeout or a missing program is an answer (exit 124), never an exception."""
     root = repo_root()
     try:
-        return subprocess.run([os.path.join(root, "bbox"), *args], cwd=root,
+        return subprocess.run([os.path.join(root, "dgo"), *args], cwd=root,
                               capture_output=True, text=True, timeout=timeout)
     except (subprocess.TimeoutExpired, OSError) as error:
         return subprocess.CompletedProcess(args, 124, stdout="", stderr=type(error).__name__)
@@ -318,7 +318,7 @@ def watch(ours, episode):
             log(f"the browser answered (a code of {len(code)} characters); handing it to the app")
             why = deliver(link)
             if not why:
-                log("signed in — the app holds a claude.ai session it did not hold before (./bbox bina-claude signed-in exit 0)")
+                log("signed in — the app holds a claude.ai session it did not hold before (./dgo bina-claude signed-in exit 0)")
                 end(ours, episode, "done")
             end(ours, episode, "failed", why)
         if payload:

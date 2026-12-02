@@ -21,7 +21,7 @@ The other sources:
 - each office's Computers `/api/computers/computer_local-local/status` — its own machine only, never the whole
   fleet, which is probed one machine after another and took 17–20 s on a laptop away from home (DGO-1353). This
   office's is at `http://computers:8977`. A linked office's is at its link alias, `http://computers.<office>:<port>`.
-  The port comes from `.generated/registry/remote.<office>.computers.json`, as `bbox remote` reads it, and it differs
+  The port comes from `.generated/registry/remote.<office>.computers.json`, as `dgo remote` reads it, and it differs
   per office. This office's fleet (`/api/computers?probe=1`) is still read beside each pass, unwaited, because the
   console's account bar colours every machine from that probe's cache;
 - herd.yaml's `offices:`.
@@ -42,8 +42,8 @@ posts them (`DASHBOARD_GROUP_ITEMS=auto`), because every office's feed reads tha
 saved again is not a new close.
 
 ```bash
-./bbox dashboard computers [--json]                      # a line per computer: up·half·down·away·none, since, why
-./bbox remote macbook dashboard /data/state.json        # what the page shows now (from another office)
+./dgo dashboard computers [--json]                      # a line per computer: up·half·down·away·none, since, why
+./dgo remote macbook dashboard /data/state.json        # what the page shows now (from another office)
 docker logs dashboard-feed-<deployment>                  # a pass that failed says why; the last good file stays
 ```
 

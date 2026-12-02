@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # present --app <id> — does the INSTANCE hold the workflows this app's blueprint declares?
 #
-# Exists because nothing could answer that honestly. `bbox status` prints "blueprint clean", but
+# Exists because nothing could answer that honestly. `dgo status` prints "blueprint clean", but
 # that is a pure GIT statement — it compares the committed blueprint against the working tree and
 # never looks at n8n at all. So it reported "blueprint clean" against an n8n holding ZERO
-# workflows, right after a `bbox reset` wiped the volumes. Desired state said enabled; actual state
+# workflows, right after a `dgo reset` wiped the volumes. Desired state said enabled; actual state
 # was empty; nothing in the platform noticed.
 #
 # n8n owns this knowledge because n8n owns its database. app-management asks; it does not reach
@@ -31,7 +31,7 @@ DIR="${REPO_ROOT}/${REL}"
 [ -d "${DIR}" ] || { echo "blueprint dir missing: ${REL}" >&2; exit 2; }
 
 # Workflow files are named <workflow-id>.json (legacy) or <workflow-id>.workflow.ts (code
-# blueprints — ai/context/n8n-as-code-migration.md). Both carry the id in the filename, the
+# blueprints — context/dgo/n8n-as-code-migration.md). Both carry the id in the filename, the
 # same identity import:workflow / the API upsert on.
 ids="$( (cd "${DIR}" && { ls *.json 2>/dev/null | sed 's/\.json$//'; ls *.workflow.ts 2>/dev/null | sed 's/\.workflow\.ts$//'; }) | sort -u )"
 [ -n "${ids}" ] || { echo "0 declared"; exit 0; }          # declares nothing -> nothing can be missing

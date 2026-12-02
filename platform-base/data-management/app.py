@@ -3,7 +3,7 @@
 THE ONE RULE THIS FILE EXISTS TO ENFORCE
 
     There is ONE implementation of every operation, and it lives here. The web UI in static/ is a
-    client of this API. `bbox data view|export|import` are clients of this API. Neither reimplements
+    client of this API. `dgo data view|export|import` are clients of this API. Neither reimplements
     anything, and neither talks to docker directly. A CLI that computes its own inventory and a UI
     that computes a second one is how the two drift and how a store goes missing from an archive
     nobody opens until the old machine is gone.
@@ -275,10 +275,10 @@ async def api_inventory(archive: str | None = Query(None, description="describe 
                         table_limit: int = Query(40, ge=1, le=500)):
     """THE data view. Live by default; an archive when asked.
 
-    Both the console page and `bbox data view` call this. There is no second implementation.
+    Both the console page and `dgo data view` call this. There is no second implementation.
 
     The live view is a SNAPSHOT, returned immediately with `ready` naming the sections that have
-    landed. The console polls and fills in as they arrive; `bbox data view` passes wait=true and
+    landed. The console polls and fills in as they arrive; `dgo data view` passes wait=true and
     gets the complete object, because a CLI that printed a half inventory would be read as the
     whole one. Same data either way — the difference is only who waits.
     """
@@ -409,7 +409,7 @@ async def api_plan(archive: str = Query(..., description="archive name (or absol
     err in.
     """
     # Same containment rule as the download route: a bare name resolves under ARCHIVE_ROOT and may
-    # not escape it. An absolute path is accepted because `bbox data view` already passes one.
+    # not escape it. An absolute path is accepted because `dgo data view` already passes one.
     p = pathlib.Path(archive)
     if not p.is_absolute():
         p = (ARCHIVE_ROOT / archive).resolve()
@@ -490,6 +490,22 @@ async def api_export(mode: str = Query("full", pattern="^(full|config)$"),
 # ── a backup into a restic repository on a declared target (backup_run.py, DGO-1523) ────────────
 STATE_DIR = pathlib.Path(os.environ.get("DATA_STATE_DIR", "/state"))
 
+# The office's ONE flow.v1 publisher, mounted at /opt/dgo by the compose file: a backup run is one bar on
+# dgo:flow:data-management, from its start to its end with its counts (DGO-1885) — never the key, the token or the
+# repository's address (it carries the token). Not mounted is no stream, and the run is what it was.
+sys.path.insert(0, "/opt/dgo")
+try:
+    import flowpub
+except ImportError:                                       # noqa: BLE001 — the stream is optional
+    flowpub = None
+FLOW_APP = "data-management"
+
+
+def _told(result) -> dict:
+    """What a run's end tells: its counts and its check's verdict, scalars only — nothing else of the result."""
+    r = result if isinstance(result, dict) else {}
+    return {k: r[k] for k in ("files", "bytes", "added", "check") if isinstance(r.get(k), (int, float, str))}
+
 
 async def _run_backup(job_id: str, target: str):
     """The run, in a worker thread, its sentences in the job's log. Refused = skipped (nothing started,
@@ -502,6 +518,8 @@ async def _run_backup(job_id: str, target: str):
         del job["log"][:-400]
 
     job["state"] = "running"
+    title = f"גיבוי · {target}"
+    bar = flowpub.span_start(FLOW_APP, "backup.run", title, {"target": target, "by": job.get("by", "")}) if flowpub else None
     try:
         job["result"] = await asyncio.to_thread(
             BACKUP.run, target, INV.deployment_name(), ARCHIVE_ROOT, STATE_DIR, BACKUP.archiver_export(REPO), log)
@@ -509,6 +527,12 @@ async def _run_backup(job_id: str, target: str):
     except BACKUP.Refused as e:
         job["state"] = "skipped"
         log(f"!! skipped: {e}")
+        if job.get("by") == "schedule":
+            # a first copy refused at its slot waits for the next one, not for the hourly retry (backup_run.seen_anew)
+            try:
+                BACKUP.seen_anew(STATE_DIR, target, time.time())
+            except Exception as e2:                       # noqa: BLE001 — the job's own state is what it is
+                log(f"!! {BACKUP.SEEN_FILE} not written: {type(e2).__name__}: {e2}")
     except BACKUP.Failed as e:
         job["state"] = "failed"
         log(f"!! failed: {e}")
@@ -517,6 +541,9 @@ async def _run_backup(job_id: str, target: str):
         log(f"!! failed: {type(e).__name__}: {e}")
     finally:
         job["finished"] = datetime.now(timezone.utc).isoformat()
+        if bar:                                           # a skipped run is not a failure: its state says it
+            flowpub.span_end(FLOW_APP, "backup.run", title, bar[0], bar[1], job["state"] == "failed",
+                             {"target": target, "state": job["state"], **_told(job.get("result"))})
 
 
 def _busy(kinds) -> list[str]:
@@ -549,11 +576,13 @@ async def api_backup(target: str = Query(..., pattern=r"^[a-z0-9][a-z0-9-]{0,62}
 # restart), and ONE due target is started — never beside an export, a restore or another backup. A
 # start that did not become a run (refused: the store not reachable, no room) leaves the target due,
 # and it is tried again after SCHEDULE_RETRY, not every tick. Started only when the service starts, so
-# an office whose targets name no `nightly_utc` runs nothing.
+# an office whose targets name no `nightly_utc` runs nothing. A target never run waits for its first slot
+# after the tick first saw it (backup_run.first_seen), never the moment it is written; and when that first
+# start is refused, for its next slot, not the hourly retry (backup_run.seen_anew).
 SCHEDULE_TICK = 60.0
 SCHEDULE_RETRY = 3600.0
 SCHEDULE_TRIED: dict[str, float] = {}
-_SCHEDULE_SAID = {"error": ""}
+_SCHEDULE_SAID = {"error": "", "seen": ""}
 _SCHEDULE_KEEP_JOBS = 60
 
 
@@ -571,12 +600,23 @@ async def schedule_tick(now: datetime, start=None) -> list[str]:
         return []
     _SCHEDULE_SAID["error"] = ""
     stamp = now.timestamp()
+    try:
+        seen = BACKUP.first_seen(STATE_DIR, [t for t in targets if targets[t].get("nightly_utc")], stamp)
+        _SCHEDULE_SAID["seen"] = ""
+    except Exception as e:                                    # noqa: BLE001 — the nights of the targets that ran go on
+        # with no record of when a target never run was first seen, none of those is due (a wait, never a start
+        # the moment it is written); the targets that have run go on
+        if str(e) != _SCHEDULE_SAID["seen"]:
+            print(f"[data-management] schedule: {BACKUP.SEEN_FILE} is not written, so no first copy starts: {e}",
+                  flush=True)
+            _SCHEDULE_SAID["seen"] = str(e)
+        seen = {}
     for tid in sorted(targets):
         slot = targets[tid].get("nightly_utc")
         if not slot or stamp - SCHEDULE_TRIED.get(tid, float("-inf")) < SCHEDULE_RETRY:
             continue
         offset = BACKUP.spread(BACKUP.LINK_OFFICE or INV.deployment_name(), tid)
-        if not BACKUP.due(slot, BACKUP._started(STATE_DIR, tid), now, offset):
+        if not BACKUP.due(slot, BACKUP._started(STATE_DIR, tid), now, offset, seen.get(tid)):
             continue
         SCHEDULE_TRIED[tid] = stamp
         start(tid)

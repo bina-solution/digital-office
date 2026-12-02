@@ -1,6 +1,6 @@
 # Workflow ids that have LEFT the blueprints for good. One per line: <id>  <why>.
 #
-# WHY A LIST. Live is the source of truth, and `bbox n8n pull all` exports the whole instance — so a
+# WHY A LIST. Live is the source of truth, and `dgo n8n pull all` exports the whole instance — so a
 # workflow that was retired by moving its file away comes straight back from any instance that
 # still holds it, untagged, into the CENTRAL blueprint, and from there to every office.
 # That is how twelve dead workflows came to ship in the base layer until 2026-10-07 (the last
@@ -10,7 +10,7 @@
 #
 # WHO READS IT.
 #   hooks/pull                  never brings one of these back.
-#   hooks/unpush --retired      removes them from THIS instance (`bbox n8n base unpush --retired`).
+#   hooks/unpush --retired      removes them from THIS instance (`dgo n8n base unpush --retired`).
 #                               Deliberately a verb, not part of bring-up: it deletes from a live
 #                               database, and each office's operator chooses when.
 #   G38 dangling-workflow-ref   an id here must have no blueprint file — and so nothing may call it.
@@ -65,3 +65,13 @@ UjIsYslUa3he7EbA           "Gmail Actions Scanner" - an archived import that can
 # issues/vps1-n8n-seven-in-ten-executions-fail-and-the-error-workflows-fail-too.yaml
 RqAY1Z1i2F7ZaPbe           "Error Handler" - the pre-2026-08-06 handler, failing on its Telegram node
 sAjhxlLTUq9vEL8L           "GlitchTip Error Reporter" - the old reporter, called only by RqAY1Z1i2F7ZaPbe
+# bina-ds's clock (the סדרים), removed with the whole feature by the owner, msgs 1954–1955, 2026-11-26: «תמחק את כל
+# העניין הזה של הסדרים … תנקה ותמחק מכל מקום». Deleted from the HP's, Exampleu's, vps1's and the Dell's n8n that day;
+# Examplex's still holds both, inactive, tagged app:bina-ds — and with bina-ds's blueprints.n8n gone, a pull there would
+# land them in the central blueprint. Their files: git show 7381fa63f^:apps/bina-ds/blueprint/n8n/.
+binaSeder00001             "Bina — three cycles (סדרים)" - the 07:00/13:00/21:00 clock calling bina-ds's removed /v1/seder door
+binaDayRun00001            "Bina — one-off day cycle (2026-10-14)" - a one-day test of the same door
+# The Sheets-era INDOX uploader, retired with the Sheets backend (DGO-47, 2026-10-14) and parked since 2026-08-04; the
+# HP's n8n did not hold it on 2026-11-29. Its last export is kept in its app, apps/indox/retired/ (for G47, out of the
+# public copy) — and an office that still holds it would bring it back with `pull all`, so it is listed here.
+indoxDocUploader01         "DocumentUploader" - the Sheets-era INDOX uploader

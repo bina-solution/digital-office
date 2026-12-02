@@ -9,7 +9,7 @@
   envs_extra: [N8N_GOOGLE_OAUTH_CLIENT_SECRET]
   # consumers: DERIVED from each app\'s connections[] (see catalog()) — do not author
   now: "owner must CREATE a Google Cloud project + OAuth consent screen + client (manual, Console UI,
-        documented in ai/context/setup-google-cloud-login.md; browser42-assisted). The id/secret go in
+        documented in context/private/docs/setup-google-cloud-login.md; browser42-assisted). The id/secret go in
         .env and compose assembles CREDENTIALS_OVERWRITE_DATA — n8n's Google creds then only hold tokens."
   probe: {type: present}
   wizard: "one-time guided capture; the PRODUCT should ship its own client so the business never sees
@@ -38,7 +38,7 @@
   now: "the ONE non-automatable step today: a human opens http://127.0.0.1:5678, opens each of the
         4 Google creds (Gmail jft0/Sheets e2kn/Drive KirW/Trigger DfQP) and clicks through consent.
         Refresh tokens are stored AES-encrypted in n8n's DB; on N8N_ENCRYPTION_KEY drift they cannot
-        decrypt -> PATCH data:{} + re-consent (bbox onboarding --auth-state prints re-auth links)."
+        decrypt -> PATCH data:{} + re-consent (dgo onboarding --auth-state prints re-auth links)."
   probe: {type: http, url: "http://n8n:5678/healthz"}
   wizard: "'Connect Google' button -> broker runs the consent redirect, stores + refreshes tokens in
            the vault, injects into n8n creds; re-consent surfaces here as a red pill, not tribal knowledge"

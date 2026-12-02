@@ -289,8 +289,14 @@ def bpf_run(prog, pkt: bytes) -> int:
 
 
 # ── traefik access log ───────────────────────────────────────────────────────────────────────────
+# The client field is ONE address — or, for a peer in the edge's trusted intermediaries (v040-113), the X-Forwarded-For
+# that peer sent, as traefik:v3.3 writes it: «203.0.113.66, 198.51.100.7 - - [...» (measured 2026-11-25). See edge_client.
+# The field's items exclude the comma itself, so it splits one way only: `\S+(?:,\s*\S+)*` backtracked
+# exponentially on `1,1,1,…` (22 commas: 15 s, holding the interpreter lock — reader 9); this one is linear (8000
+# commas: 14 ms) and costs 4.7 µs a line against 4.2. An empty item (`a,, b`, `,b`) is read too, as Go's walk
+# reads it (reader 10).
 _CLF = re.compile(
-    r'^(?P<ip>\S+)\s+-\s+(?P<user>\S+)\s+\[(?P<ts>[^\]]+)\]\s+'
+    r'^(?P<ip>[^\s,]+(?:,\s*[^\s,]*)*|(?:,\s*[^\s,]*)+)\s+-\s+(?P<user>\S+)\s+\[(?P<ts>[^\]]+)\]\s+'
     r'"(?P<method>\S+)\s+(?P<path>[^"]*?)\s+(?P<proto>[^"]+)"\s+'
     r'(?P<status>\d+)\s+(?P<bytes>\d+|-)\s+'
     r'"(?P<referer>[^"]*)"\s+"(?P<ua>[^"]*)"\s+'
@@ -299,11 +305,96 @@ _CLF = re.compile(
 )
 
 
+# What an address bar carries that is a key, not a page (0.4 v040-108): the one-time codes of the sign-in
+# (`dgo_code`, the first-run, invitation and door `code`, the hand-off `state`/`st`), and the tokens that ARE the
+# page — a signer's link (`/s/<token>`), a shared file (`/file/d/<id>`), a shared screen (`/share/<id>`). The
+# access log and `hit.path` keep them three days and show them to whoever reads the screen; they are stored
+# blacked out (`…`), and every count stays as it was.
+_SECRET_QUERY = re.compile(r"([?&](?:dgo_code|code|state|st|token|key|secret|password|access_token)=)[^&#\s]*", re.I)
+_SECRET_PATH = re.compile(r"(/(?:s|share|file/d)/)[^/?#\s]+")
+
+
+def redact_path(path: str) -> str:
+    """A request path with its codes and tokens blacked out (the shape, the app and the counts unchanged)."""
+    if not path:
+        return path
+    return _SECRET_PATH.sub(r"\1…", _SECRET_QUERY.sub(r"\1…", path))
+
+
+# ── the browser's FAMILY, never its string (EXU-157) ──────────────────────────────────────────────
+# The edge keeps the User-Agent header in its access log so that «sent to sign in» can be told apart: a
+# Telegram in-app browser from the person's own Chrome. A full User-Agent is a fingerprint (versions, device
+# model, build), so it is reduced HERE, before anything is stored, to the family the question needs — the
+# app or browser and the system, never a version. "-" (the edge kept no header) stays "-".
+_UA_TOOLS = (("curl/", "curl"), ("wget", "wget"), ("python-requests", "python"), ("python-urllib", "python"),
+             ("aiohttp", "python"), ("httpx", "python"), ("go-http-client", "go"), ("okhttp", "okhttp"),
+             ("node-fetch", "node"), ("undici", "node"), ("axios", "node"), ("postmanruntime", "postman"))
+_UA_BOTS = ("bot", "crawler", "spider", "zgrab", "masscan", "nmap", "censys", "expanse", "scanner", "nuclei")
+
+
+def _ua_system(u: str) -> str:
+    if "android" in u:
+        return "Android"
+    if "iphone" in u or "ipad" in u or "ipod" in u:
+        return "iOS"
+    if "cros" in u:
+        return "ChromeOS"
+    if "windows" in u:
+        return "Windows"
+    if "macintosh" in u or "mac os x" in u:
+        return "macOS"
+    if "linux" in u:
+        return "Linux"
+    return ""
+
+
+def ua_family(ua: str) -> str:
+    """A User-Agent → its family: «Chrome Android», «Telegram Android», «WebView iOS», «Safari iOS», «curl»,
+    «bot», «other». Never a version or a device. "" stays "", "-" stays "-"."""
+    if not ua or ua == "-":
+        return ua or ""
+    u = ua.lower()
+    for mark, name in _UA_TOOLS:
+        if u.startswith(mark) or (mark in u and "mozilla" not in u):
+            return name
+    if any(b in u for b in _UA_BOTS):
+        return "bot"
+    if "mozilla" not in u:
+        return "other"
+    system = _ua_system(u)
+    if "telegram" in u:
+        app = "Telegram"
+    elif "fban" in u or "fbav" in u or "instagram" in u:
+        app = "Facebook/Instagram"
+    elif "headlesschrome" in u:
+        app = "Headless Chrome"
+    elif "; wv)" in u:
+        app = "WebView"
+    elif "edg/" in u or "edga/" in u or "edgios/" in u:
+        app = "Edge"
+    elif "opr/" in u:
+        app = "Opera"
+    elif "samsungbrowser/" in u:
+        app = "Samsung Internet"
+    elif "firefox/" in u or "fxios/" in u:
+        app = "Firefox"
+    elif "crios/" in u or "chrome/" in u:
+        app = "Chrome"
+    elif system == "iOS" and "safari/" not in u:
+        app = "WebView"            # an app's own page view on iOS (Telegram's included) names no Safari
+    elif "safari/" in u:
+        app = "Safari"
+    else:
+        app = "other"
+    return f"{app} {system}".strip()
+
+
 def clf_line(line: str) -> dict | None:
     """A traefik access-log line → {ts, ip, method, path, status, bytes, ms, ua, referer, router, host, user}.
 
     Reads both shapes traefik writes: the default common-log format (what every office runs today)
-    and `--accesslog.format=json` (RequestHost and kept headers). `ts` is epoch seconds."""
+    and `--accesslog.format=json` (RequestHost and kept headers). `ts` is epoch seconds. `ua` is the
+    browser's family (ua_family), never the header itself."""
     line = line.strip()
     if not line:
         return None
@@ -316,10 +407,10 @@ def clf_line(line: str) -> dict | None:
             return None
         ts = _iso_ts(d.get("StartUTC") or d.get("time"))
         return {
-            "ts": ts, "ip": d.get("ClientHost") or "", "method": d.get("RequestMethod") or "",
-            "path": (d.get("RequestPath") or "")[:400], "status": int(d.get("DownstreamStatus") or 0),
+            "ts": ts, "ip": edge_client(d.get("ClientHost") or ""), "method": d.get("RequestMethod") or "",
+            "path": redact_path(d.get("RequestPath") or "")[:400], "status": int(d.get("DownstreamStatus") or 0),
             "bytes": int(d.get("DownstreamContentSize") or 0), "ms": int((d.get("Duration") or 0) / 1e6),
-            "ua": (d.get("request_User-Agent") or "")[:200], "referer": (d.get("request_Referer") or "")[:200],
+            "ua": ua_family(d.get("request_User-Agent") or ""), "referer": redact_path(d.get("request_Referer") or "")[:200],
             "router": d.get("RouterName") or "", "host": (d.get("RequestHost") or "").lower(),
             "user": d.get("request_X-Authentik-Username") or "",
         }
@@ -332,9 +423,9 @@ def clf_line(line: str) -> dict | None:
         return None
     user = m.group("user")
     return {
-        "ts": ts, "ip": m.group("ip"), "method": m.group("method"), "path": m.group("path")[:400],
+        "ts": ts, "ip": edge_client(m.group("ip")), "method": m.group("method"), "path": redact_path(m.group("path"))[:400],
         "status": int(m.group("status")), "bytes": 0 if m.group("bytes") == "-" else int(m.group("bytes")),
-        "ms": int(m.group("dur")), "ua": m.group("ua")[:200], "referer": m.group("referer")[:200],
+        "ms": int(m.group("dur")), "ua": ua_family(m.group("ua")), "referer": redact_path(m.group("referer"))[:200],
         "router": m.group("router") if m.group("router") != "-" else "", "host": "",
         "user": "" if user == "-" else user,
     }
@@ -400,8 +491,8 @@ def traefik_acme(line: str) -> dict | None:
 
 # ── sshd ─────────────────────────────────────────────────────────────────────────────────────────
 # The PORT is captured in every rule on purpose. One attempt at one connection is written by sshd as
-# TWO lines — «Invalid user x from 93.184.216.7 port 51234» and then «Failed password for invalid user x from
-# 93.184.216.7 port 51234 ssh2» (or «Connection closed by invalid user …») — and both carry the same port
+# TWO lines — «Invalid user x from 93.184.216.3 port 51234» and then «Failed password for invalid user x from
+# 93.184.216.3 port 51234 ssh2» (or «Connection closed by invalid user …») — and both carry the same port
 # because they are the same socket. Measured 2026-11-09 (DGO-1590): without it one attempt counted twice,
 # so the sshd jail's 5 failures were really 2½ attempts and every try showed twice on the screen.
 # `how` also carries the REASON of a failure (invalid-user, the method it tried, preauth): the item asks
@@ -533,8 +624,64 @@ _FA_EVENTS = (
     ("signed out:", "logout", ""),
     ("first-run setup done:", "login", "setup"),
     ("first-run setup refused,", "login_failed", "setup"),
+    # an invited person's first sign-in (invite.go): their address joins the access list like any sign-in's
+    ("invitation accepted:", "login", "invite"),
+    # a wrong door code (device.go, v040-107): a guess, counted by the jails like a failed sign-in
+    ("door code refused:", "login_failed", "door"),
 )
-_FA_FIELD = re.compile(r'\b(user|owner|ip)="((?:[^"\\]|\\.)*)"')
+_FA_FIELD = re.compile(r'\b(user|owner|ip|host)="((?:[^"\\]|\\.)*)"')
+
+# The address gate's lines (forward-auth access.go, 0.4 v040-106/108): `access refused: ip="…" host="…"`,
+# `access would-refuse: ip="…" host="…" (observe mode)`, `access request: ip="…"`. One per address in ten
+# minutes, said by forward-auth itself.
+_FA_GATE = (("access refused:", "refused"), ("access would-refuse:", "would"), ("access request:", "request"))
+
+
+def forward_auth_use(line: str) -> dict | None:
+    """`forward-auth: use: user="…" host="…" ip="…"` — a minute of a signed-in person's use of a host (handlers.go
+    noteUse, v040-117)."""
+    i = line.find("forward-auth: use: ")
+    if i < 0:
+        return None
+    f = {k: v.replace('\\"', '"').replace("\\\\", "\\") for k, v in _FA_FIELD.findall(line[i:])}
+    if not f.get("user") or not f.get("host"):
+        return None
+    return {"user": f["user"], "host": f["host"], "ip": f.get("ip") or ""}
+
+
+_FA_LIST = re.compile(r"forward-auth: access: mode (observe|enforce), (\d+) nets")
+_FA_NO_LIST = ("forward-auth: access: no list at", "no address gate until it is back", "was not rewritten",
+               "no address gate until it does")
+
+
+def forward_auth_gate_state(line: str) -> dict | None:
+    """What forward-auth said of its list (access.go): `access: mode observe, 12 nets …` → {"mode", "nets"};
+    a list it has not, lost or found past its end → {"mode": "none"}. The proof the gate runs (v040-109)."""
+    if "forward-auth: access:" not in line:
+        return None
+    m = _FA_LIST.search(line)
+    if m:
+        return {"mode": m.group(1), "nets": int(m.group(2))}
+    if any(s in line for s in _FA_NO_LIST):
+        return {"mode": "none", "nets": 0}
+    return None
+
+
+def forward_auth_gate(line: str) -> dict | None:
+    i = line.find("forward-auth: ")
+    if i < 0:
+        return None
+    rest = line[i + len("forward-auth: "):]
+    hit = next((g for g in _FA_GATE if rest.startswith(g[0])), None)
+    if not hit:
+        return None
+    f = {k: v.replace('\\"', '"').replace("\\\\", "\\") for k, v in _FA_FIELD.findall(rest)}
+    if f.get("ip") != UNKNOWN_CLIENT:            # forward-auth's word for a hop that is no address: counted too
+        try:
+            ipaddress.ip_address(f.get("ip") or "")
+        except ValueError:
+            return None
+    return {"kind": hit[1], "ip": f["ip"], "host": (f.get("host") or "")[:120]}
 
 
 def forward_auth_event(line: str) -> dict | None:
@@ -559,6 +706,133 @@ def forward_auth_event(line: str) -> dict | None:
 
 # ── address classes ──────────────────────────────────────────────────────────────────────────────
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")
+
+# ── the client behind the edge, as forward-auth reads it (limit.go clientIP, v040-113) ─────────────
+#: forward-auth's word for a request whose X-Forwarded-For has a hop that is no address
+UNKNOWN_CLIENT = "unknown"
+#: what forward-auth's notOnTheInternet (access.go) passes unjudged — Go's IsPrivate, loopback, link-local
+#: unicast, unspecified, and the carrier range; NOT Python's is_global, which also spares 192.0.0.0/24,
+#: 198.18/15, Teredo 2001::/32 and more (reader 8 of round 5: the screen's guard and the gate must agree)
+_GO_PRIVATE = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"))
+
+
+def _addr(ip: str):
+    """An address as forward-auth would judge it: an IPv4-mapped IPv6 address is its IPv4 one; None if not one."""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return None
+    return a.ipv4_mapped if a.version == 6 and a.ipv4_mapped else a
+
+
+def not_on_the_internet(ip: str) -> bool:
+    """forward-auth's notOnTheInternet, exactly: an address the address gate never judges."""
+    a = _addr(ip)
+    if a is None:
+        return False
+    if a.is_loopback or a.is_link_local or a.is_unspecified:   # 127/8 ::1 · 169.254/16 fe80::/10 · 0.0.0.0 ::
+        return True
+    return any(a.version == n.version and a in n for n in _GO_PRIVATE) or (a.version == 4 and a in _CGNAT)
+
+
+#: an entry as Go's ParseCIDR / ParseIP take it: an address, or an address and a prefix length — never Python's
+#: netmask or hostmask forms (`10.0.0.0/255.0.0.0`), which Go refuses (reader 9: the two would trust different hops)
+_NET_ENTRY = re.compile(r"[0-9A-Fa-f:.]+(?:/\d{1,3})?")
+
+
+def trusted_nets(raw: str, refused: list | None = None) -> list:
+    """EDGE_TRUSTED_PROXIES as forward-auth reads it (limit.go trustedNets): addresses or ranges, comma-separated;
+    one wider than an IPv4 /8 or an IPv6 /16 is dropped (an IPv4-mapped range measured as the IPv4 one it holds).
+    What is dropped is appended to `refused` — the edge (traefik) takes the list as written, so a dropped entry is
+    one the edge trusts and the gate does not: the app says so (app.py boot)."""
+    out = []
+    for item in (raw or "").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        n = None
+        if _NET_ENTRY.fullmatch(item):
+            try:
+                n = ipaddress.ip_network(item, strict=False)
+            except ValueError:
+                n = None
+        if n is not None and n.version == 6 and n.network_address.ipv4_mapped is not None:
+            n = (ipaddress.ip_network(f"{n.network_address.ipv4_mapped}/{n.prefixlen - 96}", strict=False)
+                 if n.prefixlen >= 96 else None)       # wider than the mapped /96: every IPv4 address and more
+        if n is None or n.prefixlen < (8 if n.version == 4 else 16):
+            if refused is not None:
+                refused.append(item)
+            continue
+        out.append(n)
+    return out
+
+
+def _go_host(h: str) -> str | None:
+    """Go's net.SplitHostPort, its host part — or None where Go refuses (no port, too many colons, a stray bracket)."""
+    i = h.rfind(":")
+    if i < 0:
+        return None
+    j = k = 0
+    if h.startswith("["):
+        end = h.find("]")
+        if end < 0 or end + 1 == len(h) or end + 1 != i:
+            return None
+        host, j, k = h[1:end], 1, end + 1
+    else:
+        host = h[:i]
+        if ":" in host:
+            return None
+    if "[" in h[j:] or "]" in h[k:]:
+        return None
+    return host
+
+
+def hop_addr(hop: str) -> str:
+    """One X-Forwarded-For hop as an address in canonical form (port, brackets, zone dropped; IPv4-mapped as IPv4),
+    or "" when it is none — limit.go hopAddr, step by step: SplitHostPort, trim the brackets, cut the zone, parse.
+    (Python's ipaddress, like Go's netip, refuses an IPv4 octet with a leading zero.)"""
+    h = (hop or "").strip()
+    host = _go_host(h)
+    if host is not None:
+        h = host
+    h = h.removeprefix("[").removesuffix("]").split("%")[0]
+    a = _addr(h)
+    return str(a) if a is not None else ""
+
+
+#: EDGE_TRUSTED_PROXIES as this app reads it (SECURITY_TRUSTED_PROXIES): set once at start
+EDGE_TRUSTED = []
+
+
+def edge_client(field: str) -> str:
+    """The client of an edge access-log line, in canonical form. traefik writes the socket's peer — or, for a peer
+    in its trusted intermediaries, the FIRST X-Forwarded-For line that peer sent (the peer itself not in it): then
+    the right-most hop no trusted one vouches for, as forward-auth judges it. Without this, every line through a
+    trusted proxy failed to parse and was dropped (2026-11-25, traefik:v3.3). Only the first header LINE reaches the
+    log: an intermediary that adds its hop as a line of its own leaves the log a line the visitor wrote — so with
+    intermediaries set, the edge's lines do not feed the jails (app.py ingest_hits)."""
+    if not field:
+        return ""
+    if "," not in field and ":" not in field:
+        return field                     # a bare IPv4 address, as traefik writes a direct client: already canonical
+    return client_of([field], "", EDGE_TRUSTED)
+
+
+def client_of(xff: list, peer: str, trusted: list) -> str:
+    """The address a request came from, as forward-auth judges it (limit.go clientIP): the right-most
+    X-Forwarded-For hop that is not a trusted intermediary, every header line read; a hop that is no address →
+    UNKNOWN_CLIENT; no header → the socket's peer."""
+    joined = ",".join(xff or [])
+    if joined.strip():
+        hops = joined.split(",")
+        for i in range(len(hops) - 1, -1, -1):
+            ip = hop_addr(hops[i])
+            if not ip:
+                return UNKNOWN_CLIENT
+            a = ipaddress.ip_address(ip)
+            if i == 0 or not any(a.version == n.version and a in n for n in trusted):
+                return ip
+    return peer or ""
 
 
 def is_public(ip: str) -> bool:

@@ -8,7 +8,7 @@ meta_description: "מדריך להתקנת הלשכה הדיגיטלית (DGO) �
 summary: "מתקינים את DGO עם Claude Code בהנחיה אחת: משכפלים את המאגר, פותחים בו את Claude Code ומאשרים את הפקודות שהוא מציג. המדריך נותן את ההנחיה להדבקה, את מה שאמור להופיע בכל שלב ב-Mac, ב-Windows וב-Linux, ואת הפתרון לתקלות הנפוצות. DGO חינמית, אבל Claude Code דורש מנוי בתשלום."
 category: install
 tags: [התקנה, claude-code, סוכני AI, docker, wsl, macos, windows, linux, self-hosting, bbox]
-keywords: { primary: "התקנת DGO עם Claude Code", secondary: [ "להתקין הלשכה הדיגיטלית", "Claude Code התקנה", "bbox run", "DGO Windows WSL", "Docker 29 Traefik 404" ] }
+keywords: { primary: "התקנת DGO עם Claude Code", secondary: [ "להתקין הלשכה הדיגיטלית", "Claude Code התקנה", "dgo run", "DGO Windows WSL", "Docker 29 Traefik 404" ] }
 plane: DGO-749
 author: צוות בינה סולושנס
 publisher: בינה סולושנס
@@ -22,7 +22,7 @@ faq:
   - q: "כמה זמן לוקחת ההתקנה של DGO?"
     a: "ההרצה הראשונה בונה את האימג׳ים וגוזלת כ-10 עד 15 דקות על מחשב קטן. הרצות מאוחרות יותר נשענות על מטמון."
   - q: "באיזו מערכת הפעלה אפשר להתקין?"
-    a: "ב-Mac עם ./bbox run מתוך שכפול תחת תיקיית הבית, ב-Windows עם bbox.cmd run דרך WSL, וב-Linux או ב-VPS ישירות על Docker 28.x. בכל המקרים בלי Docker Desktop."
+    a: "ב-Mac עם ./dgo run מתוך שכפול תחת תיקיית הבית, ב-Windows עם dgo.cmd run דרך WSL, וב-Linux או ב-VPS ישירות על Docker 28.x. בכל המקרים בלי Docker Desktop."
   - q: "באיזה מצב הרשאות מריצים את Claude Code להתקנה?"
     a: "בגרסה 2.1.283 ומעלה סשן חדש בטרמינל מתחיל ברוב המקרים במצב auto, שבו מודל שני מחליט על רוב האישורים. מי שרוצה לאשר בעצמו כל פקודה שמשנה משהו לוחץ Shift+Tab פעם אחת ועובר ל-Manual. מצב bypassPermissions מיועד לפי Anthropic למכולות ולמכונות וירטואליות מבודדות בלבד."
   - q: "למה Docker 29 לא עובד עם DGO?"
@@ -59,7 +59,7 @@ related: [ "dgo://tutorial/install-dgo-manually", "dgo://article/the-triangle", 
 
 # להתקין את הלשכה הדיגיטלית (DGO) עם Claude Code: מה אומרים לו ואיך הוא צריך לפעול
 
-מתקינים את הלשכה הדיגיטלית (DGO) עם Claude Code בארבע פעולות: מתקינים את Claude Code, משכפלים את המאגר, מדביקים הנחיה אחת ומאשרים את הפקודות שהוא מציג. ההנחיה מורה לו לבדוק את המכונה, להריץ את הפקודה היחידה של DGO (`./bbox run`, ב-Windows `bbox.cmd run`) ולהוכיח שהמשרד עלה בפלט אמיתי. המדריך מיועד לבעל עסק או לאיש IT שמעדיף שסוכן יקרא את מסמכי ההתקנה, אבל לא מוכן לוותר על האישור לכל פקודה.
+מתקינים את הלשכה הדיגיטלית (DGO) עם Claude Code בארבע פעולות: מתקינים את Claude Code, משכפלים את המאגר, מדביקים הנחיה אחת ומאשרים את הפקודות שהוא מציג. ההנחיה מורה לו לבדוק את המכונה, להריץ את הפקודה היחידה של DGO (`./dgo run`, ב-Windows `dgo.cmd run`) ולהוכיח שהמשרד עלה בפלט אמיתי. המדריך מיועד לבעל עסק או לאיש IT שמעדיף שסוכן יקרא את מסמכי ההתקנה, אבל לא מוכן לוותר על האישור לכל פקודה.
 
 השורה התחתונה: ההתקנה מתאימה לסוכן, כי המאגר עצמו נכתב לסוכנים. יש בו CLAUDE.md, AGENTS.md ופקודה אחת. אבל Claude לא מחליף אתכם בשלושה מקומות: סיסמת sudo, התקנת WSL ב-Windows, והמתנה של 10 עד 15 דקות לבנייה הראשונה.
 
@@ -83,17 +83,17 @@ Windows CMD:        curl -fsSL https://claude.ai/install.cmd -o install.cmd && i
 
 ### Mac
 
-אין צורך ב-Docker Desktop, ב-Homebrew או בהרשאות מנהל. `./bbox run` יוצרת מכונת Linux קטנה משלה (Lima על הווירטואליזציה של Apple, עם Docker CE 28.5.2) תחת `~/.bbox/macos` ומעמידה בתוכה את תיקיית הבית, ולכן השכפול חייב לשבת תחתיה. הממשק נפתח בכתובת `http://<app>.localhost:8080`, כי תהליך בלי הרשאות לא יכול לפתוח את פורט 80 ב-macOS. אימג׳ים שנבנו רק ל-amd64 דורשים Rosetta, שמתקינים בנפרד מול Apple: `softwareupdate --install-rosetta`.
+אין צורך ב-Docker Desktop, ב-Homebrew או בהרשאות מנהל. `./dgo run` יוצרת מכונת Linux קטנה משלה (Lima על הווירטואליזציה של Apple, עם Docker CE 28.5.2) תחת `~/.bbox/macos` ומעמידה בתוכה את תיקיית הבית, ולכן השכפול חייב לשבת תחתיה. הממשק נפתח בכתובת `http://<app>.localhost:8080`, כי תהליך בלי הרשאות לא יכול לפתוח את פורט 80 ב-macOS. אימג׳ים שנבנו רק ל-amd64 דורשים Rosetta, שמתקינים בנפרד מול Apple: `softwareupdate --install-rosetta`.
 
 ### Windows עם WSL
 
-ארבעה חלקים: WSL 2 עם Ubuntu, שכפול על C: (עם [Git for Windows](https://git-scm.com/download/win)), `bbox.cmd` מ-CMD או מ-PowerShell, ו-Claude Code ב-Windows עצמו ולא בתוך WSL. את WSL מתקינים ב-PowerShell שנפתח כמנהל, עם `wsl --install -d Ubuntu` והפעלה מחדש ([Microsoft](https://learn.microsoft.com/en-us/windows/wsl/install): Windows 10 גרסה 2004 ומעלה או Windows 11). את Claude מריצים מחוץ ל-WSL כי הקוד יושב על C:, ו-Anthropic מזהירה שחיפוש על `/mnt/c` מתוך WSL [איטי ומחזיר פחות תוצאות](https://code.claude.com/docs/en/troubleshooting).
+ארבעה חלקים: WSL 2 עם Ubuntu, שכפול על C: (עם [Git for Windows](https://git-scm.com/download/win)), `dgo.cmd` מ-CMD או מ-PowerShell, ו-Claude Code ב-Windows עצמו ולא בתוך WSL. את WSL מתקינים ב-PowerShell שנפתח כמנהל, עם `wsl --install -d Ubuntu` והפעלה מחדש ([Microsoft](https://learn.microsoft.com/en-us/windows/wsl/install): Windows 10 גרסה 2004 ומעלה או Windows 11). את Claude מריצים מחוץ ל-WSL כי הקוד יושב על C:, ו-Anthropic מזהירה שחיפוש על `/mnt/c` מתוך WSL [איטי ומחזיר פחות תוצאות](https://code.claude.com/docs/en/troubleshooting).
 
-`bbox.cmd` מעבירה כל שורה להפצה `Ubuntu`, ושם רץ Docker של DGO עצמה; Docker Desktop, מותקן או לא, לא בשימוש. במכונה חדשה מריצים קודם `bbox.cmd install windows`: היא מכינה את WSL ומתקינה git ו-Docker בתוך ההפצה.
+`dgo.cmd` מעבירה כל שורה להפצה `Ubuntu`, ושם רץ Docker של DGO עצמה; Docker Desktop, מותקן או לא, לא בשימוש. במכונה חדשה מריצים קודם `dgo.cmd install windows`: היא מכינה את WSL ומתקינה git ו-Docker בתוך ההפצה.
 
 ### Linux או VPS
 
-Debian או Ubuntu עם Docker 28.x. Docker 29 אינו נתמך: Traefik 3.3, נתב הקצה (edge router) של DGO, עולה ולא מוצא נתיבים. `./bbox install debian` מתקינה git ו-Docker, ואחריה `./bbox run`. היא משתמשת ב-sudo, ומשתמשים [מדווחים](https://github.com/anthropics/claude-code/issues/76296) שאי אפשר להקליד סיסמת sudo בתוך Claude Code, אז מריצים אותה בעצמכם בחלון נפרד.
+Debian או Ubuntu עם Docker 28.x. Docker 29 אינו נתמך: Traefik 3.3, נתב הקצה (edge router) של DGO, עולה ולא מוצא נתיבים. `./dgo install debian` מתקינה git ו-Docker, ואחריה `./dgo run`. היא משתמשת ב-sudo, ומשתמשים [מדווחים](https://github.com/anthropics/claude-code/issues/76296) שאי אפשר להקליד סיסמת sudo בתוך Claude Code, אז מריצים אותה בעצמכם בחלון נפרד.
 
 ### החומרה, בכנות
 
@@ -125,13 +125,13 @@ Reply in English, keep messages short, and show real command output, not summari
 
 1. Read CLAUDE.md and AGENTS.md in full first. Claude Code does not load AGENTS.md on its own when CLAUDE.md exists, so open it yourself. Follow both. AGENTS.md calls this production: when in doubt, stop and ask me.
 2. Survey first, change nothing. Report my OS and CPU, RAM, free disk, and the exact Docker version or WSL status. If Docker is 29.x, stop and tell me.
-3. The only way to run DGO is the command in CLAUDE.md: ./bbox run (Windows: bbox.cmd run from CMD or PowerShell, never ./bbox from Git Bash). Never call docker compose directly, edit .generated/, or use Docker Desktop. Run no git command that changes anything.
-4. For missing prerequisites use only the installers in bbox help (./bbox install debian, bbox.cmd install windows).
+3. The only way to run DGO is the command in CLAUDE.md: ./dgo run (Windows: dgo.cmd run from CMD or PowerShell, never ./dgo from Git Bash). Never call docker compose directly, edit .generated/, or use Docker Desktop. Run no git command that changes anything.
+4. For missing prerequisites use only the installers in dgo help (./dgo install debian, dgo.cmd install windows).
 5. No .env: a Mac generates one. Elsewhere do not invent secrets or copy .env.ex as is; read .env.ex and scripts/ci-env.sh, tell me what you propose, and wait.
-6. Before any command that writes, deletes, installs, restarts or needs sudo, tell me in one or two lines what it does and what could break, then wait for my OK. If a command needs a password, give it to me to run myself. Never run bbox reset or use --force without an explicit yes.
+6. Before any command that writes, deletes, installs, restarts or needs sudo, tell me in one or two lines what it does and what could break, then wait for my OK. If a command needs a password, give it to me to run myself. Never run dgo reset or use --force without an explicit yes.
 7. The first run builds images, 10 to 15 minutes on a small machine. Run it in the background, check its output about once a minute, and report one line each time.
 8. If something fails, show the real error and the cause. Never retry blindly or work around a failure silently.
-9. Done means proven: show ./bbox status, then curl -sI the console (http://console.localhost, on a Mac http://console.localhost:8080) and show the status line (404 means no routing, even if status is green), then give me the address to open. Read only the .env lines you need, never print passwords, and tell me where they are.
+9. Done means proven: show ./dgo status, then curl -sI the console (http://console.localhost, on a Mac http://console.localhost:8080) and show the status line (404 means no routing, even if status is green), then give me the address to open. Read only the .env lines you need, never print passwords, and tell me where they are.
 ```
 
 ## איך Claude אמור להתנהג בזמן ההתקנה?
@@ -139,7 +139,7 @@ Reply in English, keep messages short, and show real command output, not summari
 ארבע התנהגויות, וכל אחת נשענת על מסמך ולא על ניחוש:
 
 1. **קורא לפני שהוא משנה, ומראה ראיות.** סקר של המכונה בלי שינויים, ובסוף אימות מול פלט אמיתי. את האימות AGENTS.md דורש במפורש, ו-[Anthropic ממליצה](https://code.claude.com/docs/en/best-practices) על שניהם: קודם לחקור ורק אז לבצע, ולבקש ראיה ולא הצהרה.
-2. **מסביר לפני שהוא מבצע.** AGENTS.md דורש שורה או שתיים על כל פקודה מסוכנת (`rm`, `sudo`, `kill`, `--force`, כל כתיבה או מחיקה): מה היא עושה ומה עלול להישבר. `./bbox stop` מוריד קונטיינרים ושומר נתונים; `./bbox reset` מוחק הכול ושואל אישור.
+2. **מסביר לפני שהוא מבצע.** AGENTS.md דורש שורה או שתיים על כל פקודה מסוכנת (`rm`, `sudo`, `kill`, `--force`, כל כתיבה או מחיקה): מה היא עושה ומה עלול להישבר. `./dgo stop` מוריד קונטיינרים ושומר נתונים; `./dgo reset` מוחק הכול ושואל אישור.
 3. **עוצר בשתי מלכודות שקטות:** Docker 29, ו-Docker Desktop שיכול לתפוס בשקט את הכתובת הרגילה של Docker. אף אחת מהן לא זורקת שגיאה: כל הכתובות מחזירות 404 והקונטיינרים בריאים.
 4. **לא מאלתר סביב הכניסה היחידה.** `docker compose` ישיר מסתיים בהצלחה בלי להרים שום שירות, כי ה-compose בשורש מכיל רק את הרשת והשירותים מקומפלים ל-`.generated/` (AGENTS.md, שער G7). הצעה לעקוף דרכו, או דרך Docker Desktop, היא סימן לעצור.
 
@@ -152,12 +152,12 @@ Claude Code שולח ל-Anthropic את השיחה כולה בכל בקשה, כו
 ## מה רואים בכל שלב?
 
 1. **סקר, בלי שינויים.** Claude קורא את שני הקבצים ומדווח: מערכת, מעבד, זיכרון, דיסק פנוי וגרסת Docker או WSL, ותוכנית. אין אף פקודת כתיבה. עצירה על Docker 29.x היא התנהגות נכונה ולא תקלה.
-2. **הכנת המכונה, רק אם חסר משהו.** ב-Mac אין שלב כזה: `./bbox run` יוצרת את המנוע בעצמה. ב-Windows רצה `bbox.cmd install windows`, ולפעמים היא מבקשת `wsl --shutdown` (ראו בסוף). ב-Linux רצה `./bbox install debian`, ו-`docker version` בסופה מראה שרת 28.x.
-3. **קובץ `.env`.** ב-Mac `./bbox run` מייצר אחד מקומי כשאין, עם כתובות `<app>.localhost:8080`. ב-Windows וב-Linux CLAUDE.md קובע שהקובץ באחריותכם: [[fact: הדרך הנתמכת ליצור .env ראשון ב-Windows וב-Linux]].
+2. **הכנת המכונה, רק אם חסר משהו.** ב-Mac אין שלב כזה: `./dgo run` יוצרת את המנוע בעצמה. ב-Windows רצה `dgo.cmd install windows`, ולפעמים היא מבקשת `wsl --shutdown` (ראו בסוף). ב-Linux רצה `./dgo install debian`, ו-`docker version` בסופה מראה שרת 28.x.
+3. **קובץ `.env`.** ב-Mac `./dgo run` מייצר אחד מקומי כשאין, עם כתובות `<app>.localhost:8080`. ב-Windows וב-Linux CLAUDE.md קובע שהקובץ באחריותכם: [[fact: הדרך הנתמכת ליצור .env ראשון ב-Windows וב-Linux]].
 4. **ההרצה.** הבנייה הראשונה נמשכת כ-10 עד 15 דקות על מחשב קטן, והבאות נשענות על מטמון. Claude אמור להריץ אותה ברקע. אם הריץ בחזית, אחרי שתי דקות Claude Code מעביר אותה לרקע ([Anthropic](https://code.claude.com/docs/en/tools-reference)) ומציג `Command did not complete within its 120s timeout and was moved to the background`; זה תקין, ו-`/tasks` מציג אותה. כל בדיקה של Claude שולחת שוב את כל השיחה, ולכן דקה בין בדיקות ולא שנייה. זמן מדוד: [[fact: זמן ההרצה הראשונה שנמדד ב-vps1 וב-MacBook]].
-5. **בדיקה.** `./bbox status` מסכם כמה קונטיינרים פועלים וכמה healthy, ומסמן `DOWN` כל אחד שנפל. אחריו Claude מציג את שורת הסטטוס של כתובת הקונסול: 200 או הפניה (3xx) למסך הכניסה עוברים, 404 אומר שאין ניתוב, ו-5xx אומר שהשירות עצמו לא ענה. אזהרה שלא כל השירותים healthy בזמן שהוקצב אינה סוף הדרך: מחכים כמה דקות ובודקים שוב.
+5. **בדיקה.** `./dgo status` מסכם כמה קונטיינרים פועלים וכמה healthy, ומסמן `DOWN` כל אחד שנפל. אחריו Claude מציג את שורת הסטטוס של כתובת הקונסול: 200 או הפניה (3xx) למסך הכניסה עוברים, 404 אומר שאין ניתוב, ו-5xx אומר שהשירות עצמו לא ענה. אזהרה שלא כל השירותים healthy בזמן שהוקצב אינה סוף הדרך: מחכים כמה דקות ובודקים שוב.
 
-[[screenshot: הפלט של ./bbox status בסוף הרצה מוצלחת, עם הזמן שנמדד | alt: טרמינל שמציג סיכום קונטיינרים תקינים אחרי ./bbox status]]
+[[screenshot: הפלט של ./dgo status בסוף הרצה מוצלחת, עם הזמן שנמדד | alt: טרמינל שמציג סיכום קונטיינרים תקינים אחרי ./dgo status]]
 
 ## איך נראה הקונסול בפעם הראשונה?
 
@@ -175,9 +175,9 @@ Claude Code שולח ל-Anthropic את השיחה כולה בכל בקשה, כו
 
 - **כל כתובת מחזירה 404 וה-status ירוק.** Docker 29 הוא הכשל הכי מנומס שיש: שום שגיאה, הכול ירוק, ורק כל הכתובות מחזירות 404. Docker 29.0.0 העלה ב-10.11.2025 את גרסת ה-API המינימלית ל-1.44, ו-29.3.0 הורידה אותה ב-5.3.2026 ל-1.40 ([Docker](https://docs.docker.com/engine/release-notes/29/)), אבל הלקוח של Traefik 3.3 מדבר API 1.24, אז הנתב עולה ולא מוצא נתיבים ([Traefik ב-DGO](dgo://article/traefik)). `docker info | grep "Server Version"` צריך להחזיר 28.x. ב-Mac וב-Windows מנוע הפרויקט מוצמד ל-28, והמלכודת היא Linux שבו Docker הותקן בלי הצמדה. מחיר ההצמדה: 28.5.2 היא [האחרונה בקו 28](https://docs.docker.com/engine/release-notes/28/) (5.11.2025), ו-Docker כבר ב-29.9.1 (14.10.2026). ב-Mac גם `.env` ידני עם כתובות בלי `:8080` נותן 404 תחת סטטוס ירוק.
 - **הבנייה נראית תקועה.** על מחשב קטן 10 עד 15 דקות בלי הרבה פלט הן הרגיל. Claude קורא את קובץ הפלט של הפקודה כל דקה; שגיאה אמיתית תופיע שם, והוא אמור להציג אותה כלשונה.
-- **`bbox.cmd` לא מוצא את ההפצה Ubuntu.** `wsl -l -v` צריך להציג הפצה בשם `Ubuntu` בגרסה 2. אם היא חסרה: `wsl --install -d Ubuntu` כמנהל, והפעלה מחדש.
+- **`dgo.cmd` לא מוצא את ההפצה Ubuntu.** `wsl -l -v` צריך להציג הפצה בשם `Ubuntu` בגרסה 2. אם היא חסרה: `wsl --install -d Ubuntu` כמנהל, והפעלה מחדש.
 - **`Wsl/Service/0x8007274c` באמצע בנייה.** זו חריגת זמן בשיחה עם המכונה הווירטואלית ולא כשל בתוכה: מתייחסים אליה כ״לא ידוע, מנסים שוב״. ה-VM מוגבל בזיכרון ב-`.wslconfig` ולא מחזיר אותו ל-Windows; `wsl --shutdown` משחרר אותו מיד, אבל עוצר כל הפצה, אז רק בנקודת ביניים.
-- **פורטים.** ה-edge של DGO מאזין ל-80 ול-443, ותהליך אחר שמחזיק אותם חוסם אותו. ב-Mac השער יושב על 8080 ו-8443; `./bbox engine forwards` מדפיס את השרשרת ומצביע על החוליה הפתוחה.
+- **פורטים.** ה-edge של DGO מאזין ל-80 ול-443, ותהליך אחר שמחזיק אותם חוסם אותו. ב-Mac השער יושב על 8080 ו-8443; `./dgo engine forwards` מדפיס את השרשרת ומצביע על החוליה הפתוחה.
 
 ## מה עושים אחרי שזה עובד?
 

@@ -1,6 +1,6 @@
 # fixture_INVOICE — Step-0 diff oracle
 
-Verbatim extraction from the live workflows. This is the **diff target** the migration is shadow-diffed against (design §H). Nothing reads it yet. Companion: `fixture_INVOICE.json` (the config); `ai/context/indox-per-type-fixture-architecture.md` (design).
+Verbatim extraction from the live workflows. This is the **diff target** the migration is shadow-diffed against (design §H). Nothing reads it yet. Companion: `fixture_INVOICE.json` (the config); `context/private/docs/indox-per-type-fixture-architecture.md` (design).
 
 ## 1. AI extraction — VERBATIM Gemini prompt
 

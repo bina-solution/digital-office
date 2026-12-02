@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: callers — the writes that had no known caller (what `enforce` would refuse), by source:  ./bbox computers callers [--json]
+#: callers — the writes that had no known caller (what `enforce` would refuse), by source:  ./dgo computers callers [--json]
 # DGO-1304: every write of computers names its caller (caller.py). While COMPUTERS_EXEC_AUTH=warn, an unknown
 # caller is let through and counted; this prints the count per source container and route. Exit 0 when there
 # is none (the office may go `enforce`), 1 when there are some, 2 when the app cannot be read.

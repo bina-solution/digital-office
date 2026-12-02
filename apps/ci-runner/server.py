@@ -172,7 +172,7 @@ def door_caller(client: str, headers) -> tuple[tuple[str, str] | None, int, str]
         if client in LOOPBACK:
             return (door.LOCAL, "cli"), 0, ""
         return None, 403, ("the job door answers a linked office's signed request, or this app's own CLI "
-                           "(./bbox ci-runner …) — not a request with no office")
+                           "(./dgo ci-runner …) — not a request with no office")
     if linkid is None:
         return None, 503, "the link's verifier is not mounted here (/opt/dgo/link_identity.py) — no office is asked"
     if office not in ACCEPT_FROM:
@@ -477,7 +477,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"ok": False, "error": f"no such route: {path}"})
         if self.client_address[0] not in ("127.0.0.1", "::1"):
             return self._json(403, {"ok": False, "error": "pause and resume are the app's own CLI's for now: "
-                                                         "./bbox ci-runner pause | resume"})
+                                                         "./dgo ci-runner pause | resume"})
         op = path.rsplit("/", 1)[-1]
         return self._ok(op, set_paused(op == "pause"))
 

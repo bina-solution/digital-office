@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what this app holds, one `<name> <value>` per line:  ./bbox project-pln state
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo project-pln state
 #: In its database (data/project-pln/db, read in plane-db): the workspaces, projects and work items — -1 for a table
 #: this version does not have. In the object store (data/project-pln/files, read in plane-minio): its objects. In the
 #: cache (data/project-pln/redis, read in plane-redis): whether it has its dump (1 or 0). In the app

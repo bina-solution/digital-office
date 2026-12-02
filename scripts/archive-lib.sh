@@ -68,7 +68,7 @@ archive_project() {
 # itself lives NOW (DGO-2019): a volume by its name, or a folder by its path. The service's container of THIS office
 # (by compose's labels, stopped or running) says, by what it mounts at <target>. With none (removed, or a new office):
 # the engine's own record of the store — the folder once a run decided it (moved, found ready, or seeded), its volume
-# until then (waiting, failed, in CONFLICT, never run), as `bbox run` would leave it; a record that cannot be read is a
+# until then (waiting, failed, in CONFLICT, never run), as `dgo run` would leave it; a record that cannot be read is a
 # failure, never a guess. Never the old volume by name alone: a move leaves it as it was.
 archive_store() {
   local svc="$1" tgt="$2" app="$3" rel="$4" key="$5" pn c src led r
@@ -113,7 +113,7 @@ archive_store() {
 # That refusal is correct — the archive must not claim a measurement it does not have. But the hooks
 # were written for an estate that has run every migration and holds every table, so on a deployment
 # whose `public` schema has three tables (no indox/tenancy layer, an n8n with zero credential rows)
-# the export died on the first fact and `bbox data export` was unusable — there was NO WAY to back
+# the export died on the first fact and `dgo data export` was unusable — there was NO WAY to back
 # that machine up. Two distinct causes, both fixed here and at the call sites:
 #
 #   1. a relation that does not exist  -> `absent` (this helper)

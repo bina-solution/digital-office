@@ -19,13 +19,13 @@ Every app brings its flows as `*.workflow.ts` files in its folder. **The code is
 
 | Command | What it does |
 |---|---|
-| `./bbox n8n status` | The flows, the activity and the health |
-| `./bbox n8n pull <app> <wfId>` | Copies one flow from n8n to the code. Do this first |
-| `./bbox n8n push <app> <wfId> --dry-run` | What an update would change |
-| `./bbox n8n push <app> <wfId>` | Updates n8n from the code, restarts the flow and reads it back. n8n itself is not restarted |
-| `./bbox n8n plan <app> <wfId>` | How to test the flow |
-| `./bbox n8n test <app> <wfId>` | Runs the flow for real, with all its effects |
-| `./bbox n8n exec list` | The runs, for diagnosis |
+| `./dgo n8n status` | The flows, the activity and the health |
+| `./dgo n8n pull <app> <wfId>` | Copies one flow from n8n to the code. Do this first |
+| `./dgo n8n push <app> <wfId> --dry-run` | What an update would change |
+| `./dgo n8n push <app> <wfId>` | Updates n8n from the code, restarts the flow and reads it back. n8n itself is not restarted |
+| `./dgo n8n plan <app> <wfId>` | How to test the flow |
+| `./dgo n8n test <app> <wfId>` | Runs the flow for real, with all its effects |
+| `./dgo n8n exec list` | The runs, for diagnosis |
 
 ## How to update a flow safely
 
@@ -46,7 +46,7 @@ The editor stands behind the office's sign-in, and behind n8n's own account. Onl
 ## What only the owner does
 
 - `push all` and `pull all`: they act on every flow, and `push all` also restarts n8n and the workers.
-- `./bbox n8n <app> unpush`, which deletes every flow of the app without asking, and restarts n8n.
+- `./dgo n8n <app> unpush`, which deletes every flow of the app without asking, and restarts n8n.
 - Every action that deletes or resets n8n's database.
 
 ## What does not work yet today

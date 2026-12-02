@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ui-map.sh — capture the whole platform UI into ONE map image + coverage (bbox ui-map).
+# ui-map.sh — capture the whole platform UI into ONE map image + coverage (dgo ui-map).
 #
 # The single, consolidated platform-capture pipeline, run byte-for-byte the same locally and in
 # CI (no per-environment branches):
@@ -10,14 +10,14 @@
 #   report.py      host    → coverage summary + JUnit + markdown
 #   compose_map.py host    → ui-map.png + index.html   the one big image
 #
-# Reads a RUNNING stack (bring it up with `bbox run` first). Env overrides:
+# Reads a RUNNING stack (bring it up with `dgo run` first). Env overrides:
 #   UI_DATA          data dir (default data/ui-map)          UI_ARTIFACTS   output dir (default ci-artifacts)
 #   UI_MAP_SHARDS    parallel shards (default 4; 32-core CI takes 8+)
 #   UI_MAP_APPS      app list (default: the first-party eight currently enabled — see
 #                    run_capture.sh's APPS= for why my-docs is excluded while disabled)
 #   UI_MAP_SKIP_SEED 1 to skip seeding (already seeded)      UI_MAP_GATE    1 to exit non-zero on misses
 #   UI_MAP_PROFILE   view profile: mobile|tablet|desktop (default from view-profiles.yaml).
-#                    Also settable as `bbox ui-map --profile mobile`. Artifacts for a non-default
+#                    Also settable as `dgo ui-map --profile mobile`. Artifacts for a non-default
 #                    profile land in <artifacts>/ui-map/<profile>/ so profiles never overwrite
 #                    each other and CI can publish all three from one matrix.
 set -uo pipefail
@@ -65,7 +65,7 @@ say "view profile: ${UI_MAP_PROFILE}"
 SHOTS="${ART}/screenshots-ui"
 mkdir -p "${DATA}/output/ui" "${ART}" "${SHOTS}"
 
-CONSOLE="$(cn console)"; [ -n "$CONSOLE" ] || die "console container not running — 'bbox run' first"
+CONSOLE="$(cn console)"; [ -n "$CONSOLE" ] || die "console container not running — 'dgo run' first"
 
 # The browser reaches the console DIRECTLY on its own port via a host-resolver rule (run_capture.sh),
 # so the base URL is always console.localhost:<port> regardless of the real public domain — the same
@@ -74,7 +74,7 @@ CPORT="${UI_CONSOLE_PORT:-$(docker inspect "$CONSOLE" --format '{{range $p,$_ :=
 CPORT="${CPORT:-8000}"
 if [ -n "${UI_STORAGE_STATE:-}" ] || [ -n "${UI_CONSOLE_URL:-}" ]; then
   [ -n "${UI_STORAGE_STATE:-}" ] && [ -n "${UI_CONSOLE_URL:-}" ] \
-    || die "UI_STORAGE_STATE and UI_CONSOLE_URL go together (a session from \`bbox flow-qa-session\`, and the office's real console host)"
+    || die "UI_STORAGE_STATE and UI_CONSOLE_URL go together (a session from \`dgo flow-qa-session\`, and the office's real console host)"
   # through the edge, signed in (DGO-1813, run_capture.sh): the office's REAL console, as a person reaches it
   UI_CONSOLE_HOST="${UI_CONSOLE_URL#https://}"; UI_CONSOLE_HOST="${UI_CONSOLE_HOST#http://}"
   printf '{"CONSOLE_BASE_URL":"%s"}\n' "${UI_CONSOLE_HOST%/}" > "${DATA}/ui-env.json"

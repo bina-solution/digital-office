@@ -49,8 +49,11 @@ def signed(office, user="owner", secret=None, ts=None):
 
 # ── what may be asked: the allow-list, word by word ───────────────────────────────────────────────────────────────
 v = door.validate
-check("an exact verb of the list is a job", v({"name": "bbox", "args": {"verb": ["dgo", "link", "status"]}})[0]
-      == ["dgo", "link", "status"])
+check("an exact verb of the list is a job", v({"name": "bbox", "args": {"verb": ["link", "status"]}})[0]
+      == ["link", "status"])
+# cli-103: an office on the release before still asks by the alias dgo-extend had then, and is answered for one release
+check("…and the link's former form is one too, for an office not yet updated",
+      v({"name": "bbox", "args": {"verb": ["dgo", "link", "status"]}})[0] == ["dgo", "link", "status"])
 check("a {ref} placeholder takes a work item's id", v({"name": "bbox", "args": {"verb": ["project-pln", "tasks", "show",
                                                                                        "DGO-1797"]}})[0] is not None)
 for name, body in [
@@ -92,7 +95,7 @@ for p in (STATE / "door" / "queue").glob("*.json"):                       # a cl
 
 # ── the worker: the checkout's bbox, its own process group, its timeout, a clean environment, a bounded log ───────
 repo = Path(tempfile.mkdtemp(prefix="door-repo-"))
-(repo / "bbox").write_text("#!/usr/bin/env bash\n"
+(repo / "dgo").write_text("#!/usr/bin/env bash\n"
                            "echo \"args: $*\"\n"
                            "env | grep -c CI_SECRET_PLANTED | sed 's/^/planted: /'\n"
                            "echo \"heavy: ${BBOX_HEAVY:-}\"\n"
@@ -101,9 +104,9 @@ repo = Path(tempfile.mkdtemp(prefix="door-repo-"))
                            "  status) exit 0 ;;\n"
                            "  computers) exit 3 ;;\n"
                            "  ci-runner) (sleep 30 & echo $! > \"$PWD/child.pid\"; wait) ; exit 0 ;;\n"
-                           "  dgo) head -c 5000 /dev/zero | tr '\\0' 'z'; exit 0 ;;\n"
+                           "  link|dgo) head -c 5000 /dev/zero | tr '\\0' 'z'; exit 0 ;;\n"
                            "esac\n")
-os.chmod(repo / "bbox", 0o755)
+os.chmod(repo / "dgo", 0o755)
 
 
 def ask_and_run(argv, office="macbook", jobs=None):
@@ -155,7 +158,7 @@ check("a job past its timeout ends «timeout», exit 124, within seconds", out["
 check("…and its whole process group is gone (a child it started too)", not alive, pid)
 check("…and its log says why it stopped", "the job's timeout" in (STATE / "door" / "jobs" / jid / "log").read_text())
 door.LOG_MAX = 1000
-jid, out = ask_and_run(["dgo", "link", "status"])
+jid, out = ask_and_run(["link", "status"])
 size = (STATE / "door" / "jobs" / jid / "log").stat().st_size
 check("a job's log is bounded, and says it was cut", size < 1200 and "the log was cut" in
       (STATE / "door" / "jobs" / jid / "log").read_text(), size)
@@ -231,7 +234,7 @@ settled = door.recover(STATE)
 check("a worker that starts again settles the jobs it had claimed and not finished: failed, said in the log",
       settled == len(claimed_not_run) >= 1 and all(door._read(STATE / "door" / "jobs" / n / "state.json")["state"]
                                                    == "failed" for n in claimed_not_run), (settled, claimed_not_run))
-# the app's own CLI (`./bbox ci-runner door …`) against this server, with the worker running beside it
+# the app's own CLI (`./dgo ci-runner door …`) against this server, with the worker running beside it
 import contextlib  # noqa: E402
 import io  # noqa: E402
 
@@ -295,9 +298,9 @@ who, code, why = server.door_caller("127.0.0.1", {"x-dgo-office": "macbook", "x-
 check("a malformed claim is refused before the vault is asked", who is None and code == 403 and asked_vault == [],
       (code, asked_vault))
 server._secrets = saved
-check("a job's environment names the engine's socket, so bbox never starts an engine of its own",
+check("a job's environment names the engine's socket, so dgo never starts an engine of its own",
       door._env("/x")["BBOX_DOCKER_SOCK"] == "/var/run/docker.sock")
-check("…and names the engine itself (BBOX_DOCKER_HOST), so bbox never probes it and falls back — even when busy",
+check("…and names the engine itself (BBOX_DOCKER_HOST), so dgo never probes it and falls back — even when busy",
       door._env("/x").get("BBOX_DOCKER_HOST") == "unix:///var/run/docker.sock")
 # the reader's test gaps, each a case
 check("a job id is anchored at both ends: a longer string around a real id is no job",

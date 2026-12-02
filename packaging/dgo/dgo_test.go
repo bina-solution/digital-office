@@ -27,7 +27,7 @@ func checkout(t *testing.T) string {
 	}
 	must(os.MkdirAll(filepath.Join(root, "platform", "manager"), 0o755))
 	must(os.WriteFile(filepath.Join(root, "platform", "manager", "reconcile.py"), []byte("# the compiler\n"), 0o644))
-	must(os.WriteFile(filepath.Join(root, "bbox"), []byte("#!/usr/bin/env bash\n"), 0o755))
+	must(os.WriteFile(filepath.Join(root, "dgo"), []byte("#!/usr/bin/env bash\n"), 0o755))
 	hooks := filepath.Join(root, "apps", "indox", "hooks")
 	must(os.MkdirAll(filepath.Join(hooks, "__pycache__"), 0o755))
 	for _, f := range []string{"test", "doc-trace.py", "accept.mjs", "seed.sh", "test.py"} {
@@ -48,14 +48,19 @@ func TestTheCheckoutIsFoundFromAnywhereBelowIt(t *testing.T) {
 		t.Fatalf("findRoot(%s) = %q, %v; want %q", deep, got, err, root)
 	}
 	if _, err := findRoot(t.TempDir()); err == nil {
-		t.Fatal("a directory with no compiler and no bbox above it is not a checkout")
+		t.Fatal("a directory with no compiler and no dgo above it is not a checkout")
 	}
 	// one file alone is not an office
 	half := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(half, "platform", "manager"), 0o755)
 	_ = os.WriteFile(filepath.Join(half, "platform", "manager", "reconcile.py"), []byte(""), 0o644)
 	if _, err := findRoot(half); err == nil {
-		t.Fatal("a compiler without bbox is not a checkout")
+		t.Fatal("a compiler without dgo (or bbox) is not a checkout")
+	}
+	// a checkout on code from before cli-102 has the command as bbox only: this binary may be newer than its office
+	_ = os.WriteFile(filepath.Join(half, "bbox"), []byte("#!/usr/bin/env bash\n"), 0o755)
+	if got, err := findRoot(filepath.Join(half, "platform")); err != nil || got != half {
+		t.Fatalf("a checkout with the compiler and bbox (older code) is one: findRoot = %q, %v; want %q", got, err, half)
 	}
 }
 
@@ -541,11 +546,11 @@ func TestBeChildShadowsNoAppAndNoBboxVerb(t *testing.T) {
 			}
 		}
 	}
-	bbox, err := os.ReadFile(filepath.Join(root, "bbox"))
+	cmd, err := os.ReadFile(filepath.Join(root, "dgo")) // the command's file (bbox is its alias since cli-102)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(bbox), "be-child)") || strings.Contains(string(bbox), "be-child|") {
-		t.Error("bbox has a verb be-child: `dgo be-child` would shadow it")
+	if strings.Contains(string(cmd), "be-child)") || strings.Contains(string(cmd), "be-child|") {
+		t.Error("dgo's dispatcher has a verb be-child: the native `dgo be-child` would shadow it")
 	}
 }

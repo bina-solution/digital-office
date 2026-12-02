@@ -42,6 +42,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from flow_source import PREFIX as FLOW_PREFIX, SRC as FLOW_SRC, span_of as _flow_span
+from app_names import app_names
+from redact import redact_query, redact_query_string
 
 # ── Sentry/GlitchTip error reporting (platform standard) ──────────────────────────
 # Wired declaratively: glitchtip-push mints this service's project + deterministic DSN into
@@ -333,6 +335,7 @@ class SpanSource(NamedTuple):
     src: str          # the `src` published on every span from this endpoint
     key: str          # key in source_health (== src)
     buffer: int
+    office: str = ""  # a linked office's own «כל מקביל» (_linked_flow_sources), not an app of this office
 
 
 def _span_buffer(src: str) -> int:
@@ -406,7 +409,61 @@ def _build_span_sources() -> list[SpanSource]:
     return out
 
 
+# ── a linked office's event stream, as a lane of its own here (DGO-1885) ─────────────────────────
+# The owner, msg 946: «תדאג שיראו שם את כל האפלקציות כולל אתרים, פגישות, משימות». Sites, meetings and mail run
+# on vps1, not on the office he opens, so this office's streams never held them. Every linked office whose
+# «כל מקביל» the compiled registry lists (`remote.<office>.any-concurrency.json`, mounted at /registry) is
+# read through the link's door as the lane `flow.<office>`: that office's `flow` section, a row per app.
+# Nothing names an office here — a link added tomorrow is a lane at the next start.
+#   · the door answers `/api/spans?hours=`, never `?since=`: the delta is asked as a short window instead
+#     (`_fetch_span_source`), and a span that ended inside it is in it (RingStore.since);
+#   · its ids are another office's ids; _coerce_spans prefixes every id with its lane, so an app on both
+#     offices (computers, notifications) cannot overwrite the other's row;
+#   · /api/spans answers this lane from the ring, never through the link: a dead link must not hold the
+#     screen for SPAN_SOURCE_TIMEOUT_S.
+LINKED_FLOW_ENABLED = os.getenv("ENABLE_LINKED_FLOW", "1") not in _OFF
+REGISTRY_DIR = os.path.dirname(os.getenv("ANY_CONCURRENCY_APP_NAMES", "/registry/office.apps.json")) or "/registry"
+#: a door that refuses this office (401/403) is asked again only this often, not every 15 s
+LINKED_REFUSED_RETRY_S = max(60.0, float(os.getenv("LINKED_REFUSED_RETRY_S", "600") or 600))
+#: a linked lane is answered from the ring, so its seed is the screen's longest window («7 ימים»), not
+#: SPAN_SOURCE_SEED_H: a meeting on vps1 four days ago must be in the week he picks. Capped at that door's limit.
+LINKED_SEED_H = min(24 * 14, max(0.1, float(os.getenv("LINKED_SEED_H", "168") or 168)))
+
+
+def _seed_hours(source: "SpanSource") -> float:
+    return LINKED_SEED_H if source.office else SPAN_SOURCE_SEED_H
+
+
+def _linked_flow_sources(registry_dir: str = "") -> list[SpanSource]:
+    """One `flow.<office>` lane per linked office's «כל מקביל» in the compiled registry, sorted by office."""
+    if not LINKED_FLOW_ENABLED:
+        return []
+    folder = Path(registry_dir or REGISTRY_DIR)
+    out: list[SpanSource] = []
+    try:
+        files = sorted(folder.glob("remote.*.any-concurrency.json"))
+    except OSError:
+        return out
+    for path in files:
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        door, where = (doc.get("door"), doc.get("remote")) if isinstance(doc, dict) else (None, None)
+        if not isinstance(door, dict) or not isinstance(where, dict):
+            continue                            # read at import: one bad file must cost its lane, not the app
+        base = str(door.get("base") or "").rstrip("/")
+        office = str(where.get("office") or "")
+        src = _sanitise_src(f"{FLOW_SRC}.{office}") if office else ""
+        if not base.startswith(("http://", "https://")) or not src or src in {s.src for s in out}:
+            continue
+        out.append(SpanSource(f"{base}/api/spans?sources={FLOW_SRC}", src, src, _span_buffer(src), office))
+    return out
+
+
 SPAN_SOURCE_LIST = _build_span_sources()
+SPAN_SOURCE_LIST += [s for s in _linked_flow_sources() if s.src not in {x.src for x in SPAN_SOURCE_LIST}]
+_LINKED_KEYS = frozenset(s.key for s in SPAN_SOURCE_LIST if s.office)
 
 # ── n8n background lanes: the workers and task runners, DISCOVERED not declared ───────────────
 # The n8n containers are the one set that a CUSTOM_SOURCE_* declaration cannot describe. Every
@@ -648,7 +705,7 @@ def _parse_traefik_line(line: str) -> dict[str, Any] | None:
     router = m.group("router") or "(none)"
     # router name like "n8n-https@docker" -> service key
     svc = router.split("@", 1)[0] if router else "(none)"
-    path = m.group("path")
+    path = redact_query(m.group("path"))   # a credential's value never kept (redact.py)
     return {
         "id": f"tr:{end_ms}:{m.group('rcount')}",
         "src": "traefik",
@@ -665,7 +722,10 @@ def _parse_traefik_line(line: str) -> dict[str, Any] | None:
             "path": path,
             "router": router,
             "ip": m.group("ip"),
-            "ua": m.group("ua")[:120],
+            # Never the header (EXU-157): the edge keeps the User-Agent in its access log from 28.11 so the security
+            # app can tell a Telegram in-app browser from a person's own (it keeps only the family). A full
+            # User-Agent is a fingerprint and this view never needed it: it shows "-", as it always did.
+            "ua": "-",
         },
     }
 
@@ -719,7 +779,7 @@ class RingStore:
         return out
 
     async def close_stale_open(self, svc_suffix: str, ttl_ms: float,
-                               status: str = "unknown") -> list[dict[str, Any]]:
+                               status: str = "unknown", keep: frozenset[str] = frozenset()) -> list[dict[str, Any]]:
         """Close spans still open past their TTL, working from the STORE rather than from the
         tailer's `pending` map.
 
@@ -743,8 +803,8 @@ class RingStore:
             for it in self.items:
                 if it.get("e") is not None:
                     continue
-                if not str(it.get("svcid") or "").endswith(svc_suffix):
-                    continue
+                if not str(it.get("svcid") or "").endswith(svc_suffix) or it.get("id") in keep:
+                    continue                    # `keep`: still reported open by its producer this very pass
                 st = it.get("s")
                 if st is None or (now - float(st)) < ttl_ms:
                     continue
@@ -1024,6 +1084,47 @@ async def _discover_traefik_container(docker: aiodocker.Docker) -> str | None:
 #: N8N_LANES_STUCK_S (300) on purpose: one failed inspect must not make a quiet lane look stuck and re-attach.
 FOLLOW_ALIVE_S = float(os.environ.get("FOLLOW_ALIVE_S", "120"))
 
+# ── who is looking (DGO-2220) ──────────────────────────────────────────────────────────────────────────────────────
+# The pollers below ran at full speed for nobody: n8n's event log every 1.5 s, its database every 2 s, four apps'
+# span doors every 5 s (69,000 calls a day into bina-claude, bina-ds, INDOX and Plane), docker every 45 s. Nothing is
+# lost by slowing them: /api/spans reads n8n and the span doors for its whole window when asked, and every tail here
+# resumes from its cursor or byte offset. So a poller runs at its own pace while somebody looks — the screen's read
+# while it is shown (/api/spans?look=1) or a live socket, within VIEW_IDLE_AFTER_S — and at IDLE_POLL_S (or its own
+# slower pace) otherwise; the first look after a quiet spell wakes them at once.
+VIEW_IDLE_AFTER_S = float(os.environ.get("VIEW_IDLE_AFTER_S", "300"))
+IDLE_POLL_S = float(os.environ.get("IDLE_POLL_S", "60"))
+_last_view = [time.monotonic()]            # the boot counts as looked at: the first passes run at their own pace
+_view_wake: asyncio.Event | None = None    # made in the running loop on first use
+
+
+def _watched() -> bool:
+    hub = getattr(getattr(app, "state", None), "hub", None) if "app" in globals() else None
+    return bool(hub and hub.clients) or time.monotonic() - _last_view[0] < VIEW_IDLE_AFTER_S
+
+
+def _saw_viewer() -> None:
+    """Somebody looks now: the pollers go back to their own pace, the ones asleep at once."""
+    idle = not _watched()
+    _last_view[0] = time.monotonic()
+    if idle and _view_wake is not None:
+        _view_wake.set()
+
+
+async def _pace(active_s: float, idle_s: float = IDLE_POLL_S) -> None:
+    """Sleep a poller's interval: its own while watched, max(own, idle_s) while not — woken by a viewer."""
+    global _view_wake
+    if _watched():
+        await asyncio.sleep(active_s)
+        return
+    if _view_wake is None:
+        _view_wake = asyncio.Event()
+    if _view_wake.is_set():
+        _view_wake.clear()
+    try:
+        await asyncio.wait_for(_view_wake.wait(), timeout=max(active_s, idle_s))
+    except asyncio.TimeoutError:
+        pass
+
 
 async def _follow_alive(container, health: dict[str, Any]) -> None:
     """While a log follow is attached, its source stays ok for as long as the container RUNS — a quiet log is not a
@@ -1033,7 +1134,7 @@ async def _follow_alive(container, health: dict[str, Any]) -> None:
     containers ran for days (DGO-2111, root 19). `last_event` still says when a line last came; a container that
     stops running, or cannot be read, marks the source not ok as before."""
     while True:
-        await asyncio.sleep(FOLLOW_ALIVE_S)
+        await asyncio.sleep(FOLLOW_ALIVE_S)   # not paced: it must stay under N8N_LANES_STUCK_S, idle or not
         try:
             info = await asyncio.wait_for(container.show(), 30)   # bounded, as custom_log_loop bounds its get
         except asyncio.CancelledError:
@@ -1571,7 +1672,7 @@ def _parse_custom_line(line: str, src: str = "", idp: str = "at") -> dict[str, A
             "code": code,
             "method": method,
             "path": path,
-            "query": j.get("query"),
+            "query": redact_query_string(j.get("query")),
             "ip": j.get("client_ip"),
             "ua": (j.get("user_agent") or "")[:120],
             "bytes": j.get("response_bytes"),
@@ -1711,7 +1812,12 @@ def _coerce_spans(payload: Any, src: str) -> list[dict[str, Any]]:
 async def _fetch_span_source(source: SpanSource, session: aiohttp.ClientSession | None = None,
                              *, hours: float | None = None,
                              since_ms: int | None = None) -> list[dict[str, Any]]:
-    """One GET against an app's span endpoint. `hours` = window, `since_ms` = delta."""
+    """One GET against an app's span endpoint. `hours` = window, `since_ms` = delta (a linked office's door
+    knows no `since`: it is asked for the window from `since_ms` to now)."""
+    if source.office:                           # capped: after a long outage the window is a seed again, and
+        if hours is None:                       # never past what that door accepts (le=24*14, else 422 forever)
+            hours = min(LINKED_SEED_H, max(0.01, (time.time() * 1000 - int(since_ms or 0)) / 3_600_000))
+        hours = min(hours, 24 * 14)
     params = ({"hours": f"{hours:g}"} if hours is not None
               else {"since": str(int(since_ms or 0))})
     timeout = aiohttp.ClientTimeout(total=SPAN_SOURCE_TIMEOUT_S)
@@ -1738,24 +1844,44 @@ async def span_pull_loop(store: RingStore, broadcast, health: dict[str, Any],
     """
     seeded = False
     cursor_ms = 0
+    swept = 0.0
     async with aiohttp.ClientSession() as session:
         while True:
             try:
                 asked_at_ms = int(time.time() * 1000)
                 rows = await (_fetch_span_source(source, session, since_ms=cursor_ms) if seeded
-                              else _fetch_span_source(source, session, hours=SPAN_SOURCE_SEED_H))
+                              else _fetch_span_source(source, session, hours=_seed_hours(source)))
                 new = await store.upsert_many(rows) if rows else []
+                # another office's bar whose end it filed late (its own restart) falls outside every later
+                # window: closed as `unknown` after FLOW_OPEN_TTL_S, as this office's own flow lane does
+                # — but never a bar that office still reports open in this very answer (it would reopen next poll)
+                if source.office and time.monotonic() - swept >= FLOW_SCAN_S:
+                    swept = time.monotonic()
+                    new += await store.close_stale_open("", FLOW_OPEN_TTL_S * 1000,
+                                                        keep=frozenset(r["id"] for r in rows if r.get("e") is None))
                 cursor_ms = max(0, asked_at_ms - int(SPAN_SOURCE_OVERLAP_S * 1000))
                 if not seeded:
                     seeded = True
-                    print(f"[{source.src}] seeded {len(rows)} span(s) over {SPAN_SOURCE_SEED_H:g}h "
+                    print(f"[{source.src}] seeded {len(rows)} span(s) over {_seed_hours(source):g}h "
                           f"from {source.url}")
                 _mark_source(health, True, event=bool(new))
                 if new:
                     await broadcast({"type": "delta", "rows": new})
-                await asyncio.sleep(SPAN_SOURCE_POLL_S)
+                await _pace(SPAN_SOURCE_POLL_S)
             except asyncio.CancelledError:
                 raise
+            except aiohttp.ClientResponseError as exc:
+                if not (source.office and exc.status in (401, 403)):
+                    _mark_source(health, False, repr(exc))
+                    print(f"[{source.src}] span pull failed ({source.url}): "
+                          f"{type(exc).__name__}: {exc!r}; retry in 15s")
+                    await asyncio.sleep(15)
+                    continue
+                # a link whose door does not let this office in is a fact, not a fault to retry every 15 s
+                _mark_source(health, False, f"the door of {source.office} refuses this office ({exc.status})")
+                print(f"[{source.src}] the door of {source.office} refuses this office ({exc.status}); "
+                      f"asked again in {LINKED_REFUSED_RETRY_S:g}s")
+                await asyncio.sleep(LINKED_REFUSED_RETRY_S)
             except Exception as exc:
                 _mark_source(health, False, repr(exc))
                 print(f"[{source.src}] span pull failed ({source.url}): "
@@ -1898,7 +2024,7 @@ async def n8n_lanes_loop(
                 raise
             except Exception as exc:
                 print(f"[{N8N_LANES_SRC}] scan failed: {type(exc).__name__}: {exc!r}")
-            await asyncio.sleep(N8N_LANES_SCAN_S)
+            await _pace(N8N_LANES_SCAN_S, 300)
     finally:
         for t in tails.values():
             t.cancel()
@@ -2116,6 +2242,10 @@ async def n8n_task_log_loop(store: RingStore, broadcast, health: dict[str, Any],
                              f"no event log under {N8N_EVENTLOG_DIR} (is the n8n volume mounted?)")
             else:
                 _mark_source(health, True, event=bool(rows))
+            # the tasks its TTL closes are written WITH this pass: they were appended after the write and lost, so
+            # the ring kept them open until the backstop below closed them as «unknown» instead of «error» (DGO-2228)
+            if not (first_pass and pending):
+                rows.extend(_trim())
             if rows:
                 new = await store.upsert_many(rows)
                 if new:
@@ -2125,7 +2255,6 @@ async def n8n_task_log_loop(store: RingStore, broadcast, health: dict[str, Any],
                 # never published (see above), so dropping them is silent and correct.
                 pending.clear()
             first_pass = False
-            rows.extend(_trim())
             # Backstop that survives a tracer restart -- `_trim` can only close what is still in
             # `pending`, and a restart empties it while the published open spans remain in the ring.
             stale = await store.close_stale_open("/tasks", N8N_TASKS_TTL_S * 1000.0)
@@ -2136,7 +2265,7 @@ async def n8n_task_log_loop(store: RingStore, broadcast, health: dict[str, Any],
         except Exception as exc:
             _mark_source(health, False, repr(exc))
             print(f"[{N8N_LANES_SRC}] task log error: {type(exc).__name__}: {exc!r}")
-        await asyncio.sleep(N8N_TASKS_POLL_S)
+        await _pace(N8N_TASKS_POLL_S)
 
 
 # -- webhook: HTTP ingest endpoint for any app --------------------------------
@@ -2489,7 +2618,7 @@ async def _n8n_live_tail(app: FastAPI) -> None:
     cursor = datetime.now(timezone.utc)
     try:
         while True:
-            await asyncio.sleep(POLL_INTERVAL_S)
+            await _pace(POLL_INTERVAL_S)
             now = datetime.now(timezone.utc)
             since_dt = datetime.fromtimestamp(now.timestamp() - 24 * 3600, tz=timezone.utc)
             try:
@@ -2549,8 +2678,10 @@ async def healthz() -> dict[str, Any]:
             # one entry per extra custom source — each has its own `source_details` entry too, so
             # hooks/verify can tell "not configured" from "broke" without special-casing a name.
             **{cs.key: bool(app.state.source_health[cs.key]["ok"]) for cs in EXTRA_CUSTOM_SOURCES},
-            # one entry per app-served span lane, same contract as the custom lanes above
-            **{ss.key: bool(app.state.source_health[ss.key]["ok"]) for ss in SPAN_SOURCE_LIST},
+            # one entry per app-served span lane, same contract as the custom lanes above — a linked
+            # office's lane is not this app's health (a laptop asleep, a door that refuses): see `linked`
+            **{ss.key: bool(app.state.source_health[ss.key]["ok"]) for ss in SPAN_SOURCE_LIST
+               if not ss.office},
             # one entry per DISCOVERED n8n container (`n8n-bg:worker-1`, …) — the set changes
             # with the worker set, so this is read from the live registry, not from config.
             **{k: bool((app.state.source_health.get(k) or {}).get("ok"))
@@ -2562,7 +2693,9 @@ async def healthz() -> dict[str, Any]:
             **({CUSTOM_ALIAS: bool(app.state.source_health["custom"]["ok"])} if CUSTOM_ALIAS else {}),
         },
         "source_details": {k: v for k, v in app.state.source_health.items()
-                           if k not in ("wa", CUSTOM_ALIAS)},
+                           if k not in ("wa", CUSTOM_ALIAS) and k not in _LINKED_KEYS},
+        # each linked office's lane (DGO-1885): whether its door answered — the link's fact, not a fault here
+        "linked": {ss.key: app.state.source_health[ss.key] for ss in SPAN_SOURCE_LIST if ss.office},
         "redis": app.state.redis is not None,
         "n8n_url": N8N_URL,
     }
@@ -2595,7 +2728,10 @@ _spans_making: dict[tuple, asyncio.Lock] = {}
 async def get_spans(
     hours: float = Query(24, ge=0.01, le=24 * 14),
     sources: str = Query(DEFAULT_SOURCES),
+    look: int = Query(0),
 ) -> Response:
+    if look:                                    # only the screen, shown, says somebody looks (raphael's 15-min read,
+        _saw_viewer()                           # the CLI and a hidden tab do not: they still get the whole window)
     src_set = {s.strip() for s in sources.split(",") if s.strip()}
     key = (f"{hours:g}", ",".join(sorted(src_set)), _spans_written[0])
     async with _spans_making.setdefault(key, asyncio.Lock()):
@@ -2646,6 +2782,9 @@ async def _spans_now(hours: float, src_set: set[str]) -> list[dict[str, Any]]:
         if ss.src not in src_set:
             continue
         store = app.state.span_stores.get(ss.src)
+        if ss.office:                           # another office's lane: from the ring, never through the link
+            out.extend(store.since(since_ms) if store is not None else [])
+            continue
         try:
             out.extend(await _fetch_span_source(ss, hours=hours))
         except Exception as exc:
@@ -2707,6 +2846,7 @@ async def get_queue() -> dict[str, Any]:
 @app.websocket("/ws")
 async def ws_live(ws: WebSocket) -> None:
     await ws.accept()
+    _saw_viewer()                               # before the socket counts: the pollers asleep are woken
     await app.state.hub.add(ws)
     try:
         # initial seed: send a hello
@@ -2916,6 +3056,13 @@ async def close_span(
     if new:
         await app.state.hub.broadcast({"type": "delta", "rows": new})
     return updated
+
+
+@app.get("/api/names")
+async def get_names() -> dict[str, str]:
+    """Every app's own name, {id: name}, from the compiled registry (app_names.py) — the screen names a lane or a
+    row it holds no word of its own for by this, never by its raw id (DGO-1885)."""
+    return app_names()
 
 
 @app.get("/api/sources")

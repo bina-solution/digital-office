@@ -6,7 +6,7 @@
 # tables` exit 139, and the host-level tunnel to the MacBook died on it). Written by bookworm's nft 1.0.6, the
 # same tables list cleanly there (measured the same day, in a throwaway namespace), and every newer nft reads an
 # older one's (Ubuntu 24.04's 1.0.9 reads them on the MacBook's engine).
-FROM python:3.12-slim-bookworm
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 
 WORKDIR /app
 

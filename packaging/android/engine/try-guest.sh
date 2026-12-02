@@ -4,9 +4,9 @@
 # an x86 host, and none for an app on a phone), the same edge forward (127.0.0.1:8080 → the guest's 80), in a
 # throwaway container (Docker is the one thing it needs on the host: no sudo, nothing installed there).
 # Says how long each stage took — the disk unpacked, the guest's boot, the office's bring-up, the edge's
-# first answer — and the console's last line every 10 minutes. Done when bbox run in
+# first answer — and the console's last line every 10 minutes. Done when dgo run in
 # the guest said "up." AND the edge answers (the edge alone cannot tell: sign-in answers 302 for every host
-# before the console behind it is ready); failed when bbox came up with problems or «NOT up», the office's service
+# before the console behind it is ready); failed when dgo came up with problems or «NOT up», the office's service
 # fails, QEMU exits, or GUEST_WAIT seconds pass (default 4 h). A first boot every time: the disk is unpacked afresh (checked
 # against dgo-guest-arm64.img.xz.sha256 when it is there) unless GUEST_REUSE=1.
 # The guest's console is in <dir>/console.log; the disk is <dir>/guest.img (sparse, 24 GB apparent).
@@ -73,7 +73,7 @@ while kill -0 "${q}" 2>/dev/null && [ $(( $(date +%s) - t0 )) -lt "${WAIT}" ]; d
     case "${seen}" in *"|${mark}|"*) continue ;; esac
     if line="$(grep -a -m1 "${mark}" /g/console.log 2>/dev/null)"; then
       say "console: $(printf "%s" "${line}" | tr -d "\r" | sed "s/\x1b\[[0-9;]*m//g" | cut -c1-200)"; seen="${seen}|${mark}|"
-      # only a clean "up." is up: bbox exits 0 with problems too (DGO-995), so systemd says Finished then
+      # only a clean "up." is up: dgo exits 0 with problems too (DGO-995), so systemd says Finished then
       case "${mark}" in "up. check health") up=1 ;; esac
     fi
   done
@@ -81,7 +81,7 @@ while kill -0 "${q}" 2>/dev/null && [ $(( $(date +%s) - t0 )) -lt "${WAIT}" ]; d
     say "THE OFFICE CAME UP WITH PROBLEMS — what the office service said in the guest:"
     reported; office_said; kill "${q}" 2>/dev/null || true; exit 1
   fi
-  # the ending bbox run gives a fatal problem (DGO-995): exit 3, «NOT up:» — and the office unit in the guest fails
+  # the ending dgo run gives a fatal problem (DGO-995): exit 3, «NOT up:» — and the office unit in the guest fails
   if grep -aqs "NOT up:" /g/console.log; then
     say "THE OFFICE IS NOT UP (a fatal problem, DGO-995) — what the office service said in the guest:"
     reported; office_said; kill "${q}" 2>/dev/null || true; exit 1
@@ -103,7 +103,7 @@ while kill -0 "${q}" 2>/dev/null && [ $(( $(date +%s) - t0 )) -lt "${WAIT}" ]; d
     200|301|302|303)
       [ -n "${edge}" ] || { say "the edge answers: HTTP ${code} on console.localhost:8080"; edge=1; }
       if [ -n "${up}" ]; then
-        say "THE OFFICE IS UP: bbox run said so in the guest, and the edge answers HTTP ${code}"
+        say "THE OFFICE IS UP: dgo run said so in the guest, and the edge answers HTTP ${code}"
         # A fresh forward-auth office printed its first-run link (DGO-1090): it must open the form that
         # makes the owner — the phone opens it as its first screen. The code itself stays out of this log.
         link=$(grep -ao "\[forward-auth\] first run: open http://signin.localhost:8080/setup?[^ ]*" /g/console.log | tail -n 1 | sed "s/.* open //" | tr -d "\r")

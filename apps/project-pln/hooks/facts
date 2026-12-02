@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #: the facts a copy of this app is checked against — ONE list, read by backup, restore and verify
 #
-# facts   — invoked by hooks/backup and hooks/restore (and by `bbox export --verify`), never by hand.
+# facts   — invoked by hooks/backup and hooks/restore (and by `dgo export --verify`), never by hand.
 #
 # One file because a restore is judged by comparing what `backup` printed with what `restore` prints,
 # key by key: two lists of the same queries are two lists that drift, and a fact only one side emits

@@ -148,7 +148,7 @@ class LiveVolumes(unittest.TestCase):
 
 
 class TheSweep(unittest.TestCase):
-    """inventory_steps: the verdicts and the UNCLAIMED list the screen and `bbox data view --gaps-only` show."""
+    """inventory_steps: the verdicts and the UNCLAIMED list the screen and `dgo data view --gaps-only` show."""
 
     def setUp(self):
         self.saved = (INV._docker, INV.all_apps, INV.project_name, INV.live_databases, INV.live_redis,

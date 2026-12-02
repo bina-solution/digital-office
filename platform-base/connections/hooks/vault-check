@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+#: vault-check — is the own vault really encrypted, by which key, and is anything beside it readable
+#
+# vault-check — `./dgo connections vault-check`
+#
+# The owner (2026-11-09): «תוודא שזה באמת מוצפן בפנים … לפי הסטנדרטים הכי גבוהים שיש לאחסון של סודות».
+# The answer has to be something he can RUN, and it has to be readable by a person who is not going to
+# open a docstring: the vault's size and mode, that the file really is a Fernet token, WHICH KEY opens
+# it and whether that key is the public development one (the state that makes a copy of the file
+# enough), whether an old key is still accepted, how many entries and audit lines it holds, and how
+# the broker's grant log is protected. Never the key, never a secret value.
+#
+# READ-ONLY: it asks the running service for its own report (`GET /api/vault/check`), so the app is the
+# only reader of its own vault — exactly the rule the whole plane is built on. An office whose
+# connections container is not up gets a sentence saying so, not an empty answer.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"   # say, colors, running, read_env_value, DN
+
+C="connections-${DN}"
+if ! running "${C}"; then
+  say "${cr}connections is not running — start it: ./dgo apps enable connections${c0}"
+  exit 2
+fi
+
+# The report is the app's own (`vault_report()` in app.py), asked of the RUNNING service over its route: the app is
+# the only process that opens the vault. An `import app` in an exec'd process ran the module's start — the re-key
+# under CONNECTIONS_ROOT_KEY_OLD — a second time, beside the server's own (the second reader of DGO-2412).
+raw="$(docker exec "${C}" python3 -c '
+import json, os, sys, urllib.error, urllib.request
+url = "http://localhost:" + os.environ.get("PORT", "8990") + "/api/vault/check"
+try:
+    with urllib.request.urlopen(url, timeout=20) as r:
+        print(json.dumps(json.load(r), ensure_ascii=False))
+except urllib.error.HTTPError as e:
+    print("HTTP %s: %s" % (e.code, e.read().decode("utf-8", "replace")[:200]), file=sys.stderr)
+    sys.exit(1)
+except (urllib.error.URLError, OSError) as e:
+    print("no answer: %s" % (e,), file=sys.stderr)
+    sys.exit(1)
+' 2>&1)" || { say "${cr}vault-check: the app did not answer:${c0}"; printf '%s\n' "${raw}" | tail -3; exit 1; }
+
+printf '%s' "${raw}" | python3 -c '
+import json, sys
+# No backslash inside an f-string expression: before Python 3.12 that is a SyntaxError (the HP host has 3.10), and
+# this formatter never printed there (the second reader of DGO-2412). Values are bound first, then printed.
+try:
+    r = json.load(sys.stdin)
+except ValueError:
+    print("vault-check: the app answered something that is not its report", file=sys.stderr)
+    sys.exit(1)
+yes = lambda flag, a, b: a if flag else b
+mode = oct(r.get("mode") or 0)[2:].rjust(3, "0")
+path, size = r.get("path"), r.get("bytes", 0)
+exists = yes(r.get("exists"), "כן", "לא")
+fernet = yes(r.get("fernet"), "כן", "לא")
+public_word = yes(r.get("key_is_public"), "כן — זה מצב שצריך לתקן", "לא (מפתח פרטי מ-.env)")
+old_word = yes(r.get("old_key_set"), "עדיין מתקבל", "אין")
+entries, audits = r.get("entries", 0), r.get("audit_entries", 0)
+print(f"  קובץ הכספת      {path}")
+print(f"  קיים             {exists}  ·  {size} בתים  ·  הרשאה {mode}")
+print(f"  טוקן Fernet      {fernet}")
+print(f"  מפתח ציבורי      {public_word}")
+print(f"  מפתח קודם        {old_word}")
+print(f"  ערכים בכספת      {entries}  ·  רשומות ביקורת {audits}")
+g = r.get("grant_log") or {}
+if g.get("exists"):
+    gmode = oct(g.get("mode") or 0)[2:].rjust(3, "0")
+    print(f"  יומן הרשאות      הרשאה {gmode}")
+for sentence in r.get("sentences") or []:
+    print(f"  ⚠ {sentence}")
+public = r.get("key_is_public")
+print()
+if public:
+    print("המסקנה: הכספת מוצפנת, אבל במפתח שכתוב בקוד — כל מי שמחזיק את הקובץ יכול לפתוח אותו.")
+    print("        להחליף מפתח: CONNECTIONS_ROOT_KEY חדש, הישן ב-CONNECTIONS_ROOT_KEY_OLD, ואז ./dgo apps enable connections")
+    sys.exit(3)
+print("המסקנה: הכספת מוצפנת ב-AES-128-CBC + HMAC במפתח פרטי מ-.env. עותק של הקובץ בלי .env חסר תועלת;")
+print("        עותק של .env פותח הכל — ולכן .env הוא הקובץ שצריך לשמור כמו סוד.")
+'

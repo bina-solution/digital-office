@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: recordings [--json] — every Zoom recording this office has seen and where it stands (Zoom still writing, waiting for «פגישות», in «פגישות», failed):  ./dgo meet-zoom recordings
+# Pipes the app's own CLI (apps/meet-zoom/cli.py) into its container (../where.sh).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+mz_cli recordings "$@"

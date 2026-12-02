@@ -7,11 +7,11 @@ needs, never a list of everything the office can or cannot do (DGO-948, the owne
 ## Verbs
 
 ```bash
-./bbox ops list [<group>]          # every operative, and where it runs: here, via a linked office, nowhere
-./bbox ops find "<request>"        # the operatives a request needs, best first
-./bbox ops find "<request>" --show # … and the best one whole, ready to follow
-./bbox ops show <id>               # one operative
-./bbox ops check                   # every operative is well formed (also test_ops.py)
+./dgo ops list [<group>]          # every operative, and where it runs: here, via a linked office, nowhere
+./dgo ops find "<request>"        # the operatives a request needs, best first
+./dgo ops find "<request>" --show # … and the best one whole, ready to follow
+./dgo ops show <id>               # one operative
+./dgo ops check                   # every operative is well formed (also test_ops.py)
 ```
 
 ## An operative
@@ -32,11 +32,11 @@ inputs: {ref: "the item, e.g. DGO-123", text: "the comment"}
 reaches_people: false                   # true: it sends something a person receives
 check: 'the command prints "commented on DGO-<n>"'
 ---
-1. `./bbox project-pln tasks comment <ref> --comment "<text>" --as azaria`
+1. `./dgo project-pln tasks comment <ref> --comment "<text>" --as azaria`
 2. Say it was added, with the item's ref — or the error exactly as printed.
 ```
 
-Rules (`bbox ops check`):
+Rules (`dgo ops check`):
 - `id`, `title`, `when` and `check` are required.
 - The file is named after its id.
 - An id is unique across the office.
@@ -54,9 +54,9 @@ Where it runs is computed, never written:
 - **here:** its app is enabled in `platform.state.yaml`;
 - **via `<office> (<alias>)`:** a linked office publishes the app, as named in
   `.generated/registry/remote.<office>.<alias>.json`. The steps then use
-  `./bbox remote <office> <alias> <path>`, the way `mail.send` does for mail on vps1;
+  `./dgo remote <office> <alias> <path>`, the way `mail.send` does for mail on vps1;
 - **not reachable** otherwise. An operative whose steps work only where its app runs says `link: false`
-  (`bbox b42` drives the local browser; a linked office that publishes browser42 serves its live view,
+  (`dgo b42` drives the local browser; a linked office that publishes browser42 serves its live view,
   not its CLI). It is then reachable only here.
 
 ## Matching a request
@@ -144,7 +144,7 @@ What the relay (`apps/bina-ds/tools/llm-routes.mjs`) mends on the way, so a reci
 ## The DGO benchmark
 
 ```bash
-./bbox ops bench <provider> <model> [<case-id>…]     # e.g. dgo-ollama-portable-ubuntu gemma4:e2b
+./dgo ops bench <provider> <model> [<case-id>…]     # e.g. dgo-ollama-portable-ubuntu gemma4:e2b
 ```
 
 Each case in `bench/cases.json` runs as a new session of «עזריה · מקומי» on that model. The office's
@@ -185,5 +185,5 @@ with them for it. Before each case the runner reads the agent's sessions:
 
 1. Run the command it will contain, for real, on the office (and over a link if it can run there).
 2. Write the file next to its app, with the requests people really make in `when`.
-3. Run `./bbox ops check` and `python3 apps/operatives/test_ops.py`. Add the request to the test's
+3. Run `./dgo ops check` and `python3 apps/operatives/test_ops.py`. Add the request to the test's
    cases when it is one people make.

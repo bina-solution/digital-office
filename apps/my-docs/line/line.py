@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """line — the business's client documents in ONE house style, from data (DGO-1454).
 
-    bbox my-docs line <data.json> [<out.pdf> | <folder>/] [--html] [--drive "/folder/"]
+    dgo my-docs line <data.json> [<out.pdf> | <folder>/] [--html] [--drive "/folder/"]
 
 The owner, meeting exu102 (2026-11-08): «בכללי צריך לייצר קו של מסמכים שאנחנו שולחים ללקוחות». A document is
 DATA — the customer, what is offered, the items and their sums, the clauses — and this file is its one design:
@@ -23,7 +23,7 @@ The PDF is rendered by the first renderer that WORKS, in order: WeasyPrint (the 
 Chromium of this machine (DGO_CHROME, Playwright's chrome-headless-shell, Google Chrome, chromium on the PATH), the
 Chromium of the office's browser42 image in a throwaway, named container (what `bbox` gets on the MacBook, whose
 hooks run in the engine's guest). `--html` writes the HTML only; `--drive "/folder/"` then puts the PDF into the
-office's drive (`bbox drive put`).
+office's drive (`dgo drive put`).
 
 Text in the data is text: it is escaped. Three marks are read in it: **bold**, `{_}` a blank line to fill by hand,
 `{__}` a wide one. The running header and the page title get the plain text (no marks), CSS-escaped.
@@ -506,7 +506,7 @@ def render(page: str, out: str):
     return "", ("; ".join(tried) if tried else "no WeasyPrint, no Chromium, no browser42 image (DGO_CHROME names one)")
 
 
-USAGE = 'line: bbox my-docs line <data.json> [<out.pdf> | <folder>/] [--html] [--drive "/folder/"]'
+USAGE = 'line: dgo my-docs line <data.json> [<out.pdf> | <folder>/] [--html] [--drive "/folder/"]'
 
 
 def main(argv) -> int:
@@ -562,7 +562,7 @@ def main(argv) -> int:
         return 1
     print(f"line: pdf {out} ({os.path.getsize(out)} bytes, {made})")
     if drive:
-        put = subprocess.run([os.path.join(REPO, "bbox"), "drive", "put", out, drive], capture_output=True, text=True)
+        put = subprocess.run([os.path.join(REPO, "dgo"), "drive", "put", out, drive], capture_output=True, text=True)
         print((put.stdout + put.stderr).strip())
         if put.returncode != 0:
             print("line: the PDF is written, but the drive did not take it", file=sys.stderr)

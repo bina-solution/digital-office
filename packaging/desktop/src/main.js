@@ -18,6 +18,12 @@ const local = require('./local');
 const words = require('./ui/i18n');
 
 app.enableSandbox();
+// No page of the app uses Web Bluetooth (offices.js mayGrant grants it to nobody), and macOS asks the person about
+// Bluetooth as soon as a page reads the adapter's state: the API is not there at all (DGO-2520).
+app.commandLine.appendSwitch('disable-blink-features', 'WebBluetooth');
+// A packaged app never runs with Chromium's remote debugging: any program of this user could start it so and read
+// every office's session through the port (DGO-2520).
+if (app.isPackaged && ['remote-debugging-port', 'remote-debugging-pipe'].some((s) => app.commandLine.hasSwitch(s))) app.exit(1);
 if (!app.requestSingleInstanceLock()) app.exit(0);
 
 const UI = path.join(__dirname, 'ui');
@@ -30,8 +36,12 @@ let pendingLink = null;      // a dgo:// link that came before the window (macOS
 let win, tray, rail, welcome;
 let settingsFile;
 const views = new Map();     // origin → the office's WebContentsView
-const state = { offices: [], current: null, adding: false, bounds: null, toldTray: false };
-const live = { running: false, starting: false, dgo: null };
+const state = { offices: [], current: null, adding: false, bounds: null, toldTray: false, setup: '' };
+// the office on this computer: running/starting as before, and the installer's run (DGO-2510) — its phase, its bar,
+// when it began, what stopped it, the first administrator's link its run printed, and the folder it lives in
+const live = { running: false, starting: false, dgo: null, installing: false, failed: null, phase: '', pct: 0,
+  startedAt: 0, dir: '', checks: null };
+let notice = null;           // the «ready» notice: held, or macOS may lose its click with the object
 const badges = new Map();
 let quitting = false;
 
@@ -39,7 +49,12 @@ let quitting = false;
 function load() {
   try {
     const s = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
-    state.offices = (s.offices || []).filter((o) => O.isOfficeOrigin(o.origin));
+    // a Mac kept «this computer» at :80 until 0.3.7, where its office never was (it is on :8080): moved, never doubled
+    const here = (o) => (O.labelOf(o.origin).local && o.origin !== local.ORIGIN ? { ...o, origin: local.ORIGIN } : o);
+    const kept = (s.offices || []).filter((o) => O.isOfficeOrigin(o.origin)).map(process.platform === 'darwin' ? here : (o) => o);
+    state.offices = kept.filter((o, i) => kept.findIndex((x) => x.origin === o.origin) === i);
+    if (process.platform === 'darwin' && s.current && O.labelOf(s.current).local) s.current = local.ORIGIN;
+    state.setup = typeof s.setup === 'string' ? s.setup : '';
     state.current = state.offices.some((o) => o.origin === s.current) ? s.current : state.offices[0]?.origin || null;
     state.bounds = s.bounds || null;
     state.toldTray = !!s.toldTray;
@@ -47,7 +62,8 @@ function load() {
 }
 
 function save() {
-  const s = { offices: state.offices, current: state.current, bounds: state.bounds, toldTray: state.toldTray };
+  const s = { offices: state.offices, current: state.current, bounds: state.bounds, toldTray: state.toldTray,
+    setup: state.setup || '' };   // the first administrator's page, kept until it has been opened (an app restart keeps it)
   fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
   fs.writeFileSync(`${settingsFile}.tmp`, JSON.stringify(s, null, 2));
   fs.renameSync(`${settingsFile}.tmp`, settingsFile);
@@ -103,6 +119,9 @@ function harden(ses, scope) {
   ses.setPermissionRequestHandler((wc, permission, cb, details) =>
     cb(O.mayGrant(permission, details.requestingUrl || wc.getURL(), scope)));
   ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => O.mayGrant(permission, requestingOrigin, scope));
+  // spelling: macOS checks it itself; on Windows and Linux Electron would download Hunspell dictionaries from Google,
+  // for every page of the session — a meeting's own window included (DGO-2520)
+  if (process.platform !== 'darwin') ses.setSpellCheckerEnabled(false);
   // a meeting's «share screen»: the system's own picker where there is one (macOS 15+); elsewhere the person chooses
   // the screen, or cancels — never shared without being asked
   ses.setDisplayMediaRequestHandler(async (request, callback) => {
@@ -136,12 +155,28 @@ function guard(wc, scope) {
   wc.setWindowOpenHandler(({ url }) => {
     if (O.inScope(url, scope)) {
       return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: iconPath(256),
-        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } } };
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
+          spellcheck: process.platform === 'darwin' } } };
     }
     if (O.mayOpenOutside(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   wc.on('did-create-window', (child) => guard(child.webContents, scope));
+  // WebRTC through the default route only, with no host candidates for the LAN: a meeting's media goes to the office's
+  // own bridge (P2P is off, apps/meet/web/custom-config.js), so no office page needs the local network — yet the app,
+  // hidden after a meeting, made macOS ask for it (2026-11-25, DGO-2520).
+  wc.setWebRTCIPHandlingPolicy('default_public_interface_only');
+  // A page that holds its unload («leave the meeting?», a form not saved) is asked about, never obeyed in silence:
+  // Electron cancels the close without a word, and a window that will not close is an app that will not quit. Quit
+  // itself is not asked again (mayQuit asked already): a «stay» there would cancel the quit after the app's own window
+  // was already closed.
+  wc.on('will-prevent-unload', (e) => {
+    if (quitting) return e.preventDefault();
+    const owner = BrowserWindow.fromWebContents(wc) || win;
+    const choice = dialog.showMessageBoxSync(owner, { type: 'question', message: t.leaveTitle, detail: t.leaveText,
+      buttons: [t.leave, t.stay], defaultId: 0, cancelId: 1, noLink: true });
+    if (choice === 0) e.preventDefault();      // leave: the page's beforeunload is overruled
+  });
 }
 
 function officeView(origin) {
@@ -151,7 +186,9 @@ function officeView(origin) {
   harden(ses, scope);
   const v = new WebContentsView({ webPreferences: {
     session: ses, preload: path.join(__dirname, 'preload-office.js'),
-    sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, spellcheck: true,
+    sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true,
+    // macOS checks spelling itself; on Windows and Linux Electron would download Hunspell dictionaries from Google
+    spellcheck: process.platform === 'darwin',
   } });
   guard(v.webContents, scope);
   v.webContents.on('page-title-updated', (_e, title) => { if (state.current === origin && !state.adding) win.setTitle(title); });
@@ -241,39 +278,150 @@ function addMode(on = true) {
 }
 
 function showWindow() {
+  cancelHide();
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
 }
 
-// ── the office on this computer ───────────────────────────────────────────────────────────────────────────────────
-function localOut() {
-  return { running: live.running, starting: live.starting, installed: !!live.dgo, origin: local.ORIGIN };
+// On macOS the window leaves full screen before it hides: a full-screen window that is hidden leaves its own Space
+// behind, black, and the app looks as if it never closed (the owner, 2026-11-25: "on closing it does not close, the
+// screen just goes black", DGO-2520). Hidden once it has left (about 0.7 s), or after 3 s if macOS never says so; a
+// window opened again meanwhile stays open. Windows and Linux hide at once, as before.
+let cancelHide = () => {};
+function hideWindow() {
+  cancelHide();
+  if (process.platform !== 'darwin' || !win.isFullScreen()) return win.hide();
+  const left = () => { cancelHide(); if (!win.isDestroyed()) win.hide(); };
+  const timer = setTimeout(left, 3000);
+  cancelHide = () => { clearTimeout(timer); win.removeListener('leave-full-screen', left); cancelHide = () => {}; };
+  win.on('leave-full-screen', left);
+  win.setFullScreen(false);
 }
+
+// ── the office on this computer ───────────────────────────────────────────────────────────────────────────────────
+const installedHere = () => !!live.dgo || local.installedAt(live.dir);
+
+// The computer's checks are measured when the first screen asks and after a run ends — not on every line of a run
+// (statfs, the cpus and the memory on the main thread, once per line, was the second reader's finding).
+function freshChecks() { live.checks = local.checks({ dir: live.dir }); return live.checks; }
+function localOut() {
+  const c = live.checks || freshChecks();
+  return { running: live.running, starting: live.starting, installing: live.installing, installed: installedHere(),
+    failed: live.failed, phase: live.phase, pct: live.pct, startedAt: live.startedAt, origin: local.ORIGIN,
+    checks: c.checks, canInstall: c.canInstall, macTools: c.macTools };
+}
+// what the tray shows changes with the state, not with the percentage: it is rebuilt only then (a rebuilt menu closes
+// on macOS while it is open); the screen hears a run's progress at most every 400 ms
+let trayWas = '';
+function sendLocal() {
+  welcome.webContents.send('dgo:local-state', localOut());
+  const now = `${live.installing}|${live.starting}|${live.running}|${installedHere()}`;
+  if (now !== trayWas) { trayWas = now; refreshTray(); }
+}
+let soon = null;
+const sendLocalSoon = () => { if (!soon) soon = setTimeout(() => { soon = null; sendLocal(); }, 400); };
+const sendLine = (line) => welcome.webContents.send('dgo:local-line', line);
 
 async function pollLocal() {
   const was = live.running;
   live.running = await local.running(ask);
   if (live.running !== was) {
-    if (live.running) live.starting = false;
-    welcome.webContents.send('dgo:local-state', localOut());
+    if (live.running) { live.starting = false; live.failed = null; }   // an office that answers is no failure any more
+    sendLocal();
     broadcast();
   }
 }
 
-async function startLocal() {
-  if (!live.dgo || live.starting || live.running) return localOut();
-  live.starting = true;
-  welcome.webContents.send('dgo:local-state', localOut());
-  local.start(live.dgo, (line) => welcome.webContents.send('dgo:local-line', line)).then(async (code) => {
-    welcome.webContents.send('dgo:local-line', `dgo run → ${code}`);
-    if (code === 0) await local.comesUp(ask);   // «starting» lasts until the office answers as one: a minute at most
-    live.starting = false;
-    await pollLocal();
-    welcome.webContents.send('dgo:local-state', localOut());   // a failed start brings its button back, too
-    broadcast();
-  });
+// Asked every 15 s while the window is on screen, every 5 min while it is hidden — only the tray's line needs it then.
+// It was every 15 s for as long as the app ran, window or not (DGO-2520). An install or a start asks on its own.
+let pollTimer = null;
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  if (quitting || !win || win.isDestroyed()) return;   // the app is going: nothing more to ask
+  pollTimer = setTimeout(async () => {
+    try {
+      if (!quitting && !win.isDestroyed()) await pollLocal();
+    } finally {
+      schedulePoll();                                   // one failed question never ends the asking
+    }
+  }, win.isVisible() ? 15000 : 300000);
+}
+
+/** The end of an install or a start: the office answers as one (a fresh engine takes minutes), then everything is told. */
+async function settle(r, during) {
+  if (r.ok) {
+    live.phase = 'start'; live.pct = Math.max(live.pct, 92); sendLocal();
+    if (!(await local.comesUp(ask, { tries: 150, gapMs: 4000 }))) {      // up to 10 minutes after dgo run said up
+      r = { ok: false, phase: 'start', reason: 'the office did not answer in 10 minutes' };
+      sendLine(`✗ ${r.reason}`);
+    }
+  }
+  clearTimeout(soon); soon = null;
+  live.installing = false; live.starting = false;
+  live.failed = r.ok ? null : { phase: r.phase, reason: r.reason, during };
+  if (r.ok) live.pct = 100;
+  freshChecks();
+  await pollLocal();
+  if (live.running) live.failed = null;                                  // it ended badly, and answers all the same
+  sendLocal();
+  broadcast();
+  if (r.ok && !win.isFocused() && Notification.isSupported()) {          // done while the window was away
+    notice = new Notification({ title: t.ready, body: during === 'install' ? t.readyText : t.startedText, icon: iconPath(192) });
+    notice.on('click', () => { showWindow(); openLocal(); });
+    notice.show();
+  }
+}
+
+/** «Install»: the office on this computer, by the app itself — the version's public tree and `./dgo run` (DGO-2510). */
+function installLocal() {
+  if (live.installing || live.starting || live.running) return localOut();
+  if (!local.SUPPORTED.has(process.platform)) { shell.openExternal(local.INSTALL_URL); return localOut(); }
+  Object.assign(live, { installing: true, failed: null, phase: 'check', pct: 0, startedAt: Date.now() });
+  state.setup = ''; save();
+  sendLocal();
+  local.install({
+    version: app.getVersion(), dir: live.dir, onLine: sendLine,
+    onPhase: (phase, pct) => { live.phase = phase; live.pct = pct; sendLocalSoon(); },
+  }).then((r) => { if (r.setup) { state.setup = r.setup; save(); } return settle(r, 'install'); },
+    (e) => settle({ ok: false, phase: live.phase, reason: String(e && e.message || e) }, 'install'));
   return localOut();
+}
+
+async function startLocal() {
+  if (live.starting || live.running || live.installing || !installedHere()) return localOut();
+  Object.assign(live, { starting: true, failed: null, phase: 'engine', pct: 15, startedAt: Date.now() });
+  sendLocal();
+  const onLine = (line) => {
+    sendLine(line);
+    const link = local.setupLink(line); if (link && !state.setup) { state.setup = link; save(); }
+    const p = local.phaseOf(line);
+    if (p && local.PHASES.indexOf(p) > local.PHASES.indexOf(live.phase)) {
+      live.phase = p; live.pct = Math.max(live.pct, { office: 45, start: 88 }[p] || 0); sendLocalSoon();
+    }
+  };
+  // the office this app installed starts from its own folder; only with none there, a `dgo` on the PATH (a developer's)
+  const code = local.installedAt(live.dir) ? await local.startIn(live.dir, onLine) : await local.start(live.dgo, onLine);
+  sendLine(`run → ${code}`);
+  await settle(code === 0 ? { ok: true } : { ok: false, phase: live.phase, reason: `run ended with ${code}` }, 'start');
+  return localOut();
+}
+
+/** «Open the office»: this computer's office in the window — at its first administrator's page, while there is one. */
+function openLocal() {
+  connect(local.ORIGIN);
+  if (state.setup && O.inScope(state.setup, O.scopeOf(local.ORIGIN))) {
+    open(local.ORIGIN, state.setup);
+    state.setup = ''; save();                     // opened once, in the office's own window: from here it is the office's
+  } else if (state.setup) { state.setup = ''; save(); }                  // not this office's page: never opened
+}
+
+/** Quitting while the office is being installed stops the run with the app: asked first (the second reader). */
+function mayQuit() {
+  if (!(live.installing || live.starting) || !win) return true;
+  const choice = dialog.showMessageBoxSync(win, { type: 'warning', buttons: [t.keepInstalling, t.quitAnyway],
+    defaultId: 0, cancelId: 0, message: t.quitWhileInstalling, detail: t.quitWhileInstallingDetail });
+  return choice === 1;
 }
 
 // ── the tray, the menu, links into the app ───────────────────────────────────────────────────────────────────────
@@ -292,11 +440,11 @@ function refreshTray() {
       checked: o.origin === out.current, click: () => { showWindow(); open(o.origin); },
     })),
     ...(out.offices.length ? [{ type: 'separator' }] : []),
-    { label: `${t.thisComputer}: ${live.running ? t.trayOn : t.trayOff}`, enabled: false },
-    ...(!live.running && live.dgo ? [{ label: t.start, click: startLocal }] : []),
+    { label: `${t.thisComputer}: ${live.installing ? t.trayInstalling : live.starting ? t.trayStarting : live.running ? t.trayOn : t.trayOff}`, enabled: false },
+    ...(!live.running && !live.installing && !live.starting && installedHere() ? [{ label: t.start, click: startLocal }] : []),
     { label: `${t.addOffice}…`, click: () => { showWindow(); addMode(); } },
     { type: 'separator' },
-    { label: t.quit, click: () => { quitting = true; app.quit(); } },
+    { label: t.quit, click: () => { if (!mayQuit()) return; quitting = true; app.quit(); } },
   ]));
   const total = [...badges.values()].reduce((a, b) => a + b, 0);
   tray.setToolTip(total ? `${t.title} (${total})` : t.title);
@@ -346,9 +494,10 @@ shellHandle('dgo:connect', (origin) => connect(origin));
 shellHandle('dgo:open', (origin) => open(origin));
 shellHandle('dgo:add', () => addMode());
 shellHandle('dgo:back', () => addMode(false));
-shellHandle('dgo:local-status', () => localOut());
+shellHandle('dgo:local-status', () => { if (!live.installing && !live.starting) freshChecks(); return localOut(); });
 shellHandle('dgo:local-start', () => startLocal());
-shellHandle('dgo:local-install', () => shell.openExternal(local.INSTALL_URL));
+shellHandle('dgo:local-install', () => installLocal());
+shellHandle('dgo:local-open', () => openLocal());
 
 // ── IPC: an office's page (preload-office.js) ────────────────────────────────────────────────────────────────────
 ipcMain.on('office:badge', (e, n) => {
@@ -385,9 +534,17 @@ app.on('second-instance', (_e, argv) => {
 app.on('select-client-certificate', (e, _wc, _url, _list, callback) => { e.preventDefault(); callback(); });
 app.on('open-url', (e, link) => { e.preventDefault(); if (win) deepLink(link); else pendingLink = link; });
 app.on('activate', () => win && showWindow());
-app.on('before-quit', () => { quitting = true; });
+app.on('before-quit', (e) => {
+  // Cmd+Q, the Dock's Quit, the system's log-out: while the office is being installed, asked first (the tray's Quit
+  // asked already and set `quitting`)
+  if (!quitting && !mayQuit()) { e.preventDefault(); return; }
+  quitting = true;
+});
 
 app.whenReady().then(() => {
+  // names are resolved by the system (getaddrinfo), as every other app's are: its DNS settings, its VPN, its filters —
+  // Chromium's own resolver sent the queries to the router itself (DGO-2520)
+  app.configureHostResolver({ enableBuiltInResolver: false });
   t = words(app.getPreferredSystemLanguages()[0] || app.getLocale());
   lang = t.dir === 'rtl' ? 'he' : 'en';
   app.setAppUserModelId('il.co.digital-office.desktop');
@@ -396,6 +553,7 @@ app.whenReady().then(() => {
   probeSession = session.fromPartition('probe', { cache: false });
   load();
   live.dgo = local.findDgo();
+  live.dir = local.officeDir();
 
   const b = state.bounds;
   const onScreen = b && screen.getAllDisplays().some((d) => {
@@ -421,7 +579,7 @@ app.whenReady().then(() => {
     save();
     if (quitting || process.platform === 'darwin' && !tray) return;
     e.preventDefault();                       // the office keeps its notices: the window hides, the tray stays
-    win.hide();
+    hideWindow();
     if (!state.toldTray && process.platform !== 'darwin' && Notification.isSupported()) {
       state.toldTray = true;
       save();
@@ -429,7 +587,8 @@ app.whenReady().then(() => {
     }
   });
   pollLocal();
-  setInterval(pollLocal, 15000);
+  schedulePoll();
+  win.on('show', () => { pollLocal(); schedulePoll(); });
   const link = pendingLink || process.argv.find((a) => a.startsWith('dgo://'));
   if (link) deepLink(link);
 });

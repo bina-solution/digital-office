@@ -2,17 +2,17 @@
 #: join — offices that join this one by DECLARATION, and this office's own declared join (join_api.py).
 #
 #   On the office that is JOINED (it has a link door: DGO_LINK_HOST):
-#   ./bbox dgo join                          # the door, the requests waiting, the invites, who joined
-#   ./bbox dgo join approve <office|id> [use|serve|both]
-#   ./bbox dgo join refuse  <office|id>
-#   ./bbox dgo join invite  <office> [--reusable] [--direction use|serve|both] [--ttl 7d|24h|0]
+#   ./dgo link join                          # the door, the requests waiting, the invites, who joined
+#   ./dgo link join approve <office|id> [use|serve|both]
+#   ./dgo link join refuse  <office|id>
+#   ./dgo link join invite  <office> [--reusable] [--direction use|serve|both] [--ttl 7d|24h|0]
 #                                            # prints the invite ONCE: put it in the other office's
 #                                            # environment as DGO_JOIN=… (it is a key — treat it as one)
-#   ./bbox dgo join revoke  <invite id>
+#   ./dgo link join revoke  <invite id>
 #
 #   On the office that JOINS (it declares DGO_JOIN):
-#   ./bbox dgo join status                   # waiting / joined / refused, and the fingerprint to compare
-#   ./bbox dgo join again                    # forget the last join and ask again now
+#   ./dgo link join status                   # waiting / joined / refused, and the fingerprint to compare
+#   ./dgo link join again                    # forget the last join and ask again now
 set -uo pipefail
 # Hebrew sentences come back from the app: a Windows shell needs the io encoding said (G10).
 export PYTHONIOENCODING=utf-8
@@ -104,16 +104,16 @@ for oid, j in (me.get("joined") or {}).items():
       case "${a}" in
         --replace) REPLACE=true ;;
         use|serve|both) DIRECTION="${a}" ;;
-        *) echo "usage: bbox dgo join approve <office|request id> [use|serve|both] [--replace]" >&2; exit 2 ;;
+        *) echo "usage: dgo link join approve <office|request id> [use|serve|both] [--replace]" >&2; exit 2 ;;
       esac
     done
-    [ -n "${REF}" ] || { echo "usage: bbox dgo join approve <office|request id> [use|serve|both] [--replace]" >&2; exit 2; }
+    [ -n "${REF}" ] || { echo "usage: dgo link join approve <office|request id> [use|serve|both] [--replace]" >&2; exit 2; }
     api POST "/api/join/${REF}/approve" "{\"direction\":\"${DIRECTION}\",\"replace\":${REPLACE}}" | say '
 print("approved %s (%s), %s - it completes the pairing on its next pass" % (d["office"], d["fingerprint"], d["direction"]))'
     ;;
   refuse)
     REF="${2:-}"
-    [ -n "${REF}" ] || { echo "usage: bbox dgo join refuse <office|request id>" >&2; exit 2; }
+    [ -n "${REF}" ] || { echo "usage: dgo link join refuse <office|request id>" >&2; exit 2; }
     api POST "/api/join/${REF}/refuse" | say 'print("refused %s" % d["office"])'
     ;;
   invite)
@@ -145,11 +145,11 @@ for i in d.get("invites") or []:
     ;;
   revoke)
     IID="${2:-}"
-    [ -n "${IID}" ] || { echo "usage: bbox dgo join revoke <invite id>" >&2; exit 2; }
+    [ -n "${IID}" ] || { echo "usage: dgo link join revoke <invite id>" >&2; exit 2; }
     api DELETE "/api/invite/${IID}" | say 'print("revoked %s" % d["invite"]["id"])'
     ;;
   again)
     api POST /api/join/again | say 'print("asking again now")'
     ;;
-  *) echo "usage: bbox dgo join [list|status|approve|refuse|invite|invites|revoke|again]" >&2; exit 2 ;;
+  *) echo "usage: dgo link join [list|status|approve|refuse|invite|invites|revoke|again]" >&2; exit 2 ;;
 esac

@@ -1,10 +1,10 @@
-"""domain-internic — the InterNIC provider app (ai/context/provider-apps.md).
+"""domain-internic — the InterNIC provider app (context/dgo/provider-apps.md).
 
 The generic `domains` app organises the office's domains; THIS app is the only place that knows how to
-talk to InterNIC. Its four channels (ai/context/build-your-first-app.md, «The four channels»):
+talk to InterNIC. Its four channels (context/dgo/build-your-first-app.md, «The four channels»):
 
   ui    the console tile /a/domain-internic/ (static/index.html): the session, the domains, a zone
-  cli   ./bbox domain-internic <verb> (hooks/ → cli.py, run inside this container)
+  cli   ./dgo domain-internic <verb> (hooks/ → cli.py, run inside this container)
   api   the domain-provider.v1 ops below, which the generic app and agents call
   flow  dgo:flow:domain-internic on the office redis: login.*, record.*, session.*
 
@@ -152,7 +152,7 @@ def healthz():
 
 def _provider_card() -> dict:
     """provider.json: what this app bridges, its kind (external | engine) and its access ladder, measured
-    (ai/context/provider-apps.md). A missing or broken card is an empty one, never a failed /ops."""
+    (context/dgo/provider-apps.md). A missing or broken card is an empty one, never a failed /ops."""
     try:
         return json.loads((Path(__file__).parent / "provider.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -270,7 +270,7 @@ async def api_records(request: Request):
     res = await run_in_threadpool(_safe, write_record, body)
     if body.get("_consent_dropped") and res.get("state") == "needs_verification":
         res = {**res, "how": "the first write of an action is consented at the office that runs domain-internic: "
-                             "./bbox domain-internic add-record … --consent \"<who>: <why>\""}
+                             "./dgo domain-internic add-record … --consent \"<who>: <why>\""}
     return res
 
 

@@ -1,0 +1,26 @@
+{
+  "size": "1080x1920",
+  "fade": 0.22,
+  "gif": 300,
+  "gif_fps": 10,
+  "gif_colors": 96,
+  "label": {"band_size": 50},
+  "parts": [
+    {"src": "/work/renders/dgo-2593-intro.mp4"},
+    {"src": "/work/captures/dgo-2593-main-flow.mp4", "from": 0.2, "to": 7.0,
+     "inset": {"scale": 0.86, "top": 56, "radius": 44, "bg": "#1b5e4a"},
+     "labels": [
+      {"text": "Unlock", "from": 0.25, "to": 1.7},
+      {"text": "Every app, one home", "from": 1.8, "to": 3.2},
+      {"text": "Ask Azaria, your AI agent", "from": 3.3, "to": 5.2},
+      {"text": "Back home with a swipe", "from": 5.3, "to": 6.6}
+    ]},
+    {"src": "/work/renders/dgo-2593-outro.mp4"}
+  ],
+  "dgo": {
+    "title": "DGO בעשר שניות — הקליפ של ה-README, מחדש בסטודיו",
+    "ref": "DGO-2593",
+    "request": "msg 1733 (the email «Two things costing digital-office installs»: a ten-second capture of the main flow under the README's title); remade inside the studio by msg 2088",
+    "source": "the public live demo https://digital-office.co.il/demo/pixel.html (simulated data, no sign-in), filmed by the studio's recorder as a Pixel 7, 540×960 at ×2, slow ×5; title cards by Remotion at 540×960"
+  }
+}

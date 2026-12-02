@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: apps — every app: its declared state and its running state (reads; `bbox apps enable|disable` writes):  ./bbox app-management apps
+#: apps — every app: its declared state and its running state (reads; `dgo apps enable|disable` writes):  ./dgo app-management apps
 # Pipes the app's own CLI (platform-base/app-management/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

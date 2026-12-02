@@ -34,7 +34,7 @@ How it fits together:
   - `hooks/prepare` removes the authentik proxy outpost this entry had before (`lan-outpost`); nothing is provisioned.
 
 ```bash
-./bbox lan-console prepare && ./bbox run lan-signin   # after LAN_ADDRESS, LAN_DOMAIN or LAN_PORT changes
+./dgo lan-console prepare && ./dgo run lan-signin   # after LAN_ADDRESS, LAN_DOMAIN or LAN_PORT changes
 cat data/lan/policy.json                       # open or closed, on which address, until when
 tail ~/.bbox/macos/console-door.log            # the door's open/closed lines
 ```

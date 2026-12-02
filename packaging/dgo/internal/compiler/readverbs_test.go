@@ -52,7 +52,20 @@ type answer struct {
 // (a message printed to stderr and exit 1), an exception into a traceback line and exit 1. One
 // process answers hundreds of command lines; TestTheDriverAnswersWhatReconcilePyAnswers shows that
 // it answers what `python3 reconcile.py …` answers.
-const driver = `import contextlib, io, json, os, sys
+const driver = `import contextlib, copy, io, json, os, sys
+import yaml
+# yaml.safe_load of a text is a function of that text alone: each distinct text is parsed once in this process
+# and every caller gets its own deep copy. reconcile.py re-reads the state and every app's compose in each of the
+# hundreds of calls, and PyYAML's pure-Python parse was most of the oracle's minutes (DGO-2511). A text that fails
+# is parsed again each time, so it raises as it did.
+_parse, _parsed = yaml.safe_load, {}
+def _safe_load(stream):
+    if not isinstance(stream, str):
+        return _parse(stream)
+    if stream not in _parsed:
+        _parsed[stream] = _parse(stream)
+    return copy.deepcopy(_parsed[stream])
+yaml.safe_load = _safe_load
 script = sys.argv[1]
 sys.path.insert(0, os.path.dirname(script))
 import reconcile

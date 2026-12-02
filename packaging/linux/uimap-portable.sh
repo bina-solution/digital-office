@@ -5,7 +5,7 @@
 #
 # WHY THE REPO IS NEEDED AND THE ARTIFACT IS NOT WRONG TO OMIT IT
 #
-# `bbox ui-map` is BUILD-side QA, not part of the product: it derives the denominator (every view the
+# `dgo ui-map` is BUILD-side QA, not part of the product: it derives the denominator (every view the
 # platform is supposed to have) from application SOURCE, then screenshots a running stack and reports
 # what it could not reach. stage-control deliberately ships only the runtime tree, so the artifact
 # has no source and no bbox — correctly, since a customer never screenshots their own platform.

@@ -1,6 +1,6 @@
 # image-store — «מאגר התמונות», the images a take pulls instead of building
 
-The images the line's proof built, by digest (DGO-2123; the design: `research_notes/CICD 2026-11/images.md`). A take
+The images the line's proof built, by digest (DGO-2123; the design: `context/private/research/CICD 2026-11/images.md`). A take
 that pulls them builds nothing: vps1 built batch 98 for ~8 minutes at load 26 on two cores. Shipped disabled.
 
 ## Two roles, one setting (`REGISTRY_ORIGIN_URL` in the office's `.env`)
@@ -18,13 +18,13 @@ only the layers it lacks. The link proxy streams a blob through; it never holds 
 
 ## How to operate it
 ```bash
-./bbox image-store status       # role, upstream, repositories, the space they hold (JSON)
+./dgo image-store status       # role, upstream, repositories, the space they hold (JSON)
 curl -s http://127.0.0.1:5055/v2/_catalog                # on the office's machine
 curl -s http://127.0.0.1:5055/v2/<service>/tags/list
 ```
 - A take pulls `127.0.0.1:5055/<service>@sha256:<digest>` for each digest the line's proof named
   (`refs/images/dgo-stable`), and tags it under the name the compose file gives the service. Then it runs
-  `BBOX_PREBUILT=1 bbox run`. Whatever it could not pull, it builds, as before.
+  `BBOX_PREBUILT=1 dgo run`. Whatever it could not pull, it builds, as before.
 - On the origin, space is given back by deleting digests older than the last green versions, then the registry's
   garbage collection. Never delete on a mirror: what it holds, it fetches again.
 

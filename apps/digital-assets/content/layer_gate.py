@@ -11,7 +11,7 @@ start before it (AGENTS.md rule 4: one perfect example, review, then the rest).
 LAYER 1 — the map (SEO · 1, seo-101…115). Every list is finished, dated and sourced, and has its place on the site:
   · a list kept as an index (content/index/<slug>.json): the file exists, has rows, every row has an https source and
     was verified within 91 days, and the index has its page (an entry in index/_indexes.json);
-  · a list kept as a file (ai/context/seo/…, research/…): the file exists, carries a date within 91 days and at
+  · a list kept as a file (context/dgo/seo/…, research/…): the file exists, carries a date within 91 days and at
     least one https source;
   · the project lists (assignments.yaml): every project has its facts row — licence, repository, sources, verified
     within 91 days — in content/index/open-source-business-apps.json.
@@ -42,8 +42,8 @@ DATE = re.compile(r"(?<!\d)(20\d\d-\d\d-\d\d)(?!\d)")
 
 #: layer 1, item by item: (key, work item, what, how it is kept, where)
 LAYER1 = [
-    ("seo-101", "DGO-667", "מפת הנושאים", "file", "ai/context/seo/topic-map.yaml"),
-    ("seo-102", "DGO-668", "מחקר הביטויים בעברית", "file", "ai/context/seo/keywords.yaml"),
+    ("seo-101", "DGO-667", "מפת הנושאים", "file", "context/dgo/seo/topic-map.yaml"),
+    ("seo-102", "DGO-668", "מחקר הביטויים בעברית", "file", "context/dgo/seo/keywords.yaml"),
     ("seo-103", "DGO-669", "35 פרויקטי הדגל ודף עובדות לכל אחד", "projects", "flagship"),
     ("seo-104", "DGO-670", "200 הפרויקטים ושורת עובדות לכל אחד", "projects", "projects"),
     ("seo-105", "DGO-671", "חברות כמונו שהצליחו", "file", "apps/digital-assets/research/startup-patterns.md"),
@@ -53,8 +53,8 @@ LAYER1 = [
     ("seo-109", "DGO-675", "קמעונאים עם קנייה אונליין", "index", "israeli-online-retailers"),
     ("seo-110", "DGO-676", "משרדי הממשלה ושירותיהם הדיגיטליים", "index", "gov-digital-services-for-business"),
     ("seo-111", "DGO-677", "משרדים פיזיים ושגרירויות", "index", "israel-physical-offices"),
-    ("seo-112", "DGO-678", "טבלת השמות ו-sameAs", "file", "ai/context/seo/names.yaml"),
-    ("seo-113", "DGO-679", "מבנה האתר והכתובות", "file", "ai/context/seo/site-structure.yaml"),
+    ("seo-112", "DGO-678", "טבלת השמות ו-sameAs", "file", "context/dgo/seo/names.yaml"),
+    ("seo-113", "DGO-679", "מבנה האתר והכתובות", "file", "context/dgo/seo/site-structure.yaml"),
     ("seo-114", "DGO-680", "ענן ותשתית", "index", "cloud-and-vps"),
     ("seo-115", "DGO-681", "מפת עולם ה-AI", "index", "ai-world-map"),
 ]

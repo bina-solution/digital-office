@@ -55,6 +55,44 @@ HE = {
 }
 
 
+#: A region inside a country, as an office's home (msg 1978, DGO-2619: «רק מישראל וטקסס במקרה של exf וexw»).
+#: Its ISO 3166-2 code is what the office writes (`US-TX`); the location database (DB-IP lite) names the region
+#: only in English, without a code, so the code is read as the name it gives. Only the United States' states for
+#: now, where an office's people are (exf, exw); another country's regions are a line here.
+REGIONS = {
+    "US": {
+        "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado",
+        "CT": "Connecticut", "DE": "Delaware", "DC": "District of Columbia", "FL": "Florida", "GA": "Georgia",
+        "HI": "Hawaii", "ID": "Idaho", "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas",
+        "KY": "Kentucky", "LA": "Louisiana", "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts",
+        "MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi", "MO": "Missouri", "MT": "Montana",
+        "NE": "Nebraska", "NV": "Nevada", "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico",
+        "NY": "New York", "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma",
+        "OR": "Oregon", "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina", "SD": "South Dakota",
+        "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont", "VA": "Virginia", "WA": "Washington",
+        "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming",
+    },
+}
+#: …and the Hebrew the owner reads, where the office has one; any other region keeps its English name
+REGIONS_HE = {"US-TX": "טקסס"}
+
+
+def split(code: str) -> tuple[str, str]:
+    """`IL` → ("IL", ""); `US-TX` → ("US", "Texas"), the region by the name the location database gives it;
+    ("", "") for anything that is neither a country nor a region this module knows."""
+    code = (code or "").strip().upper()
+    if len(code) == 2 and code.isalpha() and code.isascii():
+        return code, ""
+    cc, _, sub = code.partition("-")
+    region = REGIONS.get(cc, {}).get(sub, "")
+    return (cc, region) if region else ("", "")
+
+
+def valid(code: str) -> bool:
+    """A home an office may name: a two-letter country, or a region of REGIONS (`US-TX`)."""
+    return bool(split(code)[0])
+
+
 def flag(cc: str) -> str:
     """The country's flag: its two letters as regional indicators. '' for anything that is not two letters."""
     cc = (cc or "").upper()
@@ -64,6 +102,10 @@ def flag(cc: str) -> str:
 
 
 def name(cc: str) -> str:
-    """The country as the owner reads it: «🇿🇦 דרום אפריקה»; the code itself for one the table lacks."""
+    """The country as the owner reads it: «🇿🇦 דרום אפריקה»; the code itself for one the table lacks. A region
+    is its country and itself: «🇺🇸 ארצות הברית — טקסס»."""
     cc = (cc or "").upper()
+    country, region = split(cc)
+    if region:
+        return f"{name(country)} — {REGIONS_HE.get(cc, region)}"
     return " ".join(x for x in (flag(cc), HE.get(cc, cc)) if x)

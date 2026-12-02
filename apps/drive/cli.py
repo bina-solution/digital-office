@@ -323,7 +323,7 @@ def main(argv):
                   + (f" · {s['files']} files" if isinstance(s.get("files"), int) else "")
                   + (f" · {human(s['trash_used'])} in the trash" if s.get("trash_used") else ""))
         return 0
-    sys.exit(f"drive: unknown verb {verb!r} — `bbox drive help` lists them")
+    sys.exit(f"drive: unknown verb {verb!r} — `dgo drive help` lists them")
 
 
 if __name__ == "__main__":

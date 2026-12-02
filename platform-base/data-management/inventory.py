@@ -8,7 +8,7 @@ WHY THIS IS A MODULE AND NOT A SCRIPT
     Before this existed the inventory lived in a CLI script, and the frontend would have needed its
     own copy to render a page. Two copies of "what data exists" is exactly how a store goes missing
     from an archive nobody opens until the old machine is gone. So: the logic is here, the API
-    exposes it, and both the web UI and `bbox data view` are clients of that API.
+    exposes it, and both the web UI and `dgo data view` are clients of that API.
 
 WHAT IT READS
 
@@ -659,7 +659,7 @@ def inventory_steps(table_limit=40):
     """Yield (section, snapshot) after each section completes, cheapest first.
 
     inventory() below is this generator drained to the end, so the console's progressive view and
-    `bbox data view` run the SAME traversal. A second implementation for "the fast version" is
+    `dgo data view` run the SAME traversal. A second implementation for "the fast version" is
     exactly how two answers about what is backed up start to disagree.
     """
     o = {

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #: check the diagram sources with Archify's own validator — before they are committed
 #
-#   ./bbox archify validate            # every source in apps/archify/diagrams/
-#   ./bbox archify validate <name>     # one diagram (`app-move`, not the file name)
+#   ./dgo archify validate            # every source in apps/archify/diagrams/
+#   ./dgo archify validate <name>     # one diagram (`app-move`, not the file name)
 #
 # The same validator the gallery runs, with its own sentences — so "the card says it was not
 # rendered" is something an author finds out here, not after a push. Runs inside the app's
@@ -13,7 +13,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 . "${REPO_ROOT}/scripts/lib.sh"   # cn, say, colors
 
 C="$(cn archify)"
-[ -n "${C}" ] || { say "${cy}archify is not running here — switch it on (apps screen, or ./bbox apps enable archify && ./bbox run archify)${c0}"; exit 1; }
+[ -n "${C}" ] || { say "${cy}archify is not running here — switch it on (apps screen, or ./dgo apps enable archify && ./dgo run archify)${c0}"; exit 1; }
 
 docker exec -i -e ONLY="${1:-}" "${C}" node - <<'JS'
 const { execFileSync } = require("node:child_process");

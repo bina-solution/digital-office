@@ -35,8 +35,11 @@ function fakeApp(name, { signedIn = true, sessions = [] } = {}) {
     const m = /^\/v1\/sessions\/([^/]+)\/(messages|cancel)/.exec(req.url);
     if (m) {
       // as bina-claude does: a conversation that is not this app's is a 404, and nothing is driven
-      if (!state.sessions.some((s) => s.id === decodeURIComponent(m[1]))) return send(404, { error: "no such session", code: "no-session" });
-      return send(req.method === "POST" ? 202 : 200, req.method === "POST" ? { accepted: true } : { events: [] });
+      const s = state.sessions.find((x) => x.id === decodeURIComponent(m[1]));
+      if (!s) return send(404, { error: "no such session", code: "no-session" });
+      // a read says the context the session uses as bina-claude does (DGO-2575) — when the fake session gives one to say
+      return send(req.method === "POST" ? 202 : 200, req.method === "POST" ? { accepted: true }
+        : { events: [], ...("readContext" in s ? { context: s.readContext } : {}) });
     }
     return send(404, { error: "no" });
   });
@@ -176,6 +179,35 @@ await bareUi({ method: "GET", socket: { remoteAddress: "127.0.0.1" }, on() {}, h
 check(JSON.parse(rb.text).claudes.map((c) => [c.id, c.declared]), [["bina-claude", false]],
   "an office whose order has no bina-claude: declared false (the screen offers its install when it does not answer)");
 rmSync(bare, { recursive: true, force: true });
+
+// DGO-2575: the context a Claude conversation uses (the ring beside the run mode) passes from its app's door to the
+// screen — on its row, and on every read of it — as two counts, or null; anything else the door says is no ring
+const four = await fakeApp("four", { sessions: [
+  { id: "local_four-ok", title: "ok", updated_at: "2026-11-27T10:00:04Z", context: { used: 412003, window: 1000000 }, readContext: { used: 500000.4, window: 1000000 } },
+  { id: "local_four-x", title: "x", updated_at: "2026-11-27T10:00:03Z", context: { used: "x", window: 1000000 }, readContext: null },
+  { id: "local_four-zero", title: "zero", updated_at: "2026-11-27T10:00:02Z", context: { used: 5, window: 0 }, readContext: { used: 5, window: 0 } },
+  { id: "local_four-neg", title: "neg", updated_at: "2026-11-27T10:00:01Z", context: { used: -1, window: 1000000 } },
+  { id: "local_four-none", title: "none", updated_at: "2026-11-27T10:00:00Z" },
+] });
+const fourUi = createUi({ listSessions: async () => [], snapshotEvents: async () => [], prompt: async () => {}, rpc: async () => ({ groups: [] }),
+                          refreshList: () => {}, office, claudeApps: () => [{ id: "bina-claude", key: "", title: null, api: four.api, container: "c4" }],
+                          claudeToken: async (app) => `tok-${app.id}` });
+async function callFour(p) {
+  const res = { status: 0, text: "", writeHead(s) { this.status = s; }, end(t) { this.text = String(t || ""); }, write() {} };
+  const u = new URL(p, "http://x");
+  await fourUi({ method: "GET", socket: { remoteAddress: "127.0.0.1" }, on() {}, headers: { "x-test-signed-in": "owner", "sec-fetch-site": "same-origin" },
+                 async *[Symbol.asyncIterator]() {} }, res, u.pathname, u.searchParams);
+  return { status: res.status, data: JSON.parse(res.text || "null") };
+}
+const rows4 = (await callFour("/ui/sessions")).data.sessions;
+check(rows4.map((s) => [s.id, s.context]), [["local_four-ok", { used: 412003, window: 1000000 }], ["local_four-x", null], ["local_four-zero", null],
+                                            ["local_four-neg", null], ["local_four-none", null]],
+  "/ui/sessions: a row carries the door's context as two counts; a malformed one (a word, a window of 0, a negative count) or none is null");
+const read4 = async (id) => (await callFour(`/ui/sessions/${id}/messages?limit=50`)).data;
+check((await read4("local_four-ok")).context, { used: 500000, window: 1000000 }, "a read passes the context its door said with it, in whole tokens");
+check([(await read4("local_four-x")).context, (await read4("local_four-zero")).context], [null, null], "…null, and a malformed one, as null");
+check("context" in (await read4("local_four-neg")), false, "a door that says nothing with its read: nothing (the row keeps what it had)");
+four.server.close();
 
 for (const a of [one, two, three]) a.server.close();
 rmSync(office, { recursive: true, force: true });

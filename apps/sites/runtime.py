@@ -50,9 +50,25 @@ COMPOSE = "docker compose"
 DEFAULT_ROOT = os.environ.get("SITES_ROOT", "/opt/bina-sites")
 WEB_IMAGE = os.environ.get("SITES_WEB_IMAGE", "nginx:1.27-alpine")
 BUILD_IMAGE = os.environ.get("SITES_BUILD_IMAGE", "node:22-alpine")
+#: The office's shared network: its own name where it has one (an office beside another stack, .env
+#: BBOX_SHARED_NETWORK, handed to every container by the compiler — DGO-2368), else the default.
+OFFICE_NETWORK = os.environ.get("BBOX_SHARED_NETWORK") or "traefik-network"
+
+
+def edge_network(networks: list) -> str:
+    """Which of an edge's networks a site joins: the office's own name where the edge is on it (this office's
+    machine), else the default name (another office's machine), else the first that is not an edge's docker
+    door — `<project>_docker-api` is internal and shared with the socket proxy alone (DGO-1652), and the
+    engine lists networks sorted, so it is often first. Only when nothing else is there, the first."""
+    for want in (OFFICE_NETWORK, "traefik-network"):    # BBOX_SHARED_NETWORK's, then the default (DGO-2368)
+        if want in networks:
+            return want
+    return next((n for n in networks if not n.endswith("docker-api")), networks[0])
+
+
 DEFAULT_EDGE = {
     "provider": "traefik",
-    "network": "traefik-network",
+    "network": OFFICE_NETWORK,
     "certresolver": "myresolver",
     "http_entrypoint": "web",
     "https_entrypoint": "websecure",
@@ -523,7 +539,7 @@ def default_edge(machine_id: str) -> dict:
         return {**edge, "provider": "none"}
     e = edges[0]
     if e.get("networks"):
-        edge["network"] = "traefik-network" if "traefik-network" in e["networks"] else e["networks"][0]
+        edge["network"] = edge_network(e["networks"])
     if e.get("certresolvers"):
         edge["certresolver"] = e["certresolvers"][0]
     for key, wanted in (("http_entrypoint", "web"), ("https_entrypoint", "websecure")):

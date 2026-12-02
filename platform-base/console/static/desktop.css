@@ -1,6 +1,6 @@
 /* ── The desk (desktop.js) ─────────────────────────────────────────────────────────
    The console on a computer — every screen 1024px wide or wider (DGO-2132) — a multi-window desktop
-   after Scott Jenson's Akademy 2026 spatial prototype (ai/context/console-desktop-working-memory.md
+   after Scott Jenson's Akademy 2026 spatial prototype (context/private/docs/console-desktop-working-memory.md
    §3.S). Everything here is scoped under html.dk-on / .dk / html.bare: below 1024px the phone's
    shell (style.css) renders without any of it.
    Colours: nothing here writes one. The stage is the palette's sky (`--desk`, and `--desk-ink` for
@@ -71,7 +71,7 @@ html.dk-on #app,html.dk-on .bottomnav,html.dk-on .skiplink{display:none!importan
    The dock's dimensions are custom properties written by `desktop.js` from `static/dock-budget.js`
    (`--dock-tile` 46, `--dock-gap` 8, `--dock-pad` 10) — one source, consumed here. So is the NUMBER
    of tiles the dock draws: a function of the viewport, never of how many apps exist
-   (ai/context/console-dock-capacity-design.md, `issues/console-desktop-dock-overflows-its-pill-and-
+   (context/private/docs/console-dock-capacity-design.md, `issues/console-desktop-dock-overflows-its-pill-and-
    hides-17-apps.yaml`). What does not fit is behind the «עוד» door in the last slot.
    NO `overflow:hidden` here, on purpose: a tile's hover tooltip (`.tip`, 58px above the tile) and its
    hover lift are painted outside the pill by design, so clipping would trade a bug the budget already
@@ -115,7 +115,7 @@ html.dk-on #app,html.dk-on .bottomnav,html.dk-on .skiplink{display:none!importan
 .dk-ic{width:var(--dock-tile,46px);height:var(--dock-tile,46px);border-radius:12px;display:grid;place-items:center;position:relative;border:0;padding:0;
   cursor:default;transition:transform var(--dur-base) var(--ease-standard);flex:none;box-shadow:inset 0 0 0 1px var(--dk-tint)}
 .dk-ic svg{width:24px;height:24px}
-/* An app that runs on a LINKED office (ai/context/dgo-remote-apps.md §4) carries the same corner
+/* An app that runs on a LINKED office (context/private/docs/dgo-remote-apps.md §4) carries the same corner
    bracket the rail and the launcher give it. The dock's icons are coloured tiles, so the mark is
    drawn in the tile's own ink — readable on whichever key the app got. One icon per registry
    entry: an app installed here AND on a linked office is two icons, one of them marked. */

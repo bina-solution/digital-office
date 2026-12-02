@@ -45,6 +45,8 @@ GW=${BRIDGE_GW:-172.18.0.1}
 RPORT=${DB_RPORT:-19118}
 DOCKER_SOCK=${DOCKER_SOCK:-unix:///run/bbox-docker.sock}
 DB_CONTAINER=${DB_CONTAINER:?set DB_CONTAINER to the supabase-db container of this office}
+# the office's shared network by its docker name — its own where it names one (DGO-2368)
+OFFICE_NET="$(bash "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/shared-network")" || exit 2
 
 log() { echo "$(date -Is) $*"; }
 
@@ -52,9 +54,9 @@ while true; do
   # supabase-db is attached to BOTH traefik-network and the supabase internal network, so a
   # `range` over .Networks concatenates two IPs into one unusable string. Index the exact network.
   DBIP=$(DOCKER_HOST=$DOCKER_SOCK docker inspect "$DB_CONTAINER" \
-          --format '{{index .NetworkSettings.Networks "traefik-network" "IPAddress"}}' 2>/dev/null | head -1)
+          --format "{{index .NetworkSettings.Networks \"$OFFICE_NET\" \"IPAddress\"}}" 2>/dev/null | head -1)
   if [ -z "$DBIP" ]; then
-    log "ERROR: could not resolve $DB_CONTAINER on traefik-network; retrying in 15s"
+    log "ERROR: could not resolve $DB_CONTAINER on $OFFICE_NET; retrying in 15s"
     sleep 15
     continue
   fi

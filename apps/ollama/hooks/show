@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: show — what a model is (family, size, quantization, context; reads):  ./bbox ollama show <model> [--office <office>] [--json]
+#: show — what a model is (family, size, quantization, context; reads):  ./dgo ollama show <model> [--office <office>] [--json]
 # apps/ollama/llm.py does the asking (POST /api/show): through this office's front, or a linked office's Ollama with
 # --office.
 set -uo pipefail

@@ -126,7 +126,7 @@ fi
 rm -rf "${_h}"
 
 step "6. invariant gates on the clone"
-# The list lives in scripts/ci/gates.sh — one enumeration shared with `bbox baseline` and checked
+# The list lives in scripts/ci/gates.sh — one enumeration shared with `dgo baseline` and checked
 # against CI by `gates.sh --verify-ci`. This lane used to keep its own copy, which had already
 # fallen 6 gates behind.
 for g in $(bash scripts/ci/gates.sh --list); do

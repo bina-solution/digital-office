@@ -342,7 +342,7 @@ def scan_orphan_data():
             except Exception:
                 continue
             refs = [r for r in out.splitlines() if r and not r.startswith("legacy/")
-                    and "/_archive/" not in r and not r.startswith("ai/context/")
+                    and "/_archive/" not in r and not r.startswith("context/")
                     and not r.startswith(".refactor/") and not r.startswith("issues/")]
             app_refs = {r.split("/")[1] for r in refs if r.startswith("apps/")}
             base_refs = [r for r in refs if not r.startswith("apps/")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""host — the half of `bbox meet move` that runs ON a machine, as root, beside its office's meet (DGO-1861).
+"""host — the half of `dgo meet move` that runs ON a machine, as root, beside its office's meet (DGO-1861).
 
 The computers app runs it there: `python3 <work>/host.py <verb> …` once the move has put it in its work folder, beside
 meet_move.py (scripts/client-move/, DGO-1924), whose manifest, place and verify it uses; a dry run, which writes

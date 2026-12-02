@@ -110,7 +110,15 @@ def at_work():
         key = sid or f"pid:{pid}"                      # a session the app did not start counts, and cannot be resumed
         if key not in live or started > (live[key].get("startedAt") or 0):
             live[key] = dict(j, _jobs=str(j.get("pid") or pid) in jobs)
-    busy = sorted(k for k, j in live.items() if j.get("status") in ("busy", "waiting") or j["_jobs"])
+    # A kept session (~/.claude/bina-keep, one `local_…` per line) is at work while it lives, idle or not: the Shabbat
+    # protocol's manager holds its hourly clock in its own process, and a recreate in a quiet minute between two ticks
+    # would end the clock with the process (DGO-2623) — the same file keeps it off the live-session cap (drive reap).
+    try:
+        with open(os.path.join(HOME, ".claude/bina-keep"), encoding="utf-8") as fh:
+            kept = {ln.strip() for ln in fh if ln.strip().startswith("local_")}
+    except OSError:
+        kept = set()
+    busy = sorted(k for k, j in live.items() if j.get("status") in ("busy", "waiting") or j["_jobs"] or k in kept)
     return [k for k in busy if not k.startswith("pid:")], unknown + sum(k.startswith("pid:") for k in busy)
 
 

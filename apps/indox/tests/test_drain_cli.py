@@ -1,4 +1,4 @@
-"""test_drain_cli.py — `bbox indox main` / `bbox indox decide` (DGO-231), against stand-ins.
+"""test_drain_cli.py — `dgo indox main` / `dgo indox decide` (DGO-231), against stand-ins.
 
     python3 apps/indox/tests/test_drain_cli.py
 
@@ -35,6 +35,9 @@ spec.loader.exec_module(drain)
 ENV = {"BS_WEBHOOK_USER": "bsu", "BS_WEBHOOK_PASS": "bsp", "N8N_WEBHOOK_USER": "WRONG", "N8N_WEBHOOK_PASS": "WRONG",
        "DEPLOYMENT_NAME": "office", "POSTGRES_USER": "root", "POSTGRES_DB": "n8n", "DEPLOYMENT_DOMAIN": "x.co.il"}
 drain.env = lambda k, d="": ENV.get(k, d)
+# Where n8n's database is follows what the office compiled (scripts/n8n_db.py, DGO-2542). These cases are an office
+# that runs n8n's own Postgres, whatever this checkout compiled last; the new office's case says so by itself below.
+drain.n8n_db.own_postgres_off = lambda repo=None: False
 
 
 def args(**kw):
@@ -176,7 +179,7 @@ class DrainCli(unittest.TestCase):
     def test_the_no_answer_hint_starts_nothing(self):
         with self.assertRaises(SystemExit) as gone:
             drain.start({"mode": "ids"}, http=Http((0, {}, "timed out")))
-        hint = re.search(r"`(bbox indox [^`]+)`", str(gone.exception)).group(1)
+        hint = re.search(r"`(dgo indox [^`]+)`", str(gone.exception)).group(1)
         self.assertIn("--alive", hint, "the look after a timeout must not be a command that starts a sweep")
 
     def test_the_follower_reads_n8ns_tables_and_ends_with_the_drain(self):
@@ -211,6 +214,15 @@ class DrainCli(unittest.TestCase):
         self.assertIn("id in (501,503,504,505)", sql.queries[3][1])
         self.assertEqual(sql.queries[0][0], ["docker", "exec", "n8n-postgres-office"])
         self.assertEqual(drain.Lanes("1", run=Sql()).poll("'; drop table x; --"), {})
+
+    def test_a_new_office_reads_n8n_in_the_platforms_sql_over_127_0_0_1(self):
+        # DGO-2542: an office that does not run n8n's own Postgres keeps n8n's database in supabase-db, whose socket
+        # takes no role but `postgres` from a root exec — so every read goes over 127.0.0.1, which both servers trust
+        seen = []
+        run = lambda argv, **kw: seen.append(argv) or types.SimpleNamespace(returncode=0, stdout="1\n", stderr="")
+        with unittest.mock.patch.object(drain.n8n_db, "own_postgres_off", lambda repo=None: True):
+            self.assertEqual(drain.n8n_sql("select 1", run=run), [["1"]])
+        self.assertEqual(seen[0][:8], ["docker", "exec", "supabase-db-office", "psql", "-h", "127.0.0.1", "-U", "root"])
 
     def test_the_verdict_is_the_drains_summarize_read_in_postgres(self):
         summary = {"RESULT": "ATTENTION", "documentsSelected": 7, "documentsDispatched": 7, "nonSuccess": 1,
@@ -256,7 +268,7 @@ class DrainCli(unittest.TestCase):
         self.assertTrue(re.search(r"this\.IfDry\.out\(0\)\.to\(this\.DrySkipPark\.in\(0\)\)", drv) and
                         re.search(r"this\.IfDry\.out\(1\)\.to\(this\.TakingAction\.in\(0\)\)", drv),
                         "the driver's dry gate is no longer wired dry → park, wet → Taking Action — "
-                        "`bbox indox decide` relies on a dry lane acting on nothing")
+                        "`dgo indox decide` relies on a dry lane acting on nothing")
 
 
 if __name__ == "__main__":

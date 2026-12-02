@@ -1,6 +1,6 @@
 # dgo-extend — הרחבת הלשכה
 
-Other digital offices, linked to this one. An office is one `./bbox run` on one machine; this app
+Other digital offices, linked to this one. An office is one `./dgo run` on one machine; this app
 is where a second office is **paired** or **declared**, where the link between two offices is
 rendered and kept true, and where the apps the other office gives are turned into tiles here.
 
@@ -57,7 +57,7 @@ is never accepted: why is in join_api.py's docstring.
   moved shows and offers the address it really has before its next run re-declares it.
 * **The TCP path** (2026-10-19) — for a pair whose machines can never exchange a UDP packet (the
   MacBook's engine takes none in, the HP's Windows drops every one), the record says
-  `tunnel.transport: tcp` on BOTH offices (`./bbox dgo link transport <office> tcp`). Nothing else
+  `tunnel.transport: tcp` on BOTH offices (`./dgo link transport <office> tcp`). Nothing else
   about the pair changes: each end's interface sends to its own carrier (`dgo-carry`, `carrier/`,
   `Endpoint = 127.0.0.1:41800+slot`), and the two carriers hold one TCP connection between them.
   The office that can be reached accepts on 51443 (`DGO_CARRY_ACCEPT=1`; a MacBook through its
@@ -88,7 +88,7 @@ is never accepted: why is in join_api.py's docstring.
   (peer→peer packets are still dropped): the catalog grows a `shared` section per origin, the door
   answers each such app under ONE exact name, `<alias>.<origin>`, and hands the request to this
   office's own door to the origin with the Host the origin expects — so claude-cloud, linked to vps1
-  only, opens `plane.hp-laptop` and `bbox project-pln tasks list` reaches the HP's Plane through
+  only, opens `plane.hp-laptop` and `dgo project-pln tasks list` reaches the HP's Plane through
   vps1. ONE hop by construction (a section is built from what the origin published as its OWN apps),
   never back to the origin, never this app, an agent port or an identity (the origin's door writes
   that), and only an app that names its authority (`host: ""` trusts the consuming office's own,
@@ -190,7 +190,7 @@ x-dgo-herd: 1
 | File | Owns |
 |---|---|
 | `app.py` | the HTTP API and the screens; the verdict (`_verdict`), and every route of the link plane |
-| `identity.py` | one Ed25519 key and one WireGuard key per office, in the `dgo_identity` volume — declared in `app.json` → `data.volumes`, the inventory `bbox export` tars (`scripts/deployment-archive.py`, `declared_volumes`) |
+| `identity.py` | one Ed25519 key and one WireGuard key per office, in the `dgo_identity` volume — declared in `app.json` → `data.volumes`, the inventory `dgo export` tars (`scripts/deployment-archive.py`, `declared_volumes`) |
 | `pairing.py`, `pair_api.py` | the pairing offer (public material only — a QR is a photograph), the rendezvous, the six-digit confirmation, the grant |
 | `declaration.py` | the rules a declaration must satisfy, as pure functions (slots, sides, ports) |
 | `links.py` | the token of ONE direction of ONE link — a row in the credential plane, never in a file |
@@ -229,17 +229,17 @@ firewall and delivery documents).
 ## Verbs
 
 ```bash
-./bbox dgo                        # this office and its linked offices
-./bbox dgo link status            # per pair: the link as DECLARED (office, slot, endpoint, direction, fingerprint) and what is MEASURED (answers, handshake age — DEAD when stale); an installed office also says «layout: installed», and when it has its own DGO Extend that it is due to become a join pair (DGO-1363)
-./bbox dgo link up|down <office>  # kind: office only — a paired office is refused (409, _PAIRED_REFUSAL) and is unpaired on its own screen
-./bbox dgo link transport <office> tcp|udp   # the pair rides the carriers' TCP path, or WireGuard's own UDP — said on BOTH offices
-./bbox dgo join                   # the link door, the join requests waiting, the invites, who joined
-./bbox dgo join approve|refuse <office>      # a request that asked without an invite
-./bbox dgo join invite <office> [--reusable] [--direction both] [--ttl 7d]   # prints DGO_JOIN=… once
-./bbox dgo join status            # where DGO_JOIN is declared: waiting / joined, and the fingerprint to compare
-./bbox dgo identity fingerprint   # who this office is
-./bbox dgo project [--check]      # pull the catalogs now / say whether the state file is current
-./bbox remote <office> <alias> [path]   # that app's doors; with a path, one authenticated call
+./dgo link state                 # this office and its linked offices
+./dgo link status            # per pair: the link as DECLARED (office, slot, endpoint, direction, fingerprint) and what is MEASURED (answers, handshake age — DEAD when stale); an installed office also says «layout: installed», and when it has its own DGO Extend that it is due to become a join pair (DGO-1363)
+./dgo link up|down <office>  # kind: office only — a paired office is refused (409, _PAIRED_REFUSAL) and is unpaired on its own screen
+./dgo link transport <office> tcp|udp   # the pair rides the carriers' TCP path, or WireGuard's own UDP — said on BOTH offices
+./dgo link join                   # the link door, the join requests waiting, the invites, who joined
+./dgo link join approve|refuse <office>      # a request that asked without an invite
+./dgo link join invite <office> [--reusable] [--direction both] [--ttl 7d]   # prints DGO_JOIN=… once
+./dgo link join status            # where DGO_JOIN is declared: waiting / joined, and the fingerprint to compare
+./dgo link identity fingerprint   # who this office is
+./dgo link project [--check]      # pull the catalogs now / say whether the state file is current
+./dgo remote <office> <alias> [path]   # that app's doors; with a path, one authenticated call
 ```
 
 Each verb is a hook under `hooks/` and runs on the machine: `state` (the default), `link`,
@@ -249,18 +249,18 @@ Each verb is a hook under `hooks/` and runs on the machine: `state` (the default
 
 | Run | What it holds |
 |---|---|
-| `./bbox dgo test 0` | phase 0, and the frame every phase uses (`tests/phase0.py` is the runner: a check returns ok + what was measured, every check runs, the exit code is the answer) |
-| `./bbox dgo test 1` | tunnel and link: a stable identity that is in the backup, both ends answer a ping THROUGH the tunnel, a forged source drops, a revoke takes the peer down on both sides, the door says why when it cannot deliver |
-| `./bbox dgo test 2` | the portable office: a machine on the LAN becomes a linked office |
-| `./bbox dgo test 3` | the reverse direction and pairing: the `serve:` rules and their refusals, and §9's trust boundary (`tests/test_link_security.py`) |
-| `./bbox dgo test fresh` | two brand-new offices, as real processes, pair through the real API |
-| `./bbox dgo test pair` | the same two throwaway offices, paired the way a PERSON does it — each one's `/connect` page, the buttons the owner presses, recorded to a film (`tests/pair-video.sh`) |
+| `./dgo link test 0` | phase 0, and the frame every phase uses (`tests/phase0.py` is the runner: a check returns ok + what was measured, every check runs, the exit code is the answer) |
+| `./dgo link test 1` | tunnel and link: a stable identity that is in the backup, both ends answer a ping THROUGH the tunnel, a forged source drops, a revoke takes the peer down on both sides, the door says why when it cannot deliver |
+| `./dgo link test 2` | the portable office: a machine on the LAN becomes a linked office |
+| `./dgo link test 3` | the reverse direction and pairing: the `serve:` rules and their refusals, and §9's trust boundary (`tests/test_link_security.py`) |
+| `./dgo link test fresh` | two brand-new offices, as real processes, pair through the real API |
+| `./dgo link test pair` | the same two throwaway offices, paired the way a PERSON does it — each one's `/connect` page, the buttons the owner presses, recorded to a film (`tests/pair-video.sh`) |
 | `python3 apps/dgo-extend/tests/pair_contract.py` | the pairing codes, through BOTH languages (server and screen) |
 | `python3 apps/dgo-extend/tests/test_link_security.py` | §9 of the pairing contract, one test per claim — prints `XFAIL` with the code path for a claim the code does not hold |
 | `node apps/dgo-extend/tests/connect-selftest.mjs` | the offer format the screen reads and writes (gate G72 runs it) |
 | `tests/move_acceptance.py`, `tests/move_back.py` | an app moves to another office WITH its data, and back — on real machines |
 
-`./bbox dgo test <n>` for n ≥ 1 runs REAL link verbs on the live office. Read the phase file first.
+`./dgo link test <n>` for n ≥ 1 runs REAL link verbs on the live office. Read the phase file first.
 
 **§9's trust boundary: all fourteen claims hold.** They are tests here, not prose:
 `tests/test_link_security.py` prints an open claim as `XFAIL` with the code path named, and every
@@ -302,7 +302,7 @@ refuses the whole catalog.
 
 * **Placement** (`peers.py`, the `placement:` key): an app that ran on a remote office and was shown
   here through a token door. Retired on 2026-10-01 — "apps just run where they run"
-  ([dgo-remote-apps.md](../../ai/context/dgo-remote-apps.md)). New work uses `serve:` + the catalog.
+  ([dgo-remote-apps.md](../../context/private/docs/dgo-remote-apps.md)). New work uses `serve:` + the catalog.
 * **SSH to a second office machine** ([SECOND-OFFICE.md](SECOND-OFFICE.md)): that office joined by pairing and
   runs no SSH server, by its owner's ruling. The document stays as the record of the declared route.
 * **The state file written through `computers`**: `remote:` is written through the control plane
@@ -310,7 +310,7 @@ refuses the whole catalog.
 
 ## Further reading
 
-[ai/context/dgo-extend-plan.md](../../ai/context/dgo-extend-plan.md) — the design and its decisions ·
-[dgo-pairing-contract.md](../../ai/context/dgo-pairing-contract.md) — what the two sides of a pairing
-exchange · [dgo-remote-apps.md](../../ai/context/dgo-remote-apps.md) — the model of an app that runs
+[context/private/docs/dgo-extend-plan.md](../../context/private/docs/dgo-extend-plan.md) — the design and its decisions ·
+[dgo-pairing-contract.md](../../context/dgo/dgo-pairing-contract.md) — what the two sides of a pairing
+exchange · [dgo-remote-apps.md](../../context/private/docs/dgo-remote-apps.md) — the model of an app that runs
 elsewhere and the whole data path.

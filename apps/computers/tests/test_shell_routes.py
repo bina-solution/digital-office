@@ -141,7 +141,7 @@ check(r.status_code == 200 and r.json().get("cols") == 100, f"a size of Infinity
 r = requests.post(f"{U}/m1/shell/{sid}/resize", data="{not json", headers={"content-type": "application/json"}, timeout=5)
 check(r.status_code == 400, f"a body that is not JSON is a 400, not a 500 ({r.status_code})")
 check(any(k[1] == "GET" and k[2] == "/api/computers/{id}/shell/{sid}" for k in app._REFUSED),
-      "a refused poll is counted with the refused writes (`bbox computers callers`)")
+      "a refused poll is counted with the refused writes (`dgo computers callers`)")
 r = requests.post(f"{U}/m1/shell/{sid}/resize", json={"cols": 120, "rows": 40}, timeout=5)
 check(r.status_code == 200 and r.json().get("cols") == 120, f"resize answers ({r.status_code})")
 r = requests.delete(f"{U}/m1/shell/{sid}", timeout=5)

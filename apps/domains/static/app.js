@@ -1224,6 +1224,7 @@ async function browserFlow(p) {
       </div>`;
     $('again').onclick = () => browserFlow(p);
     let n = 0;
+    // poll: transient — the sign-in's own watcher, five minutes at most
     const t = setInterval(async () => {
       n += 1;
       if (n > 60 || !document.getElementById('again')) return clearInterval(t);

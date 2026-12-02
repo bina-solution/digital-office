@@ -17,12 +17,12 @@ The four commands only read, and change nothing:
 
 | Command | What it shows |
 |---|---|
-| `./bbox machine overview` | Processor, memory, disk, and how much each container uses |
-| `./bbox machine storage` | What takes up the disk: images, volumes, build cache |
-| `./bbox machine cleanup-options` | What a cleanup can free, and which actions are allowed in this office |
-| `./bbox machine power` | The power policy, and the data of the computer itself |
+| `./dgo machine overview` | Processor, memory, disk, and how much each container uses |
+| `./dgo machine storage` | What takes up the disk: images, volumes, build cache |
+| `./dgo machine cleanup-options` | What a cleanup can free, and which actions are allowed in this office |
+| `./dgo machine power` | The power policy, and the data of the computer itself |
 
-It is worth running `./bbox machine overview` before a heavy build, to see that there is room.
+It is worth running `./dgo machine overview` before a heavy build, to see that there is room.
 
 ## Cleanup
 
@@ -37,7 +37,7 @@ On a Mac, a computer that sleeps freezes the engine and everything running in it
 
 ## How to check it works
 
-`./bbox machine overview` returns the computer's numbers and the list of containers.
+`./dgo machine overview` returns the computer's numbers and the list of containers.
 
 ## Going further
 

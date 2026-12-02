@@ -1,7 +1,7 @@
 """The vault sync — what `apps/obsidian/vault-sync.sh` puts in a vault, and what it must never do.
 
 The compiler renders `.generated/vault/`; this script carries it into the one vault folder. It runs at
-every `bbox run` and on `./bbox obsidian sync`, which makes its behaviour a rule rather than a
+every `dgo run` and on `./dgo obsidian sync`, which makes its behaviour a rule rather than a
 convenience: a sync that is wrong is wrong on every bring-up, and a sync that touches a person's notes
 is a data loss the office cannot undo.
 
@@ -43,14 +43,16 @@ def _render(root, notes):
         p = root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
-    man = {"notes": {rel: {"source": "ai/context/x.md", "rendered_sha256": "0" * 64}
+    man = {"notes": {rel: {"source": "context/x.md", "rendered_sha256": "0" * 64}
                      for rel in notes}}
     (root / ".vault-manifest.json").write_text(json.dumps(man, ensure_ascii=False), encoding="utf-8")
     return root
 
 
 def run(generated, vault, *args):
-    done = subprocess.run([str(SCRIPT), "--generated", str(generated), "--vault", str(vault), *args],
+    # through sh, as hooks/sync runs it (`sh /vault-sync.sh`): the file is 100644 in git, so exec'd directly it is
+    # «Permission denied» on every fresh Linux checkout (DGO-2511, the first machine that ran this file)
+    done = subprocess.run(["sh", str(SCRIPT), "--generated", str(generated), "--vault", str(vault), *args],
                           capture_output=True, text=True, timeout=120)
     return done
 

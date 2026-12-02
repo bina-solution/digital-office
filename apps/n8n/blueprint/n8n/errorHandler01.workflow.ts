@@ -282,7 +282,7 @@ Execution: <pre>{{ JSON.stringify($('Error Trigger').item.json.execution, null, 
         jsCode: `// TASK 1 (2026-08-06) — tell SHUTDOWN DEBRIS apart from a real failure, before anything cascades.
 //
 // n8n marks every in-flight execution \`crashed\` when the process goes down, and fires the wired
-// errorWorkflow ONCE PER CRASHED EXECUTION. So a single \`bbox n8n push\` manufactured ~200 Error
+// errorWorkflow ONCE PER CRASHED EXECUTION. So a single \`dgo n8n push\` manufactured ~200 Error
 // Handler runs and ~200 GlitchTip runs: measured 195 of 245 invocations in one 30-minute window
 // were \`WorkflowCrashedError\`, spread across three unrelated workflows with near-identical counts
 // (Sync v3 Deliver 114 / Sync Processor - drive-gdoc 114 / Process Document 108). One operational

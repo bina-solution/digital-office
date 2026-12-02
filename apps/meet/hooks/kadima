@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-#: kadima [WORD…] [--live] [--rows FILE|-] — «קדימה <word>»: the meeting the word names (room, then prefix, then title; newest first), its page, and — for a product that meeting decided — what of its end state is still missing, then how to get in:  ./bbox meet kadima exx --live
+#: kadima [WORD…] [--live] [--rows FILE|-] — «קדימה <word>»: the meeting the word names (room, then prefix, then title; newest first), its page, and — for a product that meeting decided — what of its end state is still missing, then how to get in:  ./dgo meet kadima exx --live
 # With no word: every declared product (apps/*/product.json) is checked. The meetings are read from this office's
 # meet-start (`cli.py meetings` + `recordings`, 60 s each where `timeout` exists); where meet runs on another office,
-# pipe those lines in:   … meet meetings 50; … meet recordings 50  |  ./bbox meet kadima exx --rows -
-# The procedure it measures: ai/context/kadima-meeting-to-product.md (DGO-1847).
+# pipe those lines in:   … meet meetings 50; … meet recordings 50  |  ./dgo meet kadima exx --rows -
+# The procedure it measures: context/private/docs/kadima-meeting-to-product.md (DGO-1847).
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"

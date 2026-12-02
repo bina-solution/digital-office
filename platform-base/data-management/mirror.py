@@ -233,8 +233,7 @@ def _same_config(here, folder: str, theirs: bytes) -> bool:
 
 
 def _copy(target: str, spec: dict, m: dict, src: _Source, started, t0: float, log) -> dict:
-    here = STORE.Drive(spec["url"], spec["connection_id"])
-    folder = spec["folder"]
+    here, folder = STORE.open_store(spec)
     theirs = src.config()
     if theirs is None:
         raise Failed(f"{m['link']} answered that its repository exists, then had no config")

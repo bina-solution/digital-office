@@ -20,7 +20,7 @@ through — and it is CLOSED until somebody opens it here.
   (`.generated/network.json`). A route declared but not compiled serves nothing.
 - The MACHINE side is `scripts/windows/firewall-converge.ps1`: it reads the compiled facts and opens
   **TCP 80, scoped to the machine's own subnets** — one UAC consent prompt, on the owner's
-  `bbox.cmd run`. Nothing this app does can open that door by itself.
+  `dgo.cmd run`. Nothing this app does can open that door by itself.
 
 ## What you can do from here
 
@@ -30,7 +30,7 @@ through — and it is CLOSED until somebody opens it here.
 > proxy served the OTHER office's app under this tile), and the neighbouring router claims
 > `Host(network.localhost)` too. (2) An everyday word as an id fires gate G31 on unrelated code
 > (`ensure_network`). Same rule: dial the control plane as `app-management-<DEPLOYMENT_NAME>`, never
-> the bare name `.env` carries — `bbox status` lists it as answered by two containers.
+> the bare name `.env` carries — `dgo status` lists it as answered by two containers.
 
 ```bash
 curl -s http://office-routes:8080/api/routes | jq         # the reading the screen draws
@@ -47,9 +47,9 @@ python3 apps/office-routes/tests/routes_acceptance.py           # reads, proves 
 
 ## Traps
 
-- **Opening a route is the OWNER's action, from the screen.** It exposes the office's sign-in page to
+- **Opening a route is done from the screen, said in a line first.** It exposes the office's sign-in page to
   every device on whatever network the machine is on (hotel, café, customer) — the sign-in is the
-  gate and the firewall scope is the machine's own subnets, but the decision is his. Never open one
+  gate and the firewall scope is the machine's own subnets. Open one only for the request you work on, never
   to "test" it, and never declare one in `.env` (tried and rejected: DGO-542 → DGO-543).
 - **A route is `enabled: true` or it is closed.** A route declared without it is a remembered choice,
   not an open door — `network.routes` with an address and no `enabled` renders NOTHING.
@@ -75,4 +75,4 @@ python3 apps/office-routes/tests/routes_acceptance.py           # reads, proves 
   outpost's callback is answered by the console router's forwardAuth middleware, and
   `authentik-server` answers 404 for that prefix — measured 2026-10-12.
 - **Closing is exact**: `enabled: false` (or no block) restores the previous render byte for byte and
-  the machine's rule is removed on the next `bbox.cmd run`.
+  the machine's rule is removed on the next `dgo.cmd run`.

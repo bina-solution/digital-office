@@ -92,7 +92,7 @@ _TEST_LAST: dict[str, dict] = {}
 # ones (bs / doc_base / decide) have no lane webhook, so they aren't UI-runnable.
 _N8N_TEST_SUITES: dict[str, dict] = {
     # [ui-lane 2026-08-31] The three CLI-only suites join the console's בדיקות tab. Each is a
-    # single 'all' lane: the SAME graph `bbox indox test` runs, entered through a Lane Webhook
+    # single 'all' lane: the SAME graph `dgo indox test` runs, entered through a Lane Webhook
     # instead of the manual trigger, answering the BFF contract (items whose `result` contains
     # PASS) via a Lane Verdict shim off the 🏁 Test Summary node.
     "decide": {
@@ -325,7 +325,7 @@ _EDITABLE_SETTINGS_KEYS: frozenset[str] = frozenset(
                                    # destination (owner decision 2026-08-05); lazily
                                    # provisioned to local drive engine (admin profile),
                                    # `automations/uploads` — see _ensure_default_upload_folder
-        # --- Extraction refactor (ai/context/archive/indox-pre-2026-09/EXTRACTION-REFACTOR-PLAN.md §2.5) ---
+        # --- Extraction refactor (context/private/docs/archive/indox-pre-2026-09/EXTRACTION-REFACTOR-PLAN.md §2.5) ---
         # LIVE, not groundwork. These were added ahead of their wiring and the note here still
         # said "read by NO workflow yet"; the wiring landed and the note did not move. Each of
         # BaseDocEx01 / InvoiceDocEx01 / ShipmentDocEx01 now opens with a settings read on these
@@ -1666,8 +1666,23 @@ _DASH_STATS_RECONCILE_S = 1800.0
 #: database is up.
 _DASH_STATS_BACKOFF_S = 2.0
 _DASH_STATS_BACKOFF_MAX_S = 180.0
+#: The 1 s tick while there is work (a dirty table) or someone reads the dashboard; after
+#: `_DASH_STATS_IDLE_AFTER` passes in a row that found nothing dirty, a pass every `_DASH_STATS_IDLE_S`.
+#: Measured on an idle office (DGO-2219): the 1 s tick asked the database ~2 questions a second for nobody —
+#: the instances' list and each instance's dirty rows. A dirty row written by n8n or the drain is still seen
+#: within `_DASH_STATS_IDLE_S`; a dashboard read wakes the loop at once (`_dash_stats_kick`). The drain is
+#: not touched: this is the stats refresher only.
+_DASH_STATS_TICK_S = 1.0
+_DASH_STATS_IDLE_AFTER = 30
+_DASH_STATS_IDLE_S = 30.0
+_dash_stats_wake = threading.Event()
 _dash_stats_thread: threading.Thread | None = None
 _dash_stats_stop: threading.Event | None = None
+
+
+def _dash_stats_kick() -> None:
+    """Someone reads the dashboard (or a write happened here): the refresher's next pass now, at its 1 s tick."""
+    _dash_stats_wake.set()
 
 
 def _dashboard_stats_known_tables() -> list[str]:
@@ -1701,7 +1716,9 @@ def _dashboard_stats_loop(stop_event: threading.Event) -> None:
     # a single-table key would let instance one's fresh compute silence instance two's stale one.
     last_run: dict[tuple[str, str], float] = {}
     paid_wait = 0.0
+    quiet = 0                          # passes in a row that found no dirty table
     while not stop_event.is_set():
+        saw_dirty = False
         try:
             transport = _sync_transport()
             tables = _dashboard_stats_known_tables()
@@ -1716,6 +1733,7 @@ def _dashboard_stats_loop(stop_event: threading.Event) -> None:
                         select=["doc_table", "dirty"],
                     ) or []
                     dirty_by_table = {r["doc_table"]: bool(r.get("dirty")) for r in dirty_rows}
+                    saw_dirty = saw_dirty or any(dirty_by_table.get(t, True) for t in tables)
                     now = time.monotonic()
                     for table in tables:
                         last = last_run.get((schema, table), 0.0)
@@ -1737,11 +1755,18 @@ def _dashboard_stats_loop(stop_event: threading.Event) -> None:
                                 pass
                         last_run[(schema, table)] = now
             paid_wait = 0.0            # a completed pass means the database is answering again
+            quiet = 0 if saw_dirty else quiet + 1
         except Exception as exc:
             paid_wait = min(_DASH_STATS_BACKOFF_MAX_S,
                             paid_wait * 2 if paid_wait else _DASH_STATS_BACKOFF_S)
             _log.warning("dashboard-stats refresher: %s (retrying in %.0fs)", exc, paid_wait)
-        stop_event.wait(timeout=paid_wait or 1.0)
+        if paid_wait:
+            stop_event.wait(timeout=paid_wait)     # a dashboard read never shortens the backoff of a database away
+            continue
+        _dash_stats_wake.wait(timeout=_DASH_STATS_TICK_S if quiet < _DASH_STATS_IDLE_AFTER else _DASH_STATS_IDLE_S)
+        if _dash_stats_wake.is_set():
+            _dash_stats_wake.clear()
+            quiet = 0
 
 
 def start_dashboard_stats_refresher() -> None:
@@ -4911,7 +4936,7 @@ def create_blueprint(
 
         This is the UI's path. The DECLARATIVE path is
         `apps/indox/blueprint/fixtures/sync_registry.json`, converged by
-        `apps/indox/hooks/sync-registry-converge.py` on every `bbox run` — and it
+        `apps/indox/hooks/sync-registry-converge.py` on every `dgo run` — and it
         calls THIS endpoint to create, so a fixture entry has to satisfy the same
         `require_complete=True` validation an operator would. An entry with an empty
         `connection` — or one still naming a `processor_wf` (proc retired 2026-08-31,
@@ -5790,6 +5815,7 @@ def create_blueprint(
     # primary-key SELECT into that maintained table. Degrades gracefully (never 500).
     @bp.get("/dashboard/stats")
     def dashboard_stats():
+        _dash_stats_kick()      # someone is looking: the refresher back to its 1 s tick (DGO-2219)
         # The dashboard is the ACTIVE instance's dashboard — it sits under the
         # same instance chip as everything else. It used to read the literal
         # `incoming_documents`, so switching company changed the chip and left

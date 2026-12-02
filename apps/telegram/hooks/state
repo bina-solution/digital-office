@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what this app holds, one `<name> <value>` per line:  ./bbox telegram state
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo telegram state
 #: The chats the office listens to (watch.json) and the account that is active (active.json; the login itself is in
 #: the connections vault, not here). The data move (platform/manager/datahome.py, DGO-2019) reads it before it moves
 #: data/telegram/state and again after, and sends the store back to its volume when the app no longer holds them.

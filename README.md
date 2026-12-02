@@ -1,10 +1,12 @@
 # DGO — the digital office · הלשכה הדיגיטלית
 
+<p align="center"><img src=".github/media/dgo-in-10-seconds.gif" width="300" alt="DGO on a phone in ten seconds: the office's home of apps, then one tap on the bar's raised centre and a recording runs"></p>
+
 **DGO – הלשכה הדיגיטלית: a whole business office on a computer of your own — mail, documents and their
 automations, meetings, projects, files, chat and an AI agent. Open source, self-hosted, Hebrew-first. By BINA
 Solutions — [digital-office.co.il](https://digital-office.co.il).**
 
-[עברית](README.he.md) · [Contributing](CONTRIBUTING.md) · [Security](.github/SECURITY.md) · AGPL-3.0
+[עברית](README.he.md) · [Discussions](https://github.com/bina-solution/digital-office/discussions) · [Contributing](CONTRIBUTING.md) · [Security](.github/SECURITY.md) · AGPL-3.0
 
 <div dir="rtl">
 
@@ -21,7 +23,7 @@ curl -fsSL https://digital-office.co.il/install.sh | bash
 DGO runs a small business's office on one machine of its own — a server, a laptop, or a Mac. Every app is a
 container, the whole set is compiled from declarations, and one command brings it up. The office's data stays on
 that machine; the AI agent talks to the model provider whose key you give it. The screens are Hebrew-first and
-right-to-left, and English is built in (`./bbox lang en`).
+right-to-left, and English is built in (`./dgo lang en`).
 
 **Status:** 0.3 — early, and used every day by the businesses that build it and their first clients. Expect it to
 move fast. (Not related to the Israeli government service of the same Hebrew name.)
@@ -46,6 +48,10 @@ says what it is (`app.json`) and how it is operated (`AGENT.md`).
 
 ## Install
 
+**The app — download, the official way:** [digital-office.co.il/download.html](https://digital-office.co.il/download.html)
+has the latest desktop app for Windows, macOS and Linux, and the Android app (beta), with each file's size, SHA-256
+and install steps. To run the office itself on a server, use the command below.
+
 **One command** (Debian/Ubuntu and macOS; on Windows it explains the WSL preparation):
 
 ```bash
@@ -58,46 +64,46 @@ curl -fsSL https://digital-office.co.il/install.sh | bash
 git clone https://github.com/bina-solution/digital-office
 cd digital-office
 ./debian-install.sh       # Docker and its compose plugin, and a .env from .env.ex (an existing .env is kept)
-./bbox run                # compile the office, then bring it up
+./dgo run                # compile the office, then bring it up
 ```
 
-Before `bbox run`, set your domain, your business name and the other values in `.env`. If the install script added
+Before `dgo run`, set your domain, your business name and the other values in `.env`. If the install script added
 you to the `docker` group, log out and back in first.
 
 **No domain — a laptop, or a first look:** skip the `.env`, and the office makes a local one by itself:
 
 ```bash
 DGO_LOCAL=1 ./debian-install.sh   # Docker and its compose plugin, and no .env
-./bbox run                        # no .env: a local office, every app at <name>.localhost
+./dgo run                        # no .env: a local office, every app at <name>.localhost
 ```
 
 A machine that already ran an office and lost its `.env` is refused, not given a new one: new secrets would not open
 the data that is there.
 
-- **macOS:** clone, then `./bbox run` — it sets up its own engine and writes a local `.env`; the office is at
+- **macOS:** clone, then `./dgo run` — it sets up its own engine and writes a local `.env`; the office is at
   `http://console.localhost:8080` ([packaging/macos.md](packaging/macos.md)).
 - **Windows:** once per machine, from PowerShell as administrator: `wsl --install -d Ubuntu`, restart, open Ubuntu
-  once. Then clone into a folder on `C:`, and from it run `bbox.cmd install windows` (it may ask for one
-  `wsl --shutdown` and a second run), then `bbox.cmd run` ([ai/context/running-on-wsl.md](ai/context/running-on-wsl.md)).
+  once. Then clone into a folder on `C:`, and from it run `dgo.cmd install windows` (it may ask for one
+  `wsl --shutdown` and a second run), then `dgo.cmd run` ([context/dgo/running-on-wsl.md](context/dgo/running-on-wsl.md)).
 - **With Claude Code:** `/plugin marketplace add bina-solution/digital-office`, then
   `/plugin install digital-office@digital-office`, and the agent installs the office for you.
 
 **What a host needs:** an office of about 60 containers, with public sites and meeting recordings, runs on 2 CPUs and
 8 GB of RAM with swap, and takes about 44 GB of disk for its images and data. An 8 GB Apple Silicon Mac runs a local
-office. Fewer apps need less ([ai/context/running-the-stack.md](ai/context/running-the-stack.md)).
+office. Fewer apps need less ([context/dgo/running-the-stack.md](context/dgo/running-the-stack.md)).
 
 ## The first hour
 
-1. **Become the admin.** The first `./bbox run` prints one line,
+1. **Become the admin.** The first `./dgo run` prints one line,
    `[forward-auth] first run: open <sign-in address>/setup?code=…`. Open it before anyone else: you choose a name and a
    password of at least 12 characters and are the office's first admin. The link stops working once you are.
 2. **Open the console** — `http://console.localhost` (`:8080` on a Mac), or your domain's console address
    (`CONSOLE_BASE_URL` in `.env`).
 3. **Give the agent a model.** In «Connections», add a key of the model provider you choose; the agent uses it.
-4. **Turn on what you need:** `./bbox apps enable <app>`, or the app manager's screen.
+4. **Turn on what you need:** `./dgo apps enable <app>`, or the app manager's screen.
 
-Day to day: `./bbox status` shows what runs; `./bbox stop` takes the office down and keeps the data; `git pull` then
-`./bbox run` brings in a new version; `./bbox export` / `./bbox import` carry the whole office to another machine.
+Day to day: `./dgo status` shows what runs; `./dgo stop` takes the office down and keeps the data; `git pull` then
+`./dgo run` brings in a new version; `./dgo export` / `./dgo import` carry the whole office to another machine.
 
 ## How it works
 
@@ -106,19 +112,19 @@ Day to day: `./bbox status` shows what runs; `./bbox stop` takes the office down
   (`platform.state.yaml`) and renders the running set into `.generated/`; `bbox` brings Docker in line with it.
 - **A core every office gets** (`platform-base/`): the console, sign-in (authentik), the edge (Traefik), Postgres and
   Redis, the app manager, the credential vault, notifications and security.
-- **Apps an office chooses** (`apps/`): each with its own screen, API and CLI (`./bbox <app> …`), to one standard
-  ([ai/context/app-cli-api-standard.md](ai/context/app-cli-api-standard.md)).
+- **Apps an office chooses** (`apps/`): each with its own screen, API and CLI (`./dgo <app> …`), to one standard
+  ([context/dgo/app-cli-api-standard.md](context/dgo/app-cli-api-standard.md)).
 - **One look.** Every screen is built from one design system — one palette, right-to-left first.
-- **Ask the office, not a document.** `./bbox context [app]` says what the office and each app are and do now;
-  `./bbox computers map` draws the whole network of linked offices, live.
+- **Ask the office, not a document.** `./dgo context [app]` says what the office and each app are and do now;
+  `./dgo computers map` draws the whole network of linked offices, live.
 
 Do not run `docker compose` directly: the services are compiled into `.generated/`, so a bare `docker compose up`
-starts nothing. Use `./bbox`, or `./scripts/dc` for compose itself. `./bbox help` lists every command.
+starts nothing. Use `./dgo`, or `./scripts/dc` for compose itself. `./dgo help` lists every command.
 
 ## Contributing
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) — the short entry file for people and
-for AI coding agents. [ai/context/build-your-first-app.md](ai/context/build-your-first-app.md) shows how an app is
+for AI coding agents. [context/dgo/build-your-first-app.md](context/dgo/build-your-first-app.md) shows how an app is
 written, and `scripts/refactor/` holds the gates every change passes. Report a security problem privately:
 [.github/SECURITY.md](.github/SECURITY.md).
 

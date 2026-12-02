@@ -16,7 +16,7 @@ world() {
     printf 'Node 0, zone    DMA32 %s\n' "${2:-0 0 0 0 0 0 0 0 0 0 0}"
     printf 'Node 0, zone   Normal %s\n' "$1"; } > "${T}/w/proc/buddyinfo"
   : > "${T}/w/proc/sys/vm/compact_memory"; : > "${T}/w/proc/sys/vm/drop_caches"
-  echo '93.184.216.49-microsoft-standard-WSL2' > "${T}/w/proc/sys/kernel/osrelease"
+  echo '93.184.216.60-microsoft-standard-WSL2' > "${T}/w/proc/sys/kernel/osrelease"
   echo 'always [madvise] never' > "${T}/w/sys/kernel/mm/transparent_hugepage/enabled"
   printf 'MemTotal:       %s kB\nMemFree:          437000 kB\n' "${MEMTOTAL_KB:-10188800}" > "${T}/w/proc/meminfo"
 }

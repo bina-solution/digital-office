@@ -40,7 +40,7 @@ the spool. Each door takes 4 requests at once.
   «redeliver» API, never by loosening a limit.
 - The spool is `data/github-hooks/spool`. `.rejected/` holds the newest 200 that failed their signature, for a
   person to read. Nothing acts on them.
-- To read the drain's state: `./bbox remote <office> git /api/webhooks`.
+- To read the drain's state: `./dgo remote <office> git /api/webhooks`.
 
 ## Proof
 

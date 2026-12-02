@@ -34,7 +34,7 @@ window.__ModuleLoader__.load({
 		// standalone host (`bina.<domain>/?s=<id>`) working with the same reader.
 		//
 		// A name is never typed here: the id is the session's own durable identity, the same one
-		// `bbox agent list` prints and the console shows in its URL.
+		// `dgo agent list` prints and the console shows in its URL.
 		const QUERY = "s";
 		/** Required services: the session controller's list, and the workspace view's selection. */
 		const inject = ["sessions", "uiWorkspace"];

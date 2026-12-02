@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #: prepare — esign's store belongs to the image's own user (`esign`), so the service can write it
-# prepare — invoked generically by `bbox run` for every enabled app that has one, after the data move (DGO-2019).
+# prepare — invoked generically by `dgo run` for every enabled app that has one, after the data move (DGO-2019).
 #
 # The store is the DGO folder's data/esign/state. A volume the move brings keeps its owners (the move copies it as
 # root, owners kept), and a folder seeded from the image is the image's /data, owned by `esign`. On a fresh office the
 # engine now waits on the volume while the image is not built (docker fills it as `esign`) and moves it at the next
-# run; but a folder made otherwise (by hand, by an older engine) is the bbox user's, and esign (USER esign, never root:
+# run; but a folder made otherwise (by hand, by an older engine) is the dgo user's, and esign (USER esign, never root:
 # it holds the signing key) could not write its first envelope. So a store folder that holds NOTHING and is not the
 # image's user's is given to that user, with the image's own mode for it. One that holds anything — or that cannot be
 # looked into — is never touched: its owners are the data's own.
@@ -40,5 +40,5 @@ if docker run --rm --network none --entrypoint sh -v "${dir}:/s" "${helper}" -c 
      >/dev/null 2>&1; then
   echo "[esign] its new store data/esign/state now belongs to the image's user (${want}, ${mode})"
 else
-  echo "[esign] its new store data/esign/state could not be given to the image's user (${want}) — the helper ${helper} did not run, or the filesystem refused the owner; the next \`bbox run\` seeds the empty store from the built image"
+  echo "[esign] its new store data/esign/state could not be given to the image's user (${want}) — the helper ${helper} did not run, or the filesystem refused the owner; the next \`dgo run\` seeds the empty store from the built image"
 fi

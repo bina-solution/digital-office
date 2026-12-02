@@ -1,6 +1,6 @@
 // Package console is platform-base/console/app.py's server inside dgo — step 4 of
-// ai/context/core-native-plan.md, first slice: `dgo be-child console`, one of the long-running
-// processes of ai/context/dgo-architecture-2026.md §5.1.
+// context/dgo/core-native-plan.md, first slice: `dgo be-child console`, one of the long-running
+// processes of context/dgo/dgo-architecture-2026.md §5.1.
 //
 // WHAT IS ANSWERED HERE. The shell — `/` (the shell, or the install wizard on a fresh office:
 // app-management's record says which, asked as app.py asks it) and every file of it — and

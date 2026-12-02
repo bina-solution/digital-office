@@ -1,4 +1,4 @@
-"""`bbox indox ui-qa` compares the screen with the same tenant the screen shows (DGO-1815).
+"""`dgo indox ui-qa` compares the screen with the same tenant the screen shows (DGO-1815).
 
     python3 scripts/ui-coverage/test_indox_ui_names_instance.py
 

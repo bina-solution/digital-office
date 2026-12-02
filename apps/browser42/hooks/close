@@ -8,5 +8,5 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 . "${REPO_ROOT}/scripts/lib.sh"   # say, die, colors, DOCKER_HOST
 
 BROWSER="$(docker ps --filter name=browser42-browser --format '{{.Names}}' | head -1)"
-[ -n "${BROWSER}" ] || die "browser42-browser not running — run 'bbox run' first"
+[ -n "${BROWSER}" ] || die "browser42-browser not running — run 'dgo run' first"
 docker exec -i "${BROWSER}" python3 /group-manager.py close "$@"

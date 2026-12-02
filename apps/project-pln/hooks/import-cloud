@@ -6,9 +6,9 @@
 # which maps work-item types, states, labels, members, estimates, work items, relations, links,
 # comments, modules, cycles, intake and pages.
 #
-#   bbox project-pln import-cloud            # STEP 1 — create any missing local project, write a plan
+#   dgo project-pln import-cloud            # STEP 1 — create any missing local project, write a plan
 #   … review apps/project-pln/import-plans/<KEY>-plan.yaml (the member mappings) …
-#   bbox project-pln import-cloud --apply    # STEP 2 — move the work items in
+#   dgo project-pln import-cloud --apply    # STEP 2 — move the work items in
 #
 # The two steps are separate on purpose. `--dst-project` is a UUID lookup, so a local project
 # that does not exist yet cannot even be PLANNED against — step 1 creates it (empty) and says
@@ -143,6 +143,9 @@ done
 say "${src_count} project(s) in the cloud, ${dst_count} locally"
 
 FAILED=0
+# the office's shared network by its docker name, read ONCE before any project is touched: a refusal (an overlay that
+# names nothing) stops here, where a $(…) handed to docker as an argument would not stop anything (DGO-2368)
+OFFICE_NET="$(shared_network)" || die "the office's network has no name to read — render again (reconcile.py render)"
 for key in $(printf '%s\n' "${!SRC_ID[@]}" | sort); do
   sid="${SRC_ID[${key}]}"
 
@@ -169,13 +172,13 @@ for key in $(printf '%s\n' "${!SRC_ID[@]}" | sort); do
   # workflow is plan → review → apply, and re-planning during apply would silently discard the
   # member mappings the operator just filled in.
   if [ "${APPLY}" = 1 ] && [ ! -f "${PLAN_DIR}/${key}-plan.yaml" ]; then
-    bad "${key}: no plan at ${PLAN_DIR}/${key}-plan.yaml — run 'bbox project-pln import-cloud' (without --apply), review the plan, then apply"
+    bad "${key}: no plan at ${PLAN_DIR}/${key}-plan.yaml — run 'dgo project-pln import-cloud' (without --apply), review the plan, then apply"
     FAILED=$((FAILED + 1)); continue
   fi
 
   say "── ${key}  (${sid} → ${did})"
   set +e
-  docker run --rm --network traefik-network \
+  docker run --rm --network "${OFFICE_NET}" \
     -e SRC_TOKEN -e DST_TOKEN \
     -v "${PLAN_DIR}:/plans" \
     "${PN_MIGRATE_IMAGE}" sh -c "

@@ -307,6 +307,8 @@ var binaAsk, binaTell;
     { id: "signins", label: "כניסות", icon: "key", title: "כניסות", sub: "כניסות ללשכה וכניסות SSH למכונה — מי, מאיפה, ובאיזה מפתח." },
     { id: "links", label: "קישורים", icon: "share", title: "תנועה בין הלשכות", sub: "מה לשכות אחרות פתחו כאן דרך הקישור, ומה נפתח מכאן אצלן." },
     { id: "bans", label: "חסימות", icon: "lock", title: "חסימות", sub: "fail2ban מובנה: הכללים, החסימות שבתוקף, רשימת המותרים וחסימות היציאה." },
+    { id: "access", label: "גישה", icon: "id", title: "גישה ללשכה", sub: "מי רואה את דף הכניסה: הכתובות והמכשירים שאושרו, מה השער אמר, וקבוצת השליטה." },
+    { id: "report", label: "דוח יומי", icon: "chart", title: "הדוח היומי", sub: "החשבון של הדלת פעם ביום: מי נכנס, מי נדחה, השימוש, היישומים הציבוריים והבריאות." },
     { id: "net", label: "רשת ונתב", icon: "globe", title: "רשת ונתב", sub: "הממשקים, הפורטים הפתוחים, הנתב שמאחורי השער, והחיישן." },
     { id: "herd", label: "העדר", icon: "grid", title: "העדר", sub: "האבטחה של כל לשכה מקושרת, אחת ליד השנייה." }
   ];
@@ -828,6 +830,94 @@ var binaAsk, binaTell;
     Object.keys(c).forEach(function (k) { t += (c[k] || {}).packets || 0; });
     return t;
   }
+  // ── «גישה»: the address gate (0.4 v040-105…109, v040-119) ─────────────────────────────────────────
+  async function vAccess() {
+    var r = await api("api/access");
+    if (!r.ok) return failed("רשימת הגישה לא נקראה", r);
+    var d = S.data.access = r.d, rd = d.readiness || {}, enforce = d.mode === "enforce";
+    var gs = rd.gate_seen || {}, seen = gs.mode, alive = !!rd.gate_alive;
+    // the gate is said to read the list only while its heartbeat is fresh (rd.gate_alive, the server's GATE_HEARTBEAT):
+    // a last word days old is a gate that stopped (reader 8)
+    var gate = !d.file ? "לא מוגדר בלשכה הזאת" : alive ? "קורא את הרשימה" : seen === "none" ? "אין לו רשימה"
+      : gs.at ? "לא נשמע מאז " + when(gs.at) : "לא ידוע";
+    var html = '<section class="pg-card"><div class="pg-cardhead"><h3>שער הכתובות</h3><div class="pg-actions">' +
+      (enforce ? '<button class="btn ghost" type="button" data-access-mode="observe" title="אף אחד לא נדחה; נרשם מי היה נדחה">חזרה לצפייה</button>'
+        : d.file ? '<button class="btn" type="button" data-access-mode="enforce" title="רק כתובת מאושרת, מכשיר מאושר או קוד חי רואים את דף הכניסה">מעבר לאכיפה</button>' : "") +
+      "</div></div>" + (!d.file ? '<div class="callout warn"><div class="txt"><b>השער לא מוגדר בלשכה הזאת.</b> אין לו קובץ גישה ' +
+        '(SECURITY_ACCESS_FILE), ולכן אין מה לאכוף.</div></div>'
+      : enforce ? (alive ? "" : '<div class="callout bad"><div class="txt"><b>השער לא נשמע' +
+        (gs.at ? " מאז " + esc(when(gs.at)) : "") + "</b> — ייתכן שהוא לא אוכף כלום.</div></div>")
+      : '<div class="callout ' + (rd.ready ? "ok" : "warn") + '"><div class="txt">' +
+        (rd.ready ? "<b>מוכן לאכיפה.</b> 48 שעות של צפייה, השער רץ, ואף אדם מהלשכה לא היה נדחה."
+          : "<b>עדיין בצפייה.</b> " + esc(n(rd.hours || 0)) + " מתוך 48 שעות" +
+            (rd.people_would_be_refused ? " · " + n(rd.people_would_be_refused) + " אנשים מהלשכה היו נדחים — לאשר את הכתובות שלהם לפני אכיפה" : "") +
+            (alive && seen === "observe" ? "" : " · השער לא אמר לאחרונה שהוא קורא את הרשימה")) + "</div></div>") +
+      '<div class="facts">' +
+      fact("מצב", enforce ? "אכיפה" : "צפייה") +
+      fact("ברשימה", n(d.nets) + " כתובות וטווחים") +
+      fact("מכניסות ב־30 יום", n(d.signed_in) + " כתובות") +
+      fact("הלשכה והעדר", n((d.own || []).length + (d.herd || []).length) + " כתובות") +
+      fact("מדינות פתוחות", (d.countries || {}).codes && d.countries.codes.length ? d.countries.codes.join(", ") : "אין") +
+      fact("מכשירים מאושרים", d.devices_since ? "מאז " + when(d.devices_since) : "כל מכשיר שסומן") +
+      fact("השער", gate) +
+      "</div></section>";
+    var rows = d.allowed || [];
+    html += '<section class="pg-card"><div class="pg-cardhead"><h3>כתובות שאושרו</h3><span class="hint">' + n(rows.length) +
+      " · כתובת או טווח, עם הערה ותוקף</span></div>" +
+      (rows.length ? table("allowed", [
+        { key: "value", label: "כתובת", html: function (a) { return ip(a.value); } },
+        { key: "note", label: "הערה", html: function (a) { return esc(a.note || "—"); } },
+        { key: "by", label: "מי אישר", html: function (a) { return esc(a.by || "—"); } },
+        { key: "until", label: "עד", html: function (a) { return a.until ? esc(left(a.until)) : "ללא הגבלה"; }, sortVal: function (a) { return a.until || 9e12; } },
+        { key: "act", label: "", html: function (a) { return '<button class="btn ghost" type="button" data-unrule="allow" data-value="' + esc(a.value) + '" title="להסיר את ' + esc(a.value) + ' מהרשימה">הסרה</button>'; }, sortVal: function () { return 0; } }
+      ], rows, { sort: "until" }) : '<div class="empty">אף כתובת לא אושרה ביד. מי שנכנס בהצלחה ב־30 הימים האחרונים ברשימה ממילא.</div>') +
+      '<form class="formrow access-add" data-access-add>' +
+      '<div class="field"><label>כתובת או טווח</label><input name="value" class="ltr" required placeholder="203.0.113.7 או&lrm; 203.0.113.0/24"></div>' +
+      '<div class="field"><label>הערה</label><input name="note" placeholder="למי זה"></div>' +
+      '<div class="field"><label>תוקף</label><select name="hours"><option value="24">24 שעות</option><option value="168">שבוע</option>' +
+      '<option value="0">ללא הגבלה</option></select></div><button class="btn" type="submit">אישור</button></form></section>';
+    var days = Object.keys(d.days || {}).sort().reverse().slice(0, 14);
+    html += '<section class="pg-card"><div class="pg-cardhead"><h3>מה השער אמר</h3><span class="hint">לפי יום · שורה אחת לכתובת ב־10 דקות</span></div>' +
+      (days.length ? table("gatedays", [
+        { key: "day", label: "יום", html: function (x) { return esc(x.day); } },
+        { key: "refused", label: "נדחו", html: function (x) { return '<span class="num">' + n(x.refused) + "</span>"; } },
+        { key: "would", label: "היו נדחים", html: function (x) { return '<span class="num">' + n(x.would) + "</span>"; } },
+        { key: "requests", label: "ביקשו אישור", html: function (x) { return '<span class="num">' + n(x.requests) + "</span>"; } }
+      ], days.map(function (k) { return Object.assign({ day: k }, d.days[k]); }), { sort: "day" }) : '<div class="empty">השער עוד לא אמר כלום.</div>') + "</section>";
+    var t = await api("api/telegram"), tg = t.ok ? t.d : {};
+    html += '<section class="pg-card"><div class="pg-cardhead"><h3>קבוצת השליטה בטלגרם</h3><div class="pg-actions">' +
+      '<button class="btn ghost" type="button" data-pair title="קוד שכותבים בקבוצה: /pair ואחריו הקוד">קוד צימוד</button>' +
+      "</div></div>" + (t.ok ? '<div class="facts">' +
+        fact("הבוט", tg.bot ? tg.bot : tg.token ? "לא מתחבר" : "אין טוקן במשבצת") +
+        fact("הקבוצה", tg.group ? (tg.group.title || "קבוצה") + (tg.group.by ? " · " + tg.group.by : "") : "לא מחוברת") +
+        fact("מחכות לקוד", n((tg.pending || []).length) + " קבוצות") +
+        (tg.error ? fact("תקלה", tg.error) : "") + "</div>"
+        : '<div class="empty">מצב הבוט לא נקרא.</div>') + '<div id="pairCode"></div></section>';
+    return html;
+  }
+
+  // ── «דוח יומי»: the day's account (0.4 v040-118/119) ───────────────────────────────────────────────
+  async function vReport() {
+    S.repSeq = (S.repSeq || 0) + 1;            // a day asked for before this drawing is not drawn into it (reader 9)
+    var cur = await api("api/digest");
+    var kept = await api("api/report");
+    var days = kept.ok ? (kept.d.days || []) : [];
+    var at = kept.ok ? kept.d.at + " (" + kept.d.tz + ")" : "";
+    // the account the 07:30 one will be, for the 24 hours up to now (api/digest's window) — not «today» (reader 8)
+    var html = '<section class="pg-card"><div class="pg-cardhead"><h3>24 השעות האחרונות</h3><span class="hint">נשלח כל יום ב־' + esc(at) +
+      "</span></div>" + (cur.ok ? '<pre class="report">' + esc(cur.d.title + "\n" + cur.d.body) + "</pre>" : '<div class="empty">הדוח לא נבנה.</div>') + "</section>";
+    html += '<section class="pg-card"><div class="pg-cardhead"><h3>דוחות שנשלחו</h3><span class="hint">' + n(days.length) +
+      " · הסופר נשמר 400 יום, המלא 35</span></div>" +
+      (days.length ? '<div class="chips">' + days.slice(0, 31).map(function (dy) {
+        return '<button class="chip" type="button" aria-pressed="false" data-report-day="' + esc(dy) + '">' + esc(dy) + "</button>";
+      }).join("") + "</div>" +
+      // a day further back than the chips: any kept day by its date (reader 8: 400 days kept, 31 chips)
+      (days.length > 31 ? '<form class="pg-row report-pick" data-report-pick><input type="date" name="day" class="ltr" required min="' +
+        esc(days[days.length - 1]) + '" max="' + esc(days[0]) + '" aria-label="יום אחר"><button class="btn ghost" type="submit">פתיחת יום</button></form>' : "") +
+      '<div id="reportDay"></div>' : '<div class="empty">עוד לא נשלח דוח — הראשון יישלח בשעה היומית.</div>') + "</section>";
+    return html;
+  }
+
   function fact(k, v) { return '<div><div class="k">' + esc(k) + '</div><div class="v" title="' + esc(v) + '">' + esc(v) + "</div></div>"; }
   function ruleCard(kind, title, hint, rows) {
     return '<section class="pg-card"><div class="pg-cardhead"><h3>' + esc(title) + '</h3><span class="hint">' + esc(hint) + "</span></div>" +
@@ -837,7 +927,7 @@ var binaAsk, binaTell;
         { key: "until", label: "עד", html: function (r) { return esc(left(r.until)); } },
         { key: "act", label: "", html: function (r) { return '<button class="btn ghost" type="button" data-unrule="' + esc(kind) + '" data-value="' + esc(r.value) + '" title="להסיר את הכלל">הסרה</button>'; }, sortVal: function () { return 0; } }
       ], rows, { sort: "since" }) : '<div class="empty">הרשימה ריקה.</div>') +
-      '<form class="formrow" data-rule="' + kind + '"><div class="field"><label>' + (kind === "allow" ? "כתובת או טווח" : "כתובת יעד") + '</label><input name="value" class="ltr" required placeholder="' + (kind === "allow" ? "203.0.113.7 או 203.0.113.0/24" : "203.0.113.50") + '"></div>' +
+      '<form class="formrow" data-rule="' + kind + '"><div class="field"><label>' + (kind === "allow" ? "כתובת או טווח" : "כתובת יעד") + '</label><input name="value" class="ltr" required placeholder="' + (kind === "allow" ? "203.0.113.7 או&lrm; 203.0.113.0/24" : "203.0.113.50") + '"></div>' +
       '<div class="field"><label>הערה</label><input name="note" placeholder="למה"></div><button class="btn' + (kind === "block" ? " danger" : "") + '" type="submit">' + (kind === "allow" ? "הוספה" : "חסימה") + "</button></form></section>";
   }
 
@@ -1077,9 +1167,65 @@ var binaAsk, binaTell;
     }
     if (e.target.id === "toObserve") {
       try { await send("PUT", "api/settings", { mode: "observe" }); binaTell("חזרה למצב צפייה", "ok"); route(true); } catch (er) { binaTell(er.message, "bad"); }
+      return;
+    }
+    var am = e.target.closest("[data-access-mode]");
+    if (am) {
+      var to = am.getAttribute("data-access-mode");
+      if (to === "enforce") {
+        var rd = (S.data.access || {}).readiness || {};
+        var go = await binaAsk({ title: "שער הכתובות יאכוף?", body: "מכאן והלאה רק כתובת מאושרת, מכשיר מאושר או קוד חי רואים את דף הכניסה. כל השאר מקבלים כרטיס «הכתובת הזו אינה מאושרת» ויכולים לבקש אישור.",
+          ok: "מעבר לאכיפה", danger: true, facts: [["צפייה", n(rd.hours || 0) + " שעות"], ["אנשים שהיו נדחים", n(rd.people_would_be_refused || 0)], ["אפשר לחזור", "כן, בכל רגע"]] });
+        if (!go) return;
+      }
+      try { await send("PUT", "api/access", { mode: to }); binaTell(to === "enforce" ? "השער אוכף" : "השער בצפייה", "ok"); route(true); }
+      catch (er) { binaTell(er.message, "bad"); }
+      return;
+    }
+    if (e.target.closest("[data-pair]")) {
+      try {
+        var pc = await send("POST", "api/telegram/pair", {});
+        $("pairCode").innerHTML = '<div class="callout ok"><div class="txt">כתבו בקבוצה: <b class="addr" dir="ltr">/pair ' + esc(pc.code) + "</b> · " + n(pc.minutes) + " דקות, פעם אחת</div></div>";
+      } catch (er) { binaTell(er.message, "bad"); }
+      return;
+    }
+    var rday = e.target.closest("[data-report-day]");
+    if (rday) { openReportDay(rday.getAttribute("data-report-day")); return; }
+    var rs = e.target.closest("[data-report-resend]");
+    if (rs && !rs.disabled) {
+      var rsd = rs.getAttribute("data-report-resend");
+      var again = await binaAsk({ title: "לשלוח שוב את הדוח של " + rsd + "?", body: "הדוח יישלח שוב לקבוצת השליטה ולמרכז ההתראות, כמו שנשמר.",
+        ok: "שליחה חוזרת", facts: [["יום", rsd]] });
+      if (!again) return;
+      rs.disabled = true;                      // one press, one sending (reader 8: a double press sent it twice)
+      try { await send("POST", "api/report/resend", { day: rsd }); binaTell("הדוח נשלח שוב", "ok"); }
+      catch (er) { binaTell(er.message, "bad"); }
+      finally { rs.disabled = false; }
     }
   });
+  // a kept day opened: the LAST one asked for is the one drawn — a slower answer for an earlier press is dropped (reader 8)
+  async function openReportDay(dy) {
+    var my = S.repSeq = (S.repSeq || 0) + 1;
+    document.querySelectorAll("[data-report-day]").forEach(function (c) { c.setAttribute("aria-pressed", c.getAttribute("data-report-day") === dy ? "true" : "false"); });
+    var rep = await api("api/report?day=" + encodeURIComponent(dy));
+    if (my !== S.repSeq || !$("reportDay")) return;
+    $("reportDay").innerHTML = rep.ok ? '<pre class="report">' + esc(rep.d.title + "\n" + rep.d.body) + "</pre>" + (rep.d.note ? '<div class="hint">' + esc(rep.d.note) + "</div>" : "") +
+      '<div class="pg-actions"><button class="btn ghost" type="button" data-report-resend="' + esc(dy) + '">שליחה חוזרת</button></div>'
+      : '<div class="callout bad"><div class="txt">' + esc((rep.d && rep.d.message) || "הדוח לא נקרא") + "</div></div>";
+  }
   document.addEventListener("submit", async function (e) {
+    var rp = e.target.closest("form[data-report-pick]");
+    if (rp) { e.preventDefault(); if (rp.day.value) openReportDay(rp.day.value); return; }
+    var fa = e.target.closest("form[data-access-add]");
+    if (fa) {
+      e.preventDefault();
+      try {
+        await send("POST", "api/access", { value: fa.value.value.trim(), note: fa.note.value.trim(), hours: Number(fa.hours.value) });
+        fa.reset();                               // done: the redraw keeps a form's values, so empty it first
+        binaTell("הכתובת אושרה", "ok"); route(true);
+      } catch (er) { binaTell(er.message, "bad"); }
+      return;
+    }
     var f = e.target.closest("form[data-rule]");
     if (!f) return;
     e.preventDefault();
@@ -1088,7 +1234,7 @@ var binaAsk, binaTell;
       var ok = await binaAsk({ title: "לחסום יציאה ל־" + value + "?", body: "אף אפליקציה של הלשכה לא תגיע ליעד הזה.", ok: "חסימה", danger: true, facts: [["יעד", value], ["הערה", note || "—"]] });
       if (!ok) return;
     }
-    try { await send("POST", "api/rules", { kind: kind, value: value, note: note }); binaTell(kind === "allow" ? "נוסף לרשימת המותרים" : "היציאה נחסמה", "ok"); route(true); }
+    try { await send("POST", "api/rules", { kind: kind, value: value, note: note }); f.reset(); binaTell(kind === "allow" ? "נוסף לרשימת המותרים" : "היציאה נחסמה", "ok"); route(true); }
     catch (er) { binaTell(er.message, "bad"); }
   });
   document.addEventListener("input", function (e) {
@@ -1101,29 +1247,59 @@ var binaAsk, binaTell;
   function paint() {
     if (S.view === "in") paintInbound();
     else if (S.view === "out") paintOutbound();
-    else route(false);
+    else route(true);   // a sort or «more» on any other view draws it again (route(false) drew nothing: reader 8)
+  }
+
+  // A view drawn again in place (a sort, «עוד», an action's result) keeps what the person was in the middle of: a
+  // half-typed address, a pairing code shown once, the kept day open (reader 9: a sort wiped them).
+  function keepWork() {
+    var k = { fields: {}, pair: $("pairCode") ? $("pairCode").innerHTML : "", day: $("reportDay") ? $("reportDay").innerHTML : "" };
+    var pressed = document.querySelector('[data-report-day][aria-pressed="true"]');
+    k.pressed = pressed ? pressed.getAttribute("data-report-day") : "";
+    document.querySelectorAll("#view form input, #view form select").forEach(function (el) {
+      var f = el.closest("form"), key = (f && (f.getAttribute("data-rule") || (f.hasAttribute("data-access-add") ? "add" : ""))) + ":" + el.name;
+      if (el.name && el.type !== "date") k.fields[key] = el.value;
+    });
+    return k;
+  }
+  function restoreWork(k) {
+    if (k.pair && $("pairCode")) $("pairCode").innerHTML = k.pair;
+    if (k.day && $("reportDay")) {
+      $("reportDay").innerHTML = k.day;
+      document.querySelectorAll("[data-report-day]").forEach(function (c) { c.setAttribute("aria-pressed", c.getAttribute("data-report-day") === k.pressed ? "true" : "false"); });
+    }
+    document.querySelectorAll("#view form input, #view form select").forEach(function (el) {
+      var f = el.closest("form"), key = (f && (f.getAttribute("data-rule") || (f.hasAttribute("data-access-add") ? "add" : ""))) + ":" + el.name;
+      if (el.name && Object.prototype.hasOwnProperty.call(k.fields, key)) el.value = k.fields[key];
+    });
   }
 
   var routing = 0;
   async function route(refresh) {
     var parts = (location.hash || "#/").replace(/^#\/?/, "").split("/");
     var view = parts[0] || "", arg = decodeURIComponent(parts.slice(1).join("/") || "");
-    if (["", "in", "out", "signins", "links", "bans", "net", "herd"].indexOf(view) < 0) view = "";
+    if (["", "in", "out", "signins", "links", "bans", "access", "report", "net", "herd"].indexOf(view) < 0) view = "";
     var v = VIEWS.filter(function (x) { return x.id === view; })[0] || VIEWS[0];
     var changed = view !== S.view || refresh;
+    var prevView = S.view;
     S.view = view;
     $("viewTitle").textContent = v.title;
     $("viewSub").textContent = v.sub;
+    // the window chips (שעה…חודש) say how far back a view looks; «גישה» and «דוח יומי» have their own days (reader 8)
+    $("win").style.display = STILL && STILL[view] ? "none" : "";
     if (NAV && NAV.setActive) NAV.setActive(view || "home");
     if (changed) {
       var my = ++routing;
       if (!S.data.summary) $("view").innerHTML = '<div class="skel">טוען…</div>';
       var html;
       try {
-        html = await ({ "": vOverview, "in": vInbound, out: vOutbound, signins: vSignins, links: vLinks, bans: vBans, net: vNet, herd: vHerd }[view])();
+        html = await ({ "": vOverview, "in": vInbound, out: vOutbound, signins: vSignins, links: vLinks, bans: vBans,
+          access: vAccess, report: vReport, net: vNet, herd: vHerd }[view])();
       } catch (er) { html = '<div class="callout bad"><div class="txt"><b>המסך לא נטען</b> — ' + esc(er.message || er) + "</div></div>"; }
       if (my !== routing) return;
+      var kept = view === prevView ? keepWork() : null;
       $("view").innerHTML = html;
+      if (kept) restoreWork(kept);
       if (view === "in") paintInbound();
       if (view === "out") paintOutbound();
       markLive();
@@ -1133,9 +1309,14 @@ var binaAsk, binaTell;
     else if (!arg) { $("drawer").classList.add("hidden"); $("scrim").classList.add("hidden"); }
   }
   window.addEventListener("hashchange", function () { route(false); });
-  setInterval(function () { if (!document.hidden && $("drawer").classList.contains("hidden")) route(true); }, 60000);
+  // A view a person ACTS in is not drawn again under them: «גישה» holds a half-typed address and a pairing code shown
+  // once, «דוח יומי» an open day (reader 8) — each is fetched on arrival and after each action instead.
+  var STILL = { access: 1, report: 1 };
+  setInterval(function () {
+    if (!document.hidden && $("drawer").classList.contains("hidden") && !STILL[S.view]) route(true);
+  }, 60000);
 
-  // The console opens an app at a PATH (`#/m/security/out/93.184.216.7` is `/a/security/out/93.184.216.7`,
+  // The console opens an app at a PATH (`#/m/security/out/93.184.216.3` is `/a/security/out/93.184.216.3`,
   // G83), and this screen keeps its views in the hash. So a path that arrives under the app's mount
   // is the view, moved into the hash before the first paint.
   (function () {

@@ -7,7 +7,7 @@ rnd() { openssl rand -hex 24; }
 # OFFICE_DOMAIN: a REAL office on a real domain (apps/dgo-extend provisions remote dgo-extend through
 # this file, so there is one generator of a fresh .env, not two). Every host becomes
 # <host>.<OFFICE_DOMAIN> over https, the operator emails live on that domain, and the perf profile
-# is left to `bbox run` (ensure_perf_profile sizes it to the machine's cores). Unset = the CI/laptop
+# is left to `dgo run` (ensure_perf_profile sizes it to the machine's cores). Unset = the CI/laptop
 # .env this script always produced, byte-for-byte.
 DOMAIN="${OFFICE_DOMAIN:-localhost}"
 if [ -n "${OFFICE_DOMAIN:-}" ]; then PROTO=https; ADMIN="admin@${OFFICE_DOMAIN}"; else PROTO=http; ADMIN=""; fi
@@ -35,7 +35,7 @@ OVR='BUSINESS_NAME|DEPLOYMENT_NAME|DEPLOYMENT_DOMAIN|DEV_DOMAIN|AUTH_EXTERNAL_UR
 # phone's machine ran every native CPU cap and 10 s probes under emulation (DGO-1084). Checked below.
 {
   # CI_BUSINESS_NAME: the office's name, which .env.ex leaves EMPTY on purpose (an office with a domain writes
-  # its own; `bbox run` refuses an empty one). A generated office is a local one or CI's, and names itself.
+  # its own; `dgo run` refuses an empty one). A generated office is a local one or CI's, and names itself.
   echo "BUSINESS_NAME=${CI_BUSINESS_NAME:-Local office}"
   # CI_DEPLOYMENT_NAME: the container-name suffix. "ci" on the runners; the macOS engine passes
   # "local" so a laptop stack is not labelled as a CI one (`n8n-local`, not `n8n-ci`).
@@ -75,7 +75,7 @@ OVR='BUSINESS_NAME|DEPLOYMENT_NAME|DEPLOYMENT_DOMAIN|DEV_DOMAIN|AUTH_EXTERNAL_UR
     sed -nE 's/^FORGE_BASE_URL=forge\.\$\{(DEPLOYMENT_DOMAIN|DEV_DOMAIN)\}$/FORGE_BASE_URL=forge.console.localhost:'"${CI_EDGE_PORT}"'/p' .env.ex
     # `|| [ $? -eq 1 ]`: when the forge is the template's only such line, the filter leaves nothing —
     # grep's "no line selected" exit 1, which `set -o pipefail` turned into the whole script's: every new
-    # Mac's first `bbox run` got a 51-line .env with no secrets and no profile, since 139a1354 (DGO-610).
+    # Mac's first `dgo run` got a 51-line .env with no secrets and no profile, since 139a1354 (DGO-610).
     # Only that exit is tolerated: grep's own error (2) still stops the script.
     sed -nE 's/^([A-Z0-9_]+_BASE_URL)=([a-z0-9-]+)\.\$\{(DEPLOYMENT_DOMAIN|DEV_DOMAIN)\}$/\1=\2.localhost:'"${CI_EDGE_PORT}"'/p' .env.ex \
       | { grep -vE '^FORGE_BASE_URL=' || [ $? -eq 1 ]; }
@@ -160,7 +160,7 @@ echo "LOCALMAIL_USER=indox"
 if [ -n "${OFFICE_DOMAIN:-}" ]; then echo "LOCALMAIL_PW=$(rnd)"; else echo "LOCALMAIL_PW=indox"; fi
   # ci-small perf profile — values come from platform/profiles/perf-profiles.yml (applied below);
   # settings rows land later via n8n-push (db is not up yet at env-gen time)
-  # A real office's is left empty, as the template has it, for `bbox run` to size to its machine. Two
+  # A real office's is left empty, as the template has it, for `dgo run` to size to its machine. Two
   # lines: the first is quoted as it stands by packaging/dgo (engine.go ciEnvRE, oracle_test.go).
   [ -n "${OFFICE_DOMAIN:-}" ] || echo "PERFORMANCE_PROFILE=ci-small"
   [ -z "${OFFICE_DOMAIN:-}" ] || echo "PERFORMANCE_PROFILE="
@@ -176,7 +176,7 @@ if [ -n "${OFFICE_DOMAIN:-}" ]; then echo "LOCALMAIL_PW=$(rnd)"; else echo "LOCA
   echo "PLANE_S3_SECRET_KEY=$(rnd)"
   # …and the OWNER's own login (apps/project-pln/hooks/onboard). Plane has no bootstrap of its own,
   # so a fresh instance is unusable until an admin exists: the hook creates one from these values on
-  # the first `bbox run`, which is what makes Plane work out of the box like every other app here.
+  # the first `dgo run`, which is what makes Plane work out of the box like every other app here.
   # The email is the same human as everywhere else, so it defaults to n8n's owner.
   echo "PLANE_OWNER_EMAIL=${ADMIN:-person5@example.com}"
   echo "PLANE_OWNER_PASSWORD=Pl$(rnd)9X"
@@ -196,7 +196,7 @@ twice="$(grep -oE '^[A-Za-z0-9_]+=' .env | sort | uniq -d | tr -d '=' | tr '\n' 
 # the Supabase JWT secret and its two JWTs, signed with it (keygen fills a key that is missing or empty).
 python3 platform-base/postgres/hooks/keygen.py
 # …and every other secret of the office that the lines above do not write (the template carries them all
-# empty since DGO-1220): the one table, the one generator, the same one bbox run and every installer use.
+# empty since DGO-1220): the one table, the one generator, the same one dgo run and every installer use.
 python3 scripts/env-secrets.py --env .env --fill
 python3 scripts/perf-profile-apply || true
 # The file is named in full: "CI .env generated (261 keys)." was true on the day it replaced a live

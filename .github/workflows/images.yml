@@ -3,16 +3,16 @@ name: images
 # The first-party images, BUILT ONCE here and pulled everywhere else (DGO-41, decision 12).
 #
 # WHO DOES WHAT
-#   * a FRESH CLONE BUILDS. `./bbox run` passes `--build` deliberately (bbox says why: a redeploy
+#   * a FRESH CLONE BUILDS. `./dgo run` passes `--build` deliberately (dgo says why: a redeploy
 #     must never keep serving the image of a Dockerfile that has moved), so this workflow is not on
 #     anybody's critical path — it is what makes pulling *possible*.
-#   * a machine that must NOT compile PULLS: `BBOX_PREBUILT=1 ./bbox run`, or
+#   * a machine that must NOT compile PULLS: `BBOX_PREBUILT=1 ./dgo run`, or
 #     `OVERLAYS=platform/profiles/ci-images.yml ./scripts/dc up -d --no-build`, or a plain
 #     `./scripts/dc up -d`. Every app compose names the published image beside its `build:` with
 #     `pull_policy: missing`, so an image that is not present locally is fetched and one that is, is
 #     used as it is. `console` is the one app still outside that: its compose names the local tag
 #     `digital-office-console`, so it keeps building.
-#   * a DEVELOPER does nothing differently: edit, `./bbox run`, the `build:` fallback compiles.
+#   * a DEVELOPER does nothing differently: edit, `./dgo run`, the `build:` fallback compiles.
 #
 # WHICH TAG IS WHICH — `IMAGE_TAG` in .env picks one (`.env.ex` defaults it to `latest`):
 #   :<git sha>   exactly this commit. Pin it when a deployment must not move under itself; a
@@ -101,7 +101,7 @@ jobs:
     outputs:
       apps: ${{ steps.set.outputs.apps }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - id: set
         name: Which apps have an image
@@ -166,12 +166,12 @@ jobs:
         app: ${{ fromJson(needs.plan.outputs.apps) }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -195,7 +195,7 @@ jobs:
           fi
 
       - name: Build and push ${{ matrix.app }}
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ${{ steps.ctx.outputs.dir }}
           push: true

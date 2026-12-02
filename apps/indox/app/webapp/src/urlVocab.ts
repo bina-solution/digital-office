@@ -2,7 +2,7 @@
  *  ONE vocabulary shared by the writer (DashboardPage's links), the parser
  *  (DocumentBrowserPage) and the chip remover. The nav audit found these literals
  *  hand-typed in three unconnected places; adding a drill param is now one row here.
- *  Full param contract: ai/context/console-url-state.md rule 5. */
+ *  Full param contract: context/dgo/console-url-state.md rule 5. */
 export const DRILL_PARAM: Record<string, string> = {
   STATUS: 'status',
   TYPE: 'type',

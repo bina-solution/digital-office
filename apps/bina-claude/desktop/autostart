@@ -2,7 +2,7 @@
 # /usr/local/bin/bina-claude-desktop — the Selkies session's one application: the official Claude Desktop
 # app (DGO-1074). openbox runs it (through ~/.config/openbox/autostart) as the image's user `abc`, with
 # HOME=/config — the app volume's `desktop` folder, which the CLI container reads as /data/desktop
-# (`./bbox bina-claude sessions`). POSIX sh: that is how the session runs it.
+# (`./dgo bina-claude sessions`). POSIX sh: that is how the session runs it.
 
 # The keyring the app keeps its sign-in in. Its password is minted once into HOME and unlocks it at every
 # start, so the sign-in survives recreates (without an unlocked keyring the app asks again every launch).

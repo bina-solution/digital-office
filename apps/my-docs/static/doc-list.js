@@ -1,5 +1,5 @@
 /* «מסמכים» — THE DOCUMENTS LIST (DGO-2169, the owner: «אני לוחץ על פריט ולא ברור מה קורה … לא מערכת של 2026»).
-   The simulation is ci-artifacts/dgo-2169/docs-2026.html; the audit behind it is research_notes/DGO-2169 documents app
+   The simulation is ci-artifacts/dgo-2169/docs-2026.html; the audit behind it is context/private/research/DGO-2169 documents app
    2026-11-22/code-audit.md (C: «what a row click does»).
 
    It was a spreadsheet: a click focused a cell (a blue outline, a range on drag), the row opened only if the focus came

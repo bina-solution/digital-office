@@ -18,7 +18,7 @@
 # The console's own display settings: today, the switch for desktop mode (static/desktop.js).
 - id: settings
   name: הגדרות מסוף
-  icon: monitor
+  icon: settings
   group: ניהול הלשכה
   view: settings
   desc: תצוגה ומצב שולחן עבודה

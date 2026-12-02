@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+#: the facts a copy of supabase's service state is checked against — ONE list, printed by hooks/backup and read by
+#: `dgo export --verify`
+#
+# facts [<mode>]   — invoked by hooks/backup and by scripts/deployment-archive.py verify, never by hand.
+#
+# Read-only: counts and a checksum of the auth users and the storage object index, asked of supabase-db; nothing
+# dumped or written, and the mode changes nothing. One file because verify compares what backup printed with what
+# this prints, key by key: two copies of these queries are two lists that drift (vps1, 2026-11-28: an archive verified
+# with nothing compared, and exit 0).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+. "${REPO_ROOT}/scripts/archive-lib.sh"   # archive_require / factq
+
+DB="$(archive_require supabase-db)" || exit 1
+U=supabase_admin
+
+q() { docker exec "${DB}" psql -U "${U}" -d postgres -tAc "$1" 2>/dev/null | tr -d '\r' | tr -d ' '; }
+factq auth_users "$(q 'select count(*) from auth.users;')"
+factq storage_objects "$(q 'select count(*) from storage.objects;')"
+factq storage_buckets "$(q 'select count(*) from storage.buckets;')"
+# The object index and the bytes on disk are two halves of one fact. Hash the index so a restore
+# that carries the volume and loses the rows (the exact defect hooks/backup was split out to fix)
+# cannot report success.
+factq storage_sha "$(q "select coalesce(md5(string_agg(id::text||coalesce(name,''), '|' order by id)), 'empty') from storage.objects;")"
+exit 0

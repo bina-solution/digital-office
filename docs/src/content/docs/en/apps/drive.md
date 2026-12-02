@@ -38,22 +38,22 @@ Apps write here by themselves. For example, meeting recordings and transcripts a
 
 | Command | What it does |
 |---|---|
-| `./bbox drive find <text>` | Files and folders whose name contains the text, with the paths |
-| `./bbox drive ls <path>` | What is in a folder |
-| `./bbox drive get <path> <local>` | Downloads a file to this computer |
-| `./bbox drive put <local> <folder>/` | Uploads a file to a folder, and creates it if needed |
-| `./bbox drive mkdir <path>` | Creates a folder, or returns the existing one |
-| `./bbox drive rm <path>` | Moves to the bin. `restore` brings it back |
-| `./bbox drive profile list` | Every drive, and which is the default |
-| `./bbox drive flow` | The events: uploads, folders, bin |
-| `./bbox drive help` | Every command |
+| `./dgo drive find <text>` | Files and folders whose name contains the text, with the paths |
+| `./dgo drive ls <path>` | What is in a folder |
+| `./dgo drive get <path> <local>` | Downloads a file to this computer |
+| `./dgo drive put <local> <folder>/` | Uploads a file to a folder, and creates it if needed |
+| `./dgo drive mkdir <path>` | Creates a folder, or returns the existing one |
+| `./dgo drive rm <path>` | Moves to the bin. `restore` brings it back |
+| `./dgo drive profile list` | Every drive, and which is the default |
+| `./dgo drive flow` | The events: uploads, folders, bin |
+| `./dgo drive help` | Every command |
 
 The flag `-p <drive>` chooses a drive. Without it the command works on the default.
 
 ## How to check it works
 
 - The «Files» tile opens and shows the folders.
-- `./bbox drive ls /` shows what is in the top folder.
+- `./dgo drive ls /` shows what is in the top folder.
 
 ## Going further
 

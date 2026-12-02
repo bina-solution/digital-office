@@ -15,6 +15,13 @@
   };
   /* a folder somebody shared with this account has no parent it can see: it is in «שותפו איתי», not at the top */
   const childFolders = (id) => state.folders.filter((f) => (f.parent || "") === (id || "") && !(!id && f.shared));
+  /* a drive whose folders are `lazy` (the computer's own folders, DGO-2683) gives its top level only: a folder's
+     own folders, and the chain above it, come with its files and join the tree the side and the path read */
+  const lazyTree = () => state.folders.some((f) => f.lazy);
+  const mergeFolders = (rows) => {
+    const got = new Map(rows.map((f) => [f.id, { ...f, kind: "folder" }]));
+    set({ folders: [...state.folders.filter((f) => !got.has(f.id)), ...got.values()] });
+  };
 
   /* an answer about a drive the window has already left is dropped, not drawn: its folder ids would go out
      with the next drive's connection_id (the move dialog) */
@@ -47,7 +54,9 @@
     try {
       let d;
       if (r.view === "folder") {
-        d = await api("api/files?folder=" + encodeURIComponent(r.id || ""), { signal });
+        const lazy = !!r.id && lazyTree();
+        d = await api("api/files?folder=" + encodeURIComponent(r.id || "") + (lazy ? "&tree=1" : ""), { signal });
+        if (lazy && !signal.aborted && shown() === (r.drive || "")) mergeFolders(d.folders || []);
         d.folders = childFolders(r.id);
       } else if (r.view === "recent" || r.view === "starred" || r.view === "shared") {
         d = await api("api/files?view=" + r.view, { signal });

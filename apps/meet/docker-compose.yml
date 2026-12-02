@@ -27,7 +27,7 @@
 
 services:
   meet:
-    image: ghcr.io/jitsi/web:stable-11248
+    image: ghcr.io/jitsi/web:stable-11248@sha256:615d9882b7bc2bc0b648fb48c153ce2b9c503f37a15e6aaf4f1c8e40f5cf8ca4
     container_name: meet-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: meet
     restart: unless-stopped
@@ -85,7 +85,7 @@ services:
       options: { max-size: "10m", max-file: "3" }
 
   meet-prosody:
-    image: ghcr.io/jitsi/prosody:stable-11248
+    image: ghcr.io/jitsi/prosody:stable-11248@sha256:a7a58090d93412f7ecd6692330631519833b2e8c8b06ff433089fb54b7149bb2
     container_name: meet-prosody-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: meet-prosody
     restart: unless-stopped
@@ -107,7 +107,7 @@ services:
     volumes:
       # prosody's store — the meetings' live captions (meet-captions/, mod_meet_captions: transcripts meet-start files
       # with each meeting, kept MEET_CAPTIONS_KEEP_DAYS) beside its own files: in data/meet/prosody (DGO-2019; it was
-      # the volume meet_prosody_data, moved once by `bbox run`)
+      # the volume meet_prosody_data, moved once by `dgo run`)
       - ../../data/meet/prosody:/var/lib/prosody
       # Every meeting a host opens is recorded from its start, from any client (DGO-831), whoever
       # shares a screen is told by the server that it is shared (DGO-832), and whoever's microphone
@@ -179,7 +179,7 @@ services:
       options: { max-size: "10m", max-file: "3" }
 
   meet-jicofo:
-    image: ghcr.io/jitsi/jicofo:stable-11248
+    image: ghcr.io/jitsi/jicofo:stable-11248@sha256:c4c1ad331d4d942bc433e5452d75c25758dab7058e3fe07b970ced54cb7f5e47
     container_name: meet-jicofo-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: meet-jicofo
     restart: unless-stopped
@@ -222,7 +222,7 @@ services:
       options: { max-size: "10m", max-file: "3" }
 
   meet-jvb:
-    image: ghcr.io/jitsi/jvb:stable-11248
+    image: ghcr.io/jitsi/jvb:stable-11248@sha256:55cf534aa12931c524835269475c1ea63e5e884a43540f9b318378fd080a335c
     container_name: meet-jvb-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: meet-jvb
     restart: unless-stopped
@@ -279,7 +279,7 @@ services:
     # how it is fenced): the edge ends TLS for meet-turn.<domain> (a TCP router by SNI — the one
     # route here the compiler does not write, because routing[] is HTTP only) and hands the stream
     # to port 3478; relays go to the video bridge and nowhere else.
-    image: coturn/coturn:4.7.0
+    image: coturn/coturn:4.7.0@sha256:a00afb5b4890de4df22bbe70379c6b316685dffee297d53cac1271dcb91fab93
     container_name: meet-turn-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: meet-turn
     restart: unless-stopped
@@ -322,7 +322,7 @@ services:
       options: { max-size: "10m", max-file: "3" }
 
   meet-jibri:
-    image: ghcr.io/jitsi/jibri:stable-11248
+    image: ghcr.io/jitsi/jibri:stable-11248@sha256:04c937a3a208bef00e65614fa6c1708e65ba40fd600e18fff74eec7182adcb9d
     container_name: meet-jibri-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: meet-jibri
     restart: unless-stopped
@@ -337,7 +337,7 @@ services:
     volumes:
       # /storage is owned by the image's own user, so the store is too: recordings/<session>/*.mp4
       # and the session's metadata.json (the room, who was there), and Jibri's logs. In data/meet/recordings
-      # (DGO-2019; it was the volume meet_recordings, moved once by `bbox run`, owner kept)
+      # (DGO-2019; it was the volume meet_recordings, moved once by `dgo run`, owner kept)
       - ../../data/meet/recordings:/storage
       # Run by Jibri after each recording: the meeting's audio beside the video (DGO-834).
       - ./jibri/finalize.sh:/usr/local/bin/meet-finalize.sh:ro
@@ -350,6 +350,13 @@ services:
       - ./jibri/watch.py:/usr/local/bin/meet-watch.py:ro
       - ./jibri/s6/60-meet-watch:/etc/s6-overlay/s6-rc.d/60-meet-watch:ro
       - ./jibri/s6/contents.d/60-meet-watch:/etc/s6-overlay/s6-rc.d/user/contents.d/60-meet-watch:ro
+      # A recording made elsewhere, offered by a meeting provider app (meet-<service>: apps/meet-zoom, DGO-2364): a
+      # second s6 longrun (jibri/pull.py) asks through meet-start's recorder door what the providers offer and places
+      # each with the tool `dgo meet import` uses — never beside a live recording. python3 + ffmpeg only, no image.
+      - ./jibri/pull.py:/usr/local/bin/meet-pull.py:ro
+      - ./tools/import/import_recording.py:/usr/local/bin/import_recording.py:ro
+      - ./jibri/s6/61-meet-pull:/etc/s6-overlay/s6-rc.d/61-meet-pull:ro
+      - ./jibri/s6/contents.d/61-meet-pull:/etc/s6-overlay/s6-rc.d/user/contents.d/61-meet-pull:ro
       # The recorder's Chrome asks no outside DNS (CHROMIUM_FLAGS below): its secure-DNS probes to dns.google
       # and Cloudflare go around a proxy, so they are turned off by policy. The image's Chrome is Chrome for
       # Testing, which reads policies from /etc/opt/chrome_for_testing — not /etc/opt/chrome, where the
@@ -398,6 +405,9 @@ services:
       MEET_LIVE_CAPTIONS: ${MEET_LIVE_CAPTIONS:-auto}
       MEET_LIVE_CAPTIONS_LANGUAGE: ${MEET_LIVE_CAPTIONS_LANGUAGE:-auto}
       MEET_LIVE_CAPTIONS_MIN_CORES: ${MEET_LIVE_CAPTIONS_MIN_CORES:-4}
+      # How often the recorder asks the meeting providers what they offer (jibri/pull.py). 0 = never. An office
+      # with no provider app answers «none» in one small request and nothing else happens.
+      MEET_PULL_SECONDS: ${MEET_PULL_SECONDS:-300}
     networks:
       - meet-net
     depends_on:
@@ -431,7 +441,7 @@ services:
       options: { max-size: "10m", max-file: "3" }
 
   meet-start:
-    image: python:3.12-alpine
+    image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
     container_name: meet-start-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: meet-start
     restart: unless-stopped
@@ -443,6 +453,9 @@ services:
       - ../../data/meet/recordings:/recordings:ro
       # the office's ONE flow.v1 publisher (DGO-1402) — the platform's file, never a copy of it here
       - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+      # the compiled registries: which meet-<service> provider apps this office runs (start/server.py `providers`,
+      # found by name as apps/domains finds its own — G9; DGO-2364)
+      - ../../.generated/registry:/registry:ro
     environment:
       # the event stream (flow.v1, DGO-1402) rides the office redis: `dgo:flow:meet`
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
@@ -490,6 +503,12 @@ services:
       MEET_AUTO_RECORD: ${MEET_AUTO_RECORD:-1}
       MEET_LIVE_WAIT_HOURS: ${MEET_LIVE_WAIT_HOURS:-6}
       MEET_SPEECH_URL: ${MEET_SPEECH_URL:-http://apitools-asr:8987}
+      # «קבצים»: the drive storage every meeting's recording and sound are copied into (to_drive). Named, never
+      # left to the console's binding — the drive refuses an automation that names no identity (apps/drive/app.py
+      # §3) — and it must be the storage the console SHOWS, or the owner never sees «פגישות»: Exampleu's console is
+      # bound to «משתמש 2» (user2) since 2026-11-23 while meet wrote into «מנהל» (admin) (EXU-93 / EXU-111). The
+      # office's own value is in .env; a meeting already in the named storage is never copied twice.
+      MEET_DRIVE_PROFILE: ${MEET_DRIVE_PROFILE:-admin}
       # The recorder's live-captions switch, as meet-jibri's watchdog reads it: with it the meeting page says why a
       # recording had no live captions when the watchdog wrote no reason of its own into capture.json (DGO-1325).
       MEET_LIVE_CAPTIONS: ${MEET_LIVE_CAPTIONS:-auto}

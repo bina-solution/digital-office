@@ -329,7 +329,7 @@ class HopTests(unittest.TestCase):
     def run_hop(self, home, answers, signed_in=(), current=None, marks=(None,), newer_at=None, handoff_exit=0,
                 scrub_exit=0):
         """Run the hop to its end against scripted browser42/bina-claude answers; return (exit, calls).
-        `signed_in` scripts `./bbox bina-claude signed-in` (the first answer is the one before delivery);
+        `signed_in` scripts `./dgo bina-claude signed-in` (the first answer is the one before delivery);
         `marks` scripts the app's session cookie's creation time (the first before delivery, the last
         repeats); `newer_at` = a call number after which a newer press has replaced this sign-in."""
         calls, script, signed, made = [], list(answers), list(signed_in), list(marks)

@@ -1,4 +1,4 @@
-// Command dgo is the office's one native binary — core-005, step 1 of ai/context/core-native-plan.md.
+// Command dgo is the office's one native binary — core-005, step 1 of context/dgo/core-native-plan.md.
 //
 // This slice is the CLI: it finds the checkout, answers the compiler's twenty verbs by DELEGATING to
 // `platform/manager/reconcile.py` (the Python compiler stays the implementation until step 2 ports
@@ -30,6 +30,7 @@ import (
 	"strings"
 
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/adb"
+	"github.com/bina-solution/digital-office/packaging/dgo/internal/ci"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/compiler"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/console"
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/edge"
@@ -147,12 +148,14 @@ func noCheckout(goos string, err error) string {
 	return err.Error()
 }
 
-// findRoot walks up from each start directory to the checkout that holds the compiler and bbox.
-// Both must be there: a stray copy of one file is not an office.
+// findRoot walks up from each start directory to the checkout that holds the compiler and the command:
+// `dgo` since cli-102 (DGO-2484), or `bbox` in a checkout on older code — this binary may be newer than the
+// office it is run in. Both halves must be there: a stray copy of one file is not an office.
 func findRoot(starts ...string) (string, error) {
 	for _, s := range starts {
 		for d := s; d != ""; {
-			if isFile(filepath.Join(d, "platform", "manager", "reconcile.py")) && isFile(filepath.Join(d, "bbox")) {
+			if isFile(filepath.Join(d, "platform", "manager", "reconcile.py")) &&
+				(isFile(filepath.Join(d, "dgo")) || isFile(filepath.Join(d, "bbox"))) {
 				return d, nil
 			}
 			parent := filepath.Dir(d)
@@ -162,13 +165,13 @@ func findRoot(starts ...string) (string, error) {
 			d = parent
 		}
 	}
-	return "", errors.New("dgo: not inside a DGO checkout (no platform/manager/reconcile.py + bbox above here)")
+	return "", errors.New("dgo: not inside a DGO checkout (no platform/manager/reconcile.py + dgo above here)")
 }
 
 // ── the verbs ─────────────────────────────────────────────────────────────────────────────────────
 
 // plan turns a command line into what to run. Order: a native compiler verb, the office's own
-// processes (be-child), the store (index), `engine doctor|plan`, a compiler verb delegated to
+// processes (be-child), the store (index), versions, ci, `engine doctor|plan`, a compiler verb delegated to
 // reconcile.py, then — on Windows — the bbox.cmd hand-off, then an app (by id or by its `cli.alias`)
 // with one of its hook verbs, then bbox — which is also where a name nobody knows ends up, because
 // bbox's own help is the one that lists it.
@@ -191,6 +194,10 @@ func plan(root string, args []string, goos string) (invocation, error) {
 		return invocation{native: func(out, errw io.Writer) int { return versions.Main(root, args[1:], out, errw) },
 			why: "versions verb, native"}, nil
 	}
+	if verb == "ci" { // the office's CI decided natively (internal/ci, DGO-2582): reads git on every OS, before the hand-off
+		return invocation{native: func(out, errw io.Writer) int { return ci.Main(root, args[1:], out, errw) },
+			why: "ci verb, native"}, nil
+	}
 	// `engine doctor|plan` read the engine natively, on every OS — so before the Windows hand-off below.
 	// Every other `engine` verb (start, stop, shell …) stays bbox's; DGO_ENGINE=bbox hands these two back.
 	if verb == "engine" && len(args) == 2 && engine.Owns(args[1]) && os.Getenv("DGO_ENGINE") != "bbox" {
@@ -207,7 +214,7 @@ func plan(root string, args []string, goos string) (invocation, error) {
 			return invocation{argv: append(argv, args...), why: "compiler verb, delegated to reconcile.py"}, nil
 		}
 	}
-	// On Windows the office runs INSIDE the project's own WSL engine (ai/context/running-on-wsl.md):
+	// On Windows the office runs INSIDE the project's own WSL engine (context/dgo/running-on-wsl.md):
 	// a hook or `run` started by the host's own bash would address an engine that is not there. So
 	// everything but the compiler's verbs goes through bbox.cmd, which hands itself to WSL — until
 	// step 1b moves that hand-off in here.
@@ -218,7 +225,7 @@ func plan(root string, args []string, goos string) (invocation, error) {
 	if aid, dir := appOf(root, verb); aid != "" {
 		// `cli.fallback`, as bbox reads it: a word that is not a hook of the app's own — or no word at all —
 		// goes to the app's one door, the word first (`dgo drive -p admin files list` → hooks/cli -p admin …)
-		fb := cliFallback(dir)
+		fb := cliFallback(dir, verb)
 		if len(args) < 2 {
 			if fh, fr, ferr := resolveHook(dir, fb); fb != "" && ferr == nil {
 				return invocation{argv: append(append([]string{}, fr...), fh), why: "app fallback " + aid + "/" + fb}, nil
@@ -259,7 +266,8 @@ func pythonFor(goos string, look func(string) (string, error)) ([]string, error)
 	return nil, errors.New("dgo: the compiler needs python3 and none was found on PATH (step 2 of the plan removes this)")
 }
 
-// appOf resolves a token to an app directory: the app's id, or the `cli.alias` its manifest declares.
+// appOf resolves a token to an app directory: the app's id, the `cli.alias` its manifest declares, or — when no app
+// has the token now — the alias an app had before (`cli.was.alias`, cli-103), as bbox's app_resolve reads it.
 func appOf(root, token string) (string, string) {
 	for _, r := range roots {
 		d := filepath.Join(root, r, token)
@@ -267,54 +275,59 @@ func appOf(root, token string) (string, string) {
 			return token, d
 		}
 	}
-	for _, r := range roots {
-		entries, _ := os.ReadDir(filepath.Join(root, r))
-		for _, e := range entries {
-			if !e.IsDir() {
-				continue
-			}
-			d := filepath.Join(root, r, e.Name())
-			if cliAlias(d) == token && isDir(filepath.Join(d, "hooks")) {
-				return e.Name(), d
+	for _, former := range []bool{false, true} {
+		for _, r := range roots {
+			entries, _ := os.ReadDir(filepath.Join(root, r))
+			for _, e := range entries {
+				if !e.IsDir() {
+					continue
+				}
+				d := filepath.Join(root, r, e.Name())
+				c := cliOf(d)
+				if ((!former && c.Alias == token) || (former && c.Was.Alias == token)) && isDir(filepath.Join(d, "hooks")) {
+					return e.Name(), d
+				}
 			}
 		}
 	}
 	return "", ""
 }
 
-// cliAlias is `cli.alias` of an app's manifest, or "".
-func cliAlias(appDir string) string {
-	raw, err := os.ReadFile(filepath.Join(appDir, "app.json"))
-	if err != nil {
-		return ""
-	}
-	var m struct {
-		CLI struct {
-			Alias string `json:"alias"`
-		} `json:"cli"`
-	}
-	if json.Unmarshal(raw, &m) != nil {
-		return ""
-	}
-	return m.CLI.Alias
+// cliManifest is an app manifest's `cli` block: its alias, its fallback, and the alias it had before with the
+// fallback it had then (`was`, cli-103).
+type cliManifest struct {
+	Alias    string `json:"alias"`
+	Fallback string `json:"fallback"`
+	Was      struct {
+		Alias    string `json:"alias"`
+		Fallback string `json:"fallback"`
+	} `json:"was"`
 }
 
-// cliFallback is the hook a manifest names for every word that is not a hook of its own (`cli.fallback`,
-// read as bbox's app_resolve reads it): "" when the app declares none.
-func cliFallback(appDir string) string {
-	raw, err := os.ReadFile(filepath.Join(appDir, "app.json"))
-	if err != nil {
-		return ""
-	}
+// cliOf reads an app's `cli` block; the zero value when the manifest is missing or unreadable.
+func cliOf(appDir string) cliManifest {
 	var m struct {
-		CLI struct {
-			Fallback string `json:"fallback"`
-		} `json:"cli"`
+		CLI cliManifest `json:"cli"`
 	}
-	if json.Unmarshal(raw, &m) != nil {
-		return ""
+	raw, err := os.ReadFile(filepath.Join(appDir, "app.json"))
+	if err != nil || json.Unmarshal(raw, &m) != nil {
+		return cliManifest{}
 	}
-	return m.CLI.Fallback
+	return m.CLI
+}
+
+// cliAlias is `cli.alias` of an app's manifest, or "".
+func cliAlias(appDir string) string { return cliOf(appDir).Alias }
+
+// cliFallback is the hook a manifest names for every word that is not a hook of its own (`cli.fallback`,
+// read as bbox's app_resolve reads it): "" when the app declares none. Reached by the alias the app had before
+// (`cli.was`), it is the fallback the app had then — «dgo dgo status» still reaches hooks/state.
+func cliFallback(appDir, token string) string {
+	c := cliOf(appDir)
+	if token != "" && token == c.Was.Alias && token != c.Alias && token != filepath.Base(appDir) {
+		return c.Was.Fallback
+	}
+	return c.Fallback
 }
 
 // appVerbs lists an app's verbs the way bbox's app_verbs does: the BASE names of the files in its
@@ -401,6 +414,7 @@ func help(root string) string {
 	b.WriteString(strings.Join(compilerVerbs, " | "))
 	b.WriteString("\n\nthe app store's signed index (native):\n  dgo index build | verify | install --dry-run")
 	b.WriteString("\n\nversions — «ניהול גרסאות» (native):\n  dgo versions status [--json]")
+	b.WriteString("\n\nci — which apps a change runs (native):\n  dgo ci affected [--base auto|<commit>] [--json] | graph [--json]")
 	b.WriteString("\n\napps (each verb is a file in the app's hooks/):\n")
 	for _, r := range roots {
 		entries, _ := os.ReadDir(filepath.Join(root, r))
@@ -466,7 +480,7 @@ func executableDir() string {
 	return filepath.Dir(p)
 }
 
-// officeRoot is a phone's office root (DGO-1090; ai/context/research/android-path.md): a directory the
+// officeRoot is a phone's office root (DGO-1090; context/dgo/research/android-path.md): a directory the
 // app unpacks into its own storage with the core's state file and the core apps' manifests — no
 // compiler, no bbox — marked by `.dgo-office-root`. Only `be-child` looks for one, and only where no
 // checkout was found: a stray marker inside a checkout never wins, and the CLI's verbs, which need the

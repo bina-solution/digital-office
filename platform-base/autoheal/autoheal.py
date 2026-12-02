@@ -28,7 +28,7 @@ re-litigates it: (1) it has no timer — it only runs when something POSTs `/api
 explicitly skips `platform-base` apps for container convergence (`m.get("_root") != "platform-base"`),
 and n8n lives there; (3) its docstring commits it to being purely ADDITIVE — "containers declared
 but absent -> compose up", never touching a container that exists; and (4) reaching it means going
-through `bbox run`'s `ensure_converged`, which also pushes repo blueprints over live n8n workflows.
+through `dgo run`'s `ensure_converged`, which also pushes repo blueprints over live n8n workflows.
 A health-driven restart is a different concern with a different risk profile and it gets its own,
 much smaller, service.
 
@@ -312,7 +312,7 @@ def decide(*, service, health, streak, last_restart_at, restarts_in_window, now,
 #
 # WHICH ONES, by one fact Docker keeps. Under `unless-stopped`/`always` Docker's own restart manager
 # restarts every crash; while it backs off the container is `restarting`, never `exited`. So a container
-# still `exited` past a grace is one of two: STOPPED ON PURPOSE (a person, `compose stop`, a bbox verb,
+# still `exited` past a grace is one of two: STOPPED ON PURPOSE (a person, `compose stop`, a dgo verb,
 # app-management) — Docker leaves no error — or ONE DOCKER COULD NOT START, which Docker records in
 # State.Error (the incident: «could not load stale containerd task object: DeadlineExceeded»). Only the
 # second is started. A successful start clears State.Error, so a stop after it never carries one.
@@ -381,14 +381,27 @@ def revive_cycle(project, st):
     if rows is None:
         return
     me = f"autoheal-{os.environ.get('DEPLOYMENT_NAME') or 'bina-deployment'}"
+    # An exited container whose restart policy is not one the reviver starts (a one-shot: `no`, `on-failure`) stays
+    # exited for good, and was inspected every 30 s for good (DGO-2222). Its policy is remembered by Id — a container
+    # recreated is a new Id — and forgotten hourly, for a `docker update --restart` on it.
+    never = st.setdefault("never", {})
+    if now - st.get("never_at", 0) > 3600:
+        never.clear()
+        st["never_at"] = now
+    ids_now = {r.get("Id") for r in rows}
+    for gone in [k for k in never if k not in ids_now]:
+        never.pop(gone, None)
     for row in rows:
         name = (row.get("Names") or ["/?"])[0].lstrip("/")
-        if name == me:
+        if name == me or row.get("Id") in never:
             continue
         data = inspect(row.get("Id")) or {}
         s = data.get("State") or {}
         if s.get("Status") != "exited":
             continue
+        policy = ((data.get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name") or ""
+        if policy not in REVIVE_POLICIES and row.get("Id"):
+            never[row["Id"]] = policy                # decide_revive skips it whatever else is true
         labels = (data.get("Config") or {}).get("Labels") or {}
         starts = [t for t in st["starts"].get(name, []) if now - t < WINDOW]
         st["starts"][name] = starts
@@ -404,7 +417,8 @@ def revive_cycle(project, st):
                 log(f"REVIVE BREAKER {name}: {reason}")
                 notify("error", f"{name} נופל שוב ושוב",
                        f"הוא הופעל {len(starts)} פעמים ב-{int(WINDOW / 3600)} השעות האחרונות ונפל שוב. "
-                       f"הוא לא יופעל עוד אוטומטית — צריך שמישהו יסתכל.\n\nהשגיאה האחרונה: "
+                       f"הוא לא יופעל עוד אוטומטית — ההתראה הזאת נפתחת בלוח ההתראות, והלשכה קוראת אותה."
+                       f"\n\nהשגיאה האחרונה: "
                        f"{s.get('Error') or 'קוד יציאה ' + str(s.get('ExitCode'))}",
                        name, f"revive-breaker:{int(now)}")
             continue
@@ -882,6 +896,17 @@ def unhealthy_here(project):
     return rows if status == 200 and rows is not None else None
 
 
+def health_of(row):
+    """A list row's health, from its Status («Up 3 hours (healthy)», «(unhealthy)», «(health: starting)»); None
+    for a container with no healthcheck."""
+    s = str(row.get("Status") or "")
+    if s.endswith("(unhealthy)"):
+        return "unhealthy"
+    if s.endswith("(healthy)"):
+        return "healthy"
+    return "starting" if "(health: starting)" in s else None
+
+
 def last_probe(data):
     """The last line a container's own healthcheck printed — what a person needs first."""
     probe = ((data.get("State") or {}).get("Health") or {}).get("Log") or []
@@ -999,6 +1024,11 @@ def main():
             log(f"docker socket reachable again after {blind} blind cycle(s)")
             blind = 0
 
+        # Docker's own list of this deployment's unhealthy containers, asked once a cycle: a container not on it is
+        # not inspected — the list row already says it is healthy or starting (DGO-2222: one inspect per opted-in
+        # container every 30 s, to learn what the list said). A list that did not come back: inspect each, as before.
+        sick = unhealthy_here(project)
+        sick_ids = None if sick is None else {r.get("Id") for r in sick}
         seen = set()
         for row in rows:
             cid = row.get("Id")
@@ -1006,10 +1036,13 @@ def main():
             service = (row.get("Labels") or {}).get("com.docker.compose.service", name)
             seen.add(name)
 
-            data = inspect(cid)
-            if not data:
-                continue
-            health = ((data.get("State") or {}).get("Health") or {}).get("Status")
+            if sick_ids is not None and cid not in sick_ids and health_of(row) != "unhealthy":
+                data, health = None, health_of(row)
+            else:                                    # unhealthy (or the list did not come back): read it whole
+                data = inspect(cid)
+                if not data:
+                    continue
+                health = ((data.get("State") or {}).get("Health") or {}).get("Status")
 
             if health == "unhealthy":
                 streaks[name] = streaks.get(name, 0) + 1
@@ -1052,7 +1085,7 @@ def main():
                     log(f"CIRCUIT BREAKER {name}: {reason}")
                     notify("error", f"ההפעלה מחדש של {name} לא עוזרת",
                            f"{len(hist)} הפעלות מחדש ב-{int(WINDOW / 3600)} השעות האחרונות, והוא עדיין "
-                           f"לא תקין. הוא לא יופעל מחדש שוב — צריך שמישהו יסתכל.",
+                           f"לא תקין. הוא לא יופעל מחדש שוב — ההתראה הזאת נפתחת בלוח ההתראות, והלשכה קוראת אותה.",
                            name, f"breaker:{int(now)}")
                 continue
 
@@ -1091,8 +1124,7 @@ def main():
         # THE REST OF THE DEPLOYMENT: a container this service may not restart (it never opted in;
         # one that opted in and is refused has had its own notice above) and that Docker has held
         # unhealthy for WATCH_AFTER. One notice per episode. No verb. A daemon that did not answer
-        # leaves the clocks as they are — silence is not a recovery.
-        sick = unhealthy_here(project)
+        # leaves the clocks as they are — silence is not a recovery. (`sick` was asked at the top of the cycle.)
         if sick is not None:
             ids = {(r.get("Names") or ["/?"])[0].lstrip("/"): r.get("Id") for r in sick
                    if (r.get("Labels") or {}).get(LABEL) != "true"}
@@ -1462,6 +1494,38 @@ def selftest():
               (wait_for_project(sleep=slept.append), told, slept, beats), ("mydgo", [], [], []))
     finally:
         g["own_project"], g["notify"], g["_heartbeat"] = saved
+
+    print("\n=== a list row's health, and an exited one-shot is inspected once (DGO-2222) ===")
+    check("a row's Status read as its health",
+          [health_of({"Status": s}) for s in ("Up 3 hours (healthy)", "Up 2 minutes (unhealthy)",
+                                                "Up 5 seconds (health: starting)", "Up 4 days")],
+          ["healthy", "unhealthy", "starting", None])
+    saved = (g["exited_here"], g["inspect"], g["notify"], g["start"])
+    asked, started = [], []
+    exited = [{"Id": "one", "Names": ["/seed-once"], "Labels": {}},
+              {"Id": "kept", "Names": ["/web-1"], "Labels": {}}]
+    shapes = {"one": {"State": {"Status": "exited", "Error": ""}, "HostConfig": {"RestartPolicy": {"Name": "no"}},
+                      "Config": {"Labels": {}}},
+              "kept": {"State": {"Status": "exited", "Error": "port is already allocated",
+                                 "FinishedAt": "2000-01-01T00:00:00Z"},
+                       "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}}, "Config": {"Labels": {}}}}
+    try:
+        g["exited_here"] = lambda project: [dict(r) for r in exited]
+        g["inspect"] = lambda cid: asked.append(cid) or shapes.get(cid)
+        g["notify"] = lambda *a, **k: None
+        g["start"] = lambda cid: started.append(cid) or True
+        st = {"starts": {}, "told": set()}
+        for _ in range(3):
+            revive_cycle("p", st)
+        check("three cycles: the one-shot (restart: no) is inspected once; the kept-running one every cycle",
+              (asked.count("one"), asked.count("kept")), (1, 3))
+        exited[0]["Id"] = "one-recreated"
+        shapes["one-recreated"] = shapes["one"]
+        revive_cycle("p", st)
+        check("a one-shot recreated (a new Id) is inspected again, and the old Id is forgotten",
+              (asked.count("one-recreated"), "one" in st["never"]), (1, False))
+    finally:
+        g["exited_here"], g["inspect"], g["notify"], g["start"] = saved
 
     print()
     if fails:

@@ -21,21 +21,21 @@ description: בחרו את המחשב שעליו תרוץ הלשכה. לכל ב�
 
 - **מחשב:** שרת או מחשב עם Debian או Ubuntu.
 - **מיומנות:** עבודה במסוף, `sudo`, ועריכת קובץ הגדרות.
-- **הפקודות:** `./bbox install debian`, אחר כך `./bbox run`.
+- **הפקודות:** `./dgo install debian`, אחר כך `./dgo run`.
 - [התקנה על לינוקס](/he/start/install/linux)
 
 ### macOS
 
 - **מחשב:** Mac עם macOS 13 ומעלה. הלשכה מריצה מכונה וירטואלית משלה, בלי Docker Desktop ובלי הרשאות מנהל.
 - **מיומנות:** עבודה במסוף. קובץ ההגדרות נוצר לבד בהרצה הראשונה.
-- **הפקודה:** `./bbox run`.
+- **הפקודה:** `./dgo run`.
 - [התקנה על macOS](/he/start/install/macos)
 
 ### Windows
 
 - **מחשב:** Windows עם WSL2. הלשכה מתקינה Docker משלה בתוך WSL, ולא משתמשת ב-Docker Desktop.
 - **מיומנות:** שורת פקודה של `CMD` או PowerShell. אם WSL2 עוד לא מותקן, צריך צעד אחד עם הרשאות מנהל והפעלה מחדש.
-- **הפקודות:** `bbox.cmd install windows`, אחר כך `bbox.cmd run`.
+- **הפקודות:** `dgo.cmd install windows`, אחר כך `dgo.cmd run`.
 - [התקנה על Windows](/he/start/install/windows)
 
 ### אנדרואיד
@@ -50,7 +50,7 @@ description: בחרו את המחשב שעליו תרוץ הלשכה. לכל ב�
 
 ## איך בודקים שזה עבד
 
-בסוף כל דף התקנה כתוב איך בודקים. בכל המחשבים: `./bbox status` (על Windows `bbox.cmd status`) מראה את מצב הקונטיינרים.
+בסוף כל דף התקנה כתוב איך בודקים. בכל המחשבים: `./dgo status` (על Windows `dgo.cmd status`) מראה את מצב הקונטיינרים.
 
 ## מה הלאה
 

@@ -148,7 +148,7 @@ services:
     # SSO on the -local twin too. app.json declares auth:sso for this host and apitools has no auth of
     # its own, yet this router carried only the retry middleware — and traefik routes ANY request whose
     # Host header says apitools.localhost, including one sent to the production IP: measured
-    # 2026-09-30 22:22, `curl -H 'Host: apitools.localhost' http://93.184.216.5/` → 200 (issue
+    # 2026-09-30 22:22, `curl -H 'Host: apitools.localhost' http://93.184.216.1/` → 200 (issue
     # apitools-served-without-sso-to-a-spoofed-host-header). Nothing legitimate used the edge host
     # without SSO: every internal caller uses http://apitools:8080.
     - traefik.http.routers.apitools-local.middlewares=authentik@file,apitools-retry@docker
@@ -358,7 +358,7 @@ services:
           # it quantises on load, and the cgroup peak over a real job was 1.94 GiB — 68 MB of
           # headroom under a 2G cap is one long file away from an OOM kill that would look like
           # "transcription randomly fails". Pre-quantising the model to int8 on disk (P2 in
-          # ai/context/speech-platform-plan.md) removes the double copy and lets this come back down.
+          # context/private/docs/speech-platform-plan.md) removes the double copy and lets this come back down.
           memory: ${SPEECH_MEM:-2.5G}
         reservations:
           # A whole core, held by the CPU budget (G65 keeps a declared floor at its value): at the

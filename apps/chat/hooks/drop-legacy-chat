@@ -32,7 +32,7 @@ LEGACY=(chat_reads chat_mentions chat_attachments chat_messages chat_members cha
 psql() { docker exec -i "${DB}" psql -U postgres -d postgres "$@"; }
 
 if ! docker ps --format '{{.Names}}' | grep -qx "${DB}"; then
-  echo "drop-legacy-chat: ${DB} is not running — start the stack first (./bbox run)" >&2
+  echo "drop-legacy-chat: ${DB} is not running — start the stack first (./dgo run)" >&2
   exit 1
 fi
 

@@ -45,6 +45,11 @@ def at_once(fn, items, default, deadline, what=""):
 
 class Snapshot(unittest.TestCase):
     def setUp(self):
+        # no network: whether «security» resolves is the machine's, not the test's — on a host of the office's network
+        # it does (the HP, the Dell's runner since its take of 44f22a9c9), and the table then opens with «כאן»
+        self._resolves = snapshot._resolves
+        snapshot._resolves = lambda host: False
+        self.addCleanup(setattr, snapshot, "_resolves", self._resolves)
         write_state()
         with open(HERD, "w", encoding="utf-8") as fh:
             fh.write("apps:\n  project-pln: hp-laptop\n  meet: vps1\n")
@@ -55,7 +60,7 @@ class Snapshot(unittest.TestCase):
             "/api/executions?hours=1": [{"status": "success"}, {"status": "error"}, {"status": "running"}],
             "/api/notifications?unread=1&level=error&limit=50": {"notifications": [{"title": "n8n לא עונה"}]},
             "/flow/api/meetings": {"meetings": [{"title": "bs101 · תכנון", "room": "bs101", "started": "2026-11-04T09:30"}]},
-            "/api/bans": {"mode": "observe", "active": [{"ip": "93.184.216.11", "until": NOW * 10}], "history": []},
+            "/api/bans": {"mode": "observe", "active": [{"ip": "93.184.216.5", "until": NOW * 10}], "history": []},
         }
         snapshot._last.update(at=0.0, doc=None)
 
@@ -84,6 +89,11 @@ class Snapshot(unittest.TestCase):
         self.assertIn("⚙️ כל מקביל: n8n — 1 רצות עכשיו, 2 ממתינות · בשעה האחרונה 3 ריצות, 1 נכשלו", text)
         self.assertIn("🛡 שליטה ובקרה: vps1 — צופה בלבד (לא חוסם בפועל), 1 חסומים", text)
         self.assertIn("🔔 יציבות: 1 שגיאות שלא נקראו — n8n לא עונה", text)
+
+    def test_an_office_that_runs_its_own_security_says_it_first_as_here(self):
+        snapshot._resolves = lambda host: host == "security"
+        text = "\n".join(snapshot.lines(self.build(), {"vps1": "vps1"}, tz_offset=7200))
+        self.assertIn("🛡 שליטה ובקרה: כאן — צופה בלבד (לא חוסם בפועל), 1 חסומים · vps1 — צופה בלבד", text)
 
     def test_a_part_that_fails_is_its_own_line_and_the_rest_stand(self):
         self.answers.pop("/api/queue")

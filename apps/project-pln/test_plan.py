@@ -38,6 +38,7 @@ class Store:
     def __init__(self):
         self.calls: list = []              # (method, path?query) — every request, in order
         self.lookup = True                 # answers the (external_source, external_id) pair; False = an API that pages instead
+        self.member_links = False          # a module's members as link rows ({issue, module}) instead of items
         self.refuse: list = []             # [(method, path pattern, HTTP code)] — requests this Plane turns away
         self.projects, self.states, self.labels, self.modules, self.issues, self.members = {}, {}, {}, {}, {}, {}
         self.relations: dict = {}          # issue id -> the ids it `relates_to` (symmetric, as Plane keeps it)
@@ -160,6 +161,8 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             mid = m.group(1)
             if method == "GET":
+                if s.member_links:              # the API's older shape: a link row per member, the item's id only
+                    return self._page([{"issue": i, "module": mid} for i in sorted(s.members[mid])], q)
                 return self._page([self._issue(s.issues[pid][i], q) for i in sorted(s.members[mid])], q)
             s.members[mid] |= set(body.get("issues") or [])
             return self._send(201, [])
@@ -215,7 +218,7 @@ def world() -> Store:
 
 def load(**env):
     """plan.py as a fresh module (one process per run is the contract; here one module per run)."""
-    for k in ("PLANE_PLAN_DRY_RUN", "PLANE_PLAN_ONLY"):
+    for k in ("PLANE_PLAN_DRY_RUN", "PLANE_PLAN_ONLY", "PLANE_PLAN_PROGRESS"):
         os.environ.pop(k, None)
     os.environ.update(env)
     spec = importlib.util.spec_from_file_location(f"plan_{uuid.uuid4().hex}", PLAN_PY)
@@ -299,6 +302,53 @@ def test_second_apply_writes_nothing():
         cache = json.load(f)
     assert cache["bina:projects"]["v"][0]["identifier"] == "TST"
     assert {k.split(":")[1] for k in cache if k != "bina:projects"} == {"states", "labels", "modules"}
+
+
+def test_progress_counts_each_module_and_writes_nothing():
+    """`--progress` (v04c-101, DGO-2484): per module — done, closed, moving, open, and a key the plan has that Plane
+    does not — from ONE read of each module's members (never the project's whole page, which timed out on the HP), and
+    not a single write; an API that answers a module with link rows gets the whole page once."""
+    s = world()
+    plan = a_plan()
+    run(plan)
+    pid = next(iter(s.projects))
+    s.item("a-001")["state"] = f"st-completed-{pid}"
+    s.item("a-002")["state"] = f"st-cancelled-{pid}"                               # closed as a duplicate
+    s.item("a-003")["state"] = f"st-started-{pid}"
+    plan["modules"][1]["items"].append({"key": "b-002", "name": "written, never applied", "description": ""})
+    mark = len(s.calls)
+    r, text = run(plan, PLANE_PLAN_PROGRESS="1")
+    assert s.writes(s.since(mark)) == [], s.writes(s.since(mark))
+    rows = {x["key"]: x for x in r["progress"]}
+    assert rows["m1"] == {"key": "m1", "name": "שלב 1 · first", "items": 3, "completed": 1, "cancelled": 1, "started": 1,
+                          "open": 0, "missing": 0}, rows["m1"]
+    assert rows["m2"]["items"] == 2 and rows["m2"]["open"] == 1 and rows["m2"]["missing"] == 1, rows["m2"]
+    whole_page = r"/projects/[^/]+/issues/\?(?!.*external_id)"                      # not a module's members (…module-issues/?)
+    assert s.count(s.since(mark), "GET", whole_page) == 0                            # never the project's whole page
+    assert s.count(s.since(mark), "GET", r"/module-issues/") == 2                    # one read a module (pages of 3)
+    assert s.count(s.since(mark), "GET", r"external_id=") == 0                       # never one request per key
+    s.member_links = True                                                            # the older shape: the whole page
+    mark = len(s.calls)
+    r2, _ = run(plan, PLANE_PLAN_PROGRESS="1")
+    assert {x["key"]: x for x in r2["progress"]} == rows and s.count(s.since(mark), "GET", whole_page) == 2
+    assert s.writes(s.since(mark)) == []
+    s.member_links = False
+    # a state a person added after the cache was written is read fresh, not counted «unknown» = open
+    s.states[pid]["st-new"] = {"id": "st-new", "name": "נבדק", "group": "completed"}
+    s.item("b-001")["state"] = "st-new"
+    r, _ = run(plan, PLANE_PLAN_PROGRESS="1")
+    assert {x["key"]: x for x in r["progress"]}["m2"]["completed"] == 1
+    # a module written and never applied: all of its keys are missing, and nothing is asked of it
+    plan["modules"].append({"key": "m3", "name": "שלב 3 · never applied", "items": [{"key": "c-001", "name": "x"}]})
+    mark = len(s.calls)
+    r, _ = run(plan, PLANE_PLAN_PROGRESS="1")
+    assert {x["key"]: x for x in r["progress"]}["m3"] == {"key": "m3", "name": "שלב 3 · never applied", "items": 1,
+        "completed": 0, "cancelled": 0, "started": 0, "open": 0, "missing": 1}
+    assert s.writes(s.since(mark)) == [] and s.count(s.since(mark), "GET", r"token-azaria/secret") == 0   # nobody resolved
+    plan["modules"].pop()
+    # an apply after a count is an apply again (the mode is the run's, never left behind)
+    r, _ = run(plan)
+    assert "progress" not in r and "item:b-002" in r["created"]
 
 
 def test_each_changed_field_is_one_patch():
@@ -496,7 +546,7 @@ def test_a_refused_relation_is_said_and_the_apply_goes_on():
 
 
 def tasks(*argv):
-    """tasks.py's main, as `bbox project-pln tasks` runs it, against the same fake (a fresh module a call)."""
+    """tasks.py's main, as `dgo project-pln tasks` runs it, against the same fake (a fresh module a call)."""
     spec = importlib.util.spec_from_file_location(f"tasks_{uuid.uuid4().hex}", os.path.join(os.path.dirname(PLAN_PY), "tasks.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -542,6 +592,32 @@ def test_a_dry_run_says_which_items_it_would_relate():
     assert s.writes(s.since(mark)) == [] and s.relations == {}
     assert f"would relate [a-001] to {ref}" in text, text
     assert any("meeting TST-999 not found" in p for p in r["problems"]), r["problems"]
+
+
+def test_every_declared_plan_parses_and_no_key_is_declared_twice():
+    """The plans are YAML a person edits by hand, and one did not parse for nineteen days (the owner's review of
+    Exampleu's office, MEET-28: twenty-three `priority:high` lines without their space) — only its re-render would
+    have said so. Every plan parses, every item has a key and a priority Plane knows, and no key is in two plans:
+    a key in two would move its item between their modules on each render (DGO-2623, C33)."""
+    try:
+        import yaml
+    except ImportError:                                                   # the image renders plans elsewhere
+        print("skip  test_every_declared_plan_parses_and_no_key_is_declared_twice: no yaml here")
+        return
+    seen: dict = {}
+    for name in sorted(os.listdir(os.path.join(HERE, "plans"))):
+        if not name.endswith(".yaml"):
+            continue
+        with open(os.path.join(HERE, "plans", name), encoding="utf-8") as f:
+            plan = yaml.safe_load(f)                                      # raises on the broken file, naming its line
+        for module in plan.get("modules") or []:
+            for item in module.get("items") or []:
+                key = item.get("key")
+                assert key, f"{name}: an item without a key in {module.get('key')}"
+                assert item.get("priority", "none") in ("urgent", "high", "medium", "low", "none"), (name, key)
+                assert key not in seen, f"{key} is declared in {seen.get(key)} and {name}"
+                seen[key] = name
+    assert seen, "no plan read"
 
 
 if __name__ == "__main__":

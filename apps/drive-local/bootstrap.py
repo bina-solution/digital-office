@@ -9,7 +9,7 @@ Idempotent and ledger-backed. Per declared profile:
 
     missing                       create row, mint credential, store hash, create vault instance
     profile + instance exist      leave alone — NEVER re-mint (rule 10). Re-minting on boot would
-                                  invalidate every stored client key on every `bbox run`
+                                  invalidate every stored client key on every `dgo run`
     profile exists, no instance   rotate and log it: the old key was never handed to anyone (the
                                   instance that would have carried it does not exist)
     ours, no longer declared      remove the profile and its instance. The FILES stay (rule 8)
@@ -216,7 +216,7 @@ def reconcile(force=False, report=False):
     complete}`. That is what `POST /engine/profiles/reconcile` answers with, and it exists for the
     same reason chat's and mail's do: idempotence is a claim, and a claim you cannot exercise on a
     running deployment is a claim nobody checks. Run it twice and the second report's `created`,
-    `repaired` and `removed` are empty — that emptiness IS the property that makes `bbox run` safe
+    `repaired` and `removed` are empty — that emptiness IS the property that makes `dgo run` safe
     to point at a live company.
 
     Never raises into the boot path: a vault outage must cost a retry, not the service.

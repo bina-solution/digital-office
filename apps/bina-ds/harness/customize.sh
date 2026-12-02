@@ -129,5 +129,28 @@ fs.writeFileSync(file, s.replace(re, '$1$3'))
 console.log('customize: patched (clipboard fallback) ' + file)
 JS
 
+# ── a failed DeepSeek call says why ───────────────────────────────────────────────────────────
+# DGO-2758: the owner's turn failed with «DeepSeek Messages transport failed» ×5 and nothing else. The
+# adapter turns ANY error that is not its own into that sentence and keeps the real one only as `cause`,
+# which no session event, retry record or log carries — here it was the office vault's 500 (an I/O error
+# on C:), found only in another container's log. The sentence now ends with the cause's own message and
+# code («…: vault: deepseek-key could not be read — … (HTTP 500)», «…: fetch failed — ECONNRESET»): the
+# code stays TRANSPORT, so the retry policy is unchanged. No key reaches it: the vault's refusals name the
+# connection, never its value.
+LLMDS="$(find "$ROOT/node_modules/.pnpm" -path '*/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js' | head -1)"
+[ -n "$LLMDS" ] || { echo "customize: dsh-llm-deepseek not found under $ROOT" >&2; exit 1; }
+node - "$LLMDS" <<'JS'
+const fs = require('node:fs')
+const [file] = process.argv.slice(2)
+const anchor = 'throw new LlmError("DeepSeek Messages transport failed", "TRANSPORT", { cause: error });'
+const patched = 'throw new LlmError("DeepSeek Messages transport failed" + ((why) => why ? ": " + why.slice(0, 300) : "")([error?.message, error?.cause?.code ?? error?.cause?.message].filter(Boolean).join(" — ")), "TRANSPORT", { cause: error });'
+const s = fs.readFileSync(file, 'utf8')
+if (s.includes(patched)) { console.log('customize: already applied (transport cause) ' + file); process.exit(0) }
+const count = s.split(anchor).length - 1
+if (count !== 1) { console.error(`customize: transport-failed anchor matched ${count} times in ${file}`); process.exit(1) }
+fs.writeFileSync(file, s.replace(anchor, patched))
+console.log('customize: patched (transport cause) ' + file)
+JS
+
 # The interface's language is no longer patched here: 0.2.x made the active language the `locale`
 # row's own config, so the office's Hebrew default is DECLARED in harness/profile/cordis.patch.yml.

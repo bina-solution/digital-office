@@ -13,7 +13,7 @@
 # the workflows ask for them with actions/setup-go, setup-python and setup-node, which fill the runner's tool cache
 # on the app's volume once. What a job runs the stack with is the office's own engine — the docker CLI and its
 # compose plugin here, the engine's socket mounted by the compose (exposure-lint's JUSTIFIED says why).
-FROM ubuntu:24.04
+FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 ARG RUNNER_VERSION=2.338.2
 ARG RUNNER_SHA256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]

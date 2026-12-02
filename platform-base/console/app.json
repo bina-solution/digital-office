@@ -97,6 +97,7 @@
     "/api/handoffs",
     "/api/links",
     "/api/language",
+    "/api/shade-notes",
     "/healthz",
     "/a"
   ]

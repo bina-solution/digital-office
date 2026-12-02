@@ -2,7 +2,7 @@ name: wrap-build
 
 # A WRAPPED OFFICIAL APP's images, BUILT AND STARTED on GitHub's own runner, and nothing pushed (DGO-1264).
 #
-# A wrap (ai/context/wrapped-official-app.md) installs the vendor's client from the vendor's repository with
+# A wrap (context/dgo/wrapped-official-app.md) installs the vendor's client from the vendor's repository with
 # the key checked, behind the office's front door. None of that can be proven on the MacBook (no builds there,
 # the command centre) and the Dell's runner is the one the release gates wait on. So a push that changes a
 # wrap's files builds it here, on ubuntu-latest, and proves three things before any office spends a build:
@@ -43,7 +43,7 @@ jobs:
     outputs:
       apps: ${{ steps.set.outputs.apps }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - id: set
@@ -83,7 +83,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: 1. The desktop image builds (the vendor's repository, its key, its package)
         run: docker build --progress=plain -f "apps/${{ matrix.app }}/Dockerfile.desktop" -t "wrap-${{ matrix.app }}-desktop" "apps/${{ matrix.app }}"

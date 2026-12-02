@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+#: import <file> --room <name> --when <YYYY-MM-DDTHH:MM> [--source zoom --source-id <id>] [--title "…"] [--who "a, b"] [--host "…"] [--url <link>] [--initiator qa-host] [--even-while-recording] [--dry-run] [--json] — a recording made elsewhere (a Zoom meeting, a phone) becomes a meeting of this office:  ./dgo meet import call.mp4 --room exu108 --when 2026-11-24T10:00 --source zoom
+# The file is streamed INTO the recorder's container (meet-jibri owns the store and has ffmpeg) and placed there by
+# tools/import/import_recording.py, handed to python on stdin — nothing is baked into an image. It only places:
+# the video, the sound, and metadata.json — built in a private folder and put in the store in ONE step. From there
+# «פגישות» does what it does for its own recordings: both transcripts, the MEET item, the page («קדימה»).
+# The same recording asked twice — or once by hand and once by an automation — is «already there», never a second
+# meeting. One import at a time on a recorder: a second is told to ask again.
+# THE RECORDER COMES FIRST: nothing is brought in while a meeting is being recorded (an import shares the recorder's
+# CPU and disk; `--even-while-recording` overrides, knowingly), and room on its disk is asked for. Both, and the
+# words of the command, are asked of the recorder BEFORE anything is copied; a recording held already by its id is
+# said without streaming it. A run that is stopped (Ctrl-C, TERM, a timeout) removes its copy, and the recorder,
+# finding the file gone, stops within seconds and places nothing.
+# A test: `--initiator qa-host` (one of MEET_QUIET_INITIATORS) — listed, but handed to no workflow and given no item.
+# With `--json` every outcome — this hook's own refusals too — is one JSON line: {"ok", "state", …}.
+# From Windows (dgo.cmd runs bbox from the repository's root): the file as /mnt/c/…, or relative to the repository.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+LOG_TAG=meet
+usage() { sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; }
+JSON=0
+for a in "$@"; do [ "${a}" = "--json" ] && JSON=1; done
+# refuse <exit code> <why> — this hook's own «no», in the form that was asked for
+refuse() {
+  if [ "${JSON}" = 1 ]; then
+    python3 -c 'import json, sys; print(json.dumps({"ok": False, "state": "refused", "why": sys.argv[1]}, ensure_ascii=False))' "$2"
+  else
+    say "${cr}$2${c0}"
+  fi
+  exit "$1"
+}
+# show <the tool's JSON line> <exit code> — as it is (--json), or in words. A line that is not the tool's JSON (the
+# engine's own words when python could not even start) is a refusal that carries those words.
+show() {
+  if ! printf '%s' "$1" | python3 -c 'import json, sys; j = json.load(sys.stdin); sys.exit(0 if isinstance(j, dict) and "state" in j else 1)' 2>/dev/null; then
+    refuse "$(( $2 == 0 ? 1 : $2 ))" "the recorder answered something that is not its answer: $1"
+  fi
+  if [ "${JSON}" = 1 ]; then printf '%s\n' "$1"; return; fi
+  printf '%s' "$1" | python3 -c '
+import json, sys
+j = json.load(sys.stdin)
+s = j.get("state")
+if s == "imported":
+    kind = "קול בלבד, עם תמונה עומדת" if j.get("sound_only") else "וידאו"
+    print("  נכנס ל«פגישות»: %s · %s · %s · %.0f דקות · %.1f MB (קול %.1f MB)" % (
+        j["room"], j["started"], kind, (j.get("duration") or 0) / 60, j["bytes"] / 1e6, j["audio_bytes"] / 1e6))
+    print("  התמלול, פריט הפגישה והדף נעשים מעכשיו לבד, כמו בהקלטה של הלשכה (עד חמש דקות להתחלה).")
+    print("  session %s · %s" % (j["session"], j["file"]))
+elif s == "already":
+    print("  ההקלטה הזאת כבר ב«פגישות»: %s · %s (session %s · %s) — לא נוצרה פגישה שנייה." % (
+        j.get("room") or "?", j.get("started") or "?", j["session"], j["file"]))
+    if j.get("held_by") == "qa-host":
+        print("  היא נשמרה כבדיקה (qa-host): לא נמסרה לתמלול ולא נפתח לה פריט. כדי להכניס אותה באמת — להסיר את")
+        print("  recordings/%s במקליט ולייבא שוב." % j["session"])
+elif s == "would-import":
+    print("  היה נכנס: %s · %s · %s · %.0f דקות · %.1f MB%s — לא נכתב דבר (--dry-run)." % (
+        j["room"], j["started"], "וידאו" if j.get("video") else "קול בלבד", (j.get("duration") or 0) / 60, j["bytes"] / 1e6,
+        " · יומר במקליט" if j.get("converts") else ""))
+elif s == "may-import":
+    print("  המקליט פנוי ויש מקום — אפשר לייבא.")
+else:
+    print("  לא נכנס: %s" % j.get("why", "לא ידוע למה"))
+    if j.get("later"):
+        print("  אין בעיה בהקלטה — לנסות שוב מאוחר יותר.")
+'
+}
+case "${1:-}" in -h|--help) usage; exit 0 ;; "") usage; exit 2 ;; esac
+FILE="$1"; shift
+[ -f "${FILE}" ] || refuse 2 "no such file: ${FILE}"
+ARGS=(); HAVE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --json) ;;
+    --dry-run|--even-while-recording) ARGS+=("$1") ;;
+    --room|--when|--source|--source-id|--title|--who|--host|--url|--initiator)
+      [ $# -ge 2 ] || refuse 2 "$1 needs a value"
+      HAVE="${HAVE} $1"
+      ARGS+=("$1=$2"); shift ;;          # one word, «--opt=value»: a value may begin with a dash («-סיכום»)
+    --room=*|--when=*|--source=*|--source-id=*|--title=*|--who=*|--host=*|--url=*|--initiator=*)
+      HAVE="${HAVE} ${1%%=*}"; ARGS+=("$1") ;;
+    *) [ "${JSON}" = 1 ] || usage; refuse 2 "unknown: $1" ;;
+  esac
+  shift
+done
+case "${HAVE}" in *" --room"*) ;; *) refuse 2 "--room <name> is needed" ;; esac
+case "${HAVE}" in *" --when"*) ;; *) refuse 2 "--when <YYYY-MM-DDTHH:MM> is needed" ;; esac
+DN="$(read_env_value DEPLOYMENT_NAME)"; DN="${DN:-bina-deployment}"
+BOX="meet-jibri-${DN}"
+docker inspect -f '{{.State.Running}}' "${BOX}" 2>/dev/null | grep -q true \
+  || refuse 1 "the recorder (${BOX}) is not running — «פגישות» has nowhere to take the recording"
+base="$(basename -- "${FILE}")"
+SIZE="$(wc -c < "${FILE}" | tr -d '[:space:]')"
+TOOL="$(npath "${REPO_ROOT}")/apps/meet/tools/import/import_recording.py"       # npath: G10, a host path for a native binary
+# ASKED FIRST, before a 500 MB file goes anywhere: are the words right (the room, the time), is the recorder free,
+# is there room on its disk — or is this recording, by its id, held already. Nothing is read of the file.
+pre="$(docker exec -i "${BOX}" python3 - --ask "--size=${SIZE}" ${ARGS[@]+"${ARGS[@]}"} < "${TOOL}")"
+prc=$?
+pre="$(printf '%s\n' "${pre}" | tail -n 1)"
+[ -n "${pre}" ] || refuse "$(( prc == 0 ? 1 : prc ))" "the recorder gave no answer (exit ${prc})"
+case "${pre}" in *'"state": "already"'*) show "${pre}" "${prc}"; exit "${prc}" ;; esac
+if [ "${prc}" -ne 0 ]; then show "${pre}" "${prc}"; exit "${prc}"; fi
+# Onto the store's own disk, beside recordings/ (meet lists nothing there) — never the container's /tmp: it is memory
+# (a tmpfs), `docker cp` cannot reach it, and an hour of video does not belong in the recorder's RAM (vps1, the proof).
+# A name of its own (mktemp, in the container): two runs can share a PID. The folder is the STORE'S owner's whoever
+# ran first, so the recorder's own user is never kept out of it.
+INNER="$(docker exec "${BOX}" sh -c 'mkdir -p /storage/.meet-import && { chown --reference=/storage/recordings /storage/.meet-import 2>/dev/null; mktemp /storage/.meet-import/in.XXXXXXXX; }' 2>/dev/null)"
+case "${INNER}" in /storage/.meet-import/in.*) ;; *) refuse 1 "the recorder gave no place to copy the file to" ;; esac
+# This run's own copy, nothing else. Removing it is also how a stopped run is stopped: no signal crosses
+# `docker exec`, so the recorder watches for its file while it works and places nothing when the file is gone.
+# The long steps run in the background and are WAITED for: a TERM interrupts `wait` at once (bash runs a trap only
+# when a foreground command ends), so `timeout 600 ./dgo meet import …` really stops at 600 s.
+OUTF="$(mktemp)"; BG=""
+cleanup() {
+  docker exec "${BOX}" rm -f "${INNER}" >/dev/null 2>&1
+  [ -n "${BG}" ] && kill "${BG}" 2>/dev/null
+  rm -f "${OUTF}"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+docker exec -i "${BOX}" sh -c 'cat > "$1"' sh "${INNER}" < "${FILE}" & BG=$!
+wait "${BG}" || refuse 1 "could not copy the file into the recorder (is its disk full?)"
+docker exec -i "${BOX}" python3 - "--file=${INNER}" "--original=${base}" ${ARGS[@]+"${ARGS[@]}"} < "${TOOL}" > "${OUTF}" & BG=$!
+wait "${BG}"
+rc=$?
+BG=""
+last="$(tail -n 1 "${OUTF}")"
+[ -n "${last}" ] || refuse "$(( rc == 0 ? 1 : rc ))" "the recorder gave no answer (exit ${rc})"
+show "${last}" "${rc}"
+exit "${rc}"

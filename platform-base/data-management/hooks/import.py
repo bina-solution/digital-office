@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: bbox data import <DIR> [--app ID] [--force] — restore an archive onto this machine
+#: dgo data import <DIR> [--app ID] [--force] — restore an archive onto this machine
 """Restore through the data-management service and follow it.
 
     A CLIENT of the API, like every other verb here. The archive format, the refusals and the
@@ -29,7 +29,7 @@ from _client import call                                   # noqa: E402
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="bbox data import")
+    ap = argparse.ArgumentParser(prog="dgo data import")
     ap.add_argument("dir", help="archive directory (as the service sees it, e.g. /archives/<name>)")
     ap.add_argument("--app", metavar="ID", help="restore ONLY this app's artifacts from the archive")
     ap.add_argument("--force", action="store_true",
@@ -46,7 +46,7 @@ def main():
         q += "&force=true"
     started = call("POST", "/api/import" + q)
     job = started["job"]
-    print(f"[bbox data import] job {job}  path={started['path']}"
+    print(f"[dgo data import] job {job}  path={started['path']}"
           + (f"  app={started['app']}" if started.get("app") else ""))
     if a.no_follow:
         return 0
@@ -58,13 +58,13 @@ def main():
         st = call("GET", f"/api/jobs/{job}?tail=400")
         log, first = (st.get("log") or []), st.get("first_seq", 0)
         if first > seen and seen:
-            print(f"[bbox data import] … {first - seen} line(s) scrolled past between polls")
+            print(f"[dgo data import] … {first - seen} line(s) scrolled past between polls")
         for line in log[max(0, seen - first):]:
             print(line)
         seen = max(seen, first + len(log))
         if st.get("state") in ("done", "failed"):
             rc = st.get("returncode")
-            print(f"[bbox data import] {st['state']}  rc={rc}")
+            print(f"[dgo data import] {st['state']}  rc={rc}")
             return 0 if st["state"] == "done" else 1
         time.sleep(3)
 

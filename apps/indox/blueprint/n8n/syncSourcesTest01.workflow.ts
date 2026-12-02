@@ -360,7 +360,7 @@ const check=(name, ok, saw)=>{ if(ok) pass++; else fail++; out.push({json:{lane:
 check('injector ran to its teardown without error', !inj.error && !inj.errorMessage && (inj.registry_rows_removed!==undefined || inj.injected!==undefined), inj);
 const n=(v)=>Number(v)||0;
 // SCOPE-ROBUST EXPECTATIONS. The injector never empties its test folders or mailbox, and a
-// global fixture sweep (bbox run) drops the sv3i_ ledger rows — so a run can legitimately
+// global fixture sweep (dgo run) drops the sv3i_ ledger rows — so a run can legitimately
 // RE-discover earlier runs' fixtures (measured: exactly 3x after three runs). What must hold for
 // every discovered item is the contract, whatever the count: a listing, then delivered with a
 // document or terminal (needs_review) — nothing pending, nothing retrying; and THIS run's three

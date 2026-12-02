@@ -6,7 +6,7 @@
 #
 # Runs ON THE ENGINE (the Lima guest / WSL distro / the VPS), as root: it reads /proc and
 # /var/lib/docker/containers directly, because when this matters the docker API is the thing that
-# is not answering. On macOS: `./bbox engine shell -- scripts/engine-orphans.sh`.
+# is not answering. On macOS: `./dgo engine shell -- scripts/engine-orphans.sh`.
 #
 # WHAT IT FINDS, and why each is worth a script (measured 2026-09-30 on the 5 GiB macOS engine):
 #

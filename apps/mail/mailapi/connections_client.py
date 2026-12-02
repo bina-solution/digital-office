@@ -1,6 +1,6 @@
 """Connection (account) management for the mail service — shared by app.py and local_app.py.
 
-Contract: ai/context/platform-service-contract.md §1-§2. This module owns the two things a
+Contract: context/dgo/platform-service-contract.md §1-§2. This module owns the two things a
 platform service must know about connections and NOTHING else:
 
   * the ACTIVE pointer  — which connection ops should use; persisted in /data/active.json so a

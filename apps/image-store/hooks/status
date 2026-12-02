@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: status — the image store's role (origin, or mirror of whose door), its repositories and the space they hold, as JSON:  ./bbox image-store status
+#: status — the image store's role (origin, or mirror of whose door), its repositories and the space they hold, as JSON:  ./dgo image-store status
 # Asks the registry's own API from inside its container (busybox wget), and the volume's size there.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

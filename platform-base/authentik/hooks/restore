@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: restore the identity provider's database from a `bbox export` archive
+#: restore the identity provider's database from a `dgo export` archive
 #
 # restore <indir> <mode>   — invoked by scripts/deployment-archive.py, never by hand.
 #

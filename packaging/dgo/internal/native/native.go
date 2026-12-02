@@ -1,5 +1,5 @@
 // Package native is `dgo be-child native`: the phone's office core in ONE process (DGO-1090,
-// ai/context/research/android-path.md) — the console's server and the control plane, each on a Unix
+// context/dgo/research/android-path.md) — the console's server and the control plane, each on a Unix
 // socket of its own in the app's directory, and the edge in front of them gating through forward-auth,
 // the one other process, on its socket beside them.
 //

@@ -1,4 +1,4 @@
-FROM ghcr.io/openhands/agent-server:1.27.0-python
+FROM ghcr.io/openhands/agent-server:1.27.0-python@sha256:6daee632e5f11015b51321eefdcd3f41c58950f83d8c3da5a92a058f443cc802
 # Provider API keys — propagated by entrypoint wrapper
 ENV OPENAI_API_KEY="" 
 ENV DEEPSEEK_API_KEY=""

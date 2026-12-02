@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bbox dgo test fresh` — FRESH OFFICES, as real processes, through the real pairing API.
+# `dgo link test fresh` — FRESH OFFICES, as real processes, through the real pairing API.
 #
 # WHY THIS EXISTS
 #   The owner's test is "any two fresh offices on one network pair out of the box" (2026-10-05). The
@@ -24,7 +24,7 @@
 set -uo pipefail
 
 LIVE="$(docker ps --filter 'name=^dgo-extend-' --format '{{.Names}}' 2>/dev/null | head -1)"
-[ -n "${LIVE}" ] || { echo "dgo test fresh: this office's dgo-extend is not running — \`bbox run\` first"; exit 2; }
+[ -n "${LIVE}" ] || { echo "dgo test fresh: this office's dgo-extend is not running — \`dgo run\` first"; exit 2; }
 IMG="$(docker inspect "${LIVE}" --format '{{.Config.Image}}')"
 B="dgo-fresh-b-$$"; C="dgo-fresh-c-$$"; D="dgo-fresh-d-$$"
 trap 'docker rm -f "${B}" "${C}" "${D}" >/dev/null 2>&1 || true' EXIT
@@ -75,11 +75,11 @@ done
 echo "— a brand-new office, before it has an identity —"
 r="$(call "${B}" POST /api/pair/offer '{"direction":"both"}')"
 check "an offer is refused in a sentence that names the command (409, not a crash)" \
-  "$([ "$(status "${r}")" = "409" ] && echo "${r}" | grep -q 'bbox dgo identity mint' && echo 1)" "${r}"
+  "$([ "$(status "${r}")" = "409" ] && echo "${r}" | grep -q 'dgo link identity mint' && echo 1)" "${r}"
 for route in /api/pair /api/pair/giving /api/link; do
   x="$(call "${B}" GET "${route}")"
   check "GET ${route} answers the same refusal (the screens read it first)" \
-    "$([ "$(status "${x}")" = "409" ] && echo "${x}" | grep -q 'bbox dgo identity mint' && echo 1)" "${x}"
+    "$([ "$(status "${x}")" = "409" ] && echo "${x}" | grep -q 'dgo link identity mint' && echo 1)" "${x}"
 done
 check "the office itself is healthy all the while" "$([ "$(status "$(call "${B}" GET /healthz)")" = "200" ] && echo 1)" "healthz"
 

@@ -13,7 +13,7 @@
  * and it earns it on the one axis that matters: read state, pin lists, typing, presence, threads,
  * reactions, edits, deletions, group roles, mentions, media and full-text search are all things the
  * seven hand-written tables did not have and would each have been a change here. The full argument,
- * the op mapping and the measured evidence are in ai/context/chat-buzz-engine-plan.md.
+ * the op mapping and the measured evidence are in context/private/docs/chat-buzz-engine-plan.md.
  *
  * ── THE ONE THING THAT IS GENUINELY HARDER ───────────────────────────────────────────────────
  * The relay is an append-only signed event log, so a conversation LIST is a projection, not a

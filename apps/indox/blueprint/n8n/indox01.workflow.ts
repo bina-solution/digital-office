@@ -132,7 +132,7 @@ SELECT jsonb_build_object(
     })
     DecideDue = {
         jsCode: `// Prefer the named node, fall back to this node's input. The fallback is what makes this node
-// runnable on its own with 'bbox n8n execute', so the scheduling logic can be tested without
+// runnable on its own with 'dgo n8n execute', so the scheduling logic can be tested without
 // calling anything. In the real chain the named nodes always exist. If a rewire ever removed one,
 // plan stays {} and the scheduler decides NOTHING rather than guessing.
 function pick(nodeName, field) {

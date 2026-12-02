@@ -2,7 +2,7 @@
 # refactor; merged here so this app owns its complete definition.
 services:
   portainer:
-    image: portainer/portainer-ce:alpine-sts
+    image: portainer/portainer-ce:alpine-sts@sha256:15f6680e9c3260154684343566df3c168956e352a8cca8a50bcd81ce31df0143
     deploy:
       resources:
         limits:

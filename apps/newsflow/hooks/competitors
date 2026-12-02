@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: competitors [id] — per competitor on the watchlist, its mentions and the latest ones:  ./bbox newsflow competitors wix
+#: competitors [id] — per competitor on the watchlist, its mentions and the latest ones:  ./dgo newsflow competitors wix
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 out="$("${SCRIPT_DIR}/_call" GET "/api/competitors${1:+?id=$1}")" || exit $?

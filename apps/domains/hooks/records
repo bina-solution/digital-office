@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: records <domain> [account] — its DNS records, as its provider reports them (a browser account reads its panel in the office browser):  ./bbox domains records example.co.il
+#: records <domain> [account] — its DNS records, as its provider reports them (a browser account reads its panel in the office browser):  ./dgo domains records example.co.il
 # Pipes the app's own CLI (apps/domains/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

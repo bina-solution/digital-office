@@ -38,14 +38,8 @@ docker exec "${DB}" pg_dump -U "${U}" -d postgres -Fc --data-only -n auth -n sto
 mv "${OUT}/supabase-auth-storage.dump.part" "${OUT}/supabase-auth-storage.dump"
 echo "ARTIFACT supabase-auth-storage.dump"
 
-q() { docker exec "${DB}" psql -U "${U}" -d postgres -tAc "$1" 2>/dev/null | tr -d '\r' | tr -d ' '; }
-factq auth_users "$(q 'select count(*) from auth.users;')"
-factq storage_objects "$(q 'select count(*) from storage.objects;')"
-factq storage_buckets "$(q 'select count(*) from storage.buckets;')"
-# The object index and the bytes on disk are two halves of one fact. Hash the index so a restore
-# that carries the volume and loses the rows (the exact defect this hook was split out to fix)
-# cannot report success.
-factq storage_sha "$(q "select coalesce(md5(string_agg(id::text||coalesce(name,''), '|' order by id)), 'empty') from storage.objects;")"
+# The facts a restore must reproduce: hooks/facts, the one list (`dgo export --verify` reads the same)
+bash "${SCRIPT_DIR}/facts" "${2:-full}" || { echo "[supabase/backup] the facts could not be read" >&2; exit 1; }
 # NB: the bytes — data/supabase/storage since DGO-2019, the volume supabase_storage_data before — are
 # NOT claimed with SKIPVOL. The driver's generic copy is the right tool for them (a folder with data/,
 # the volume while its move waits) — it is a plain file tree — and claiming it here would only move

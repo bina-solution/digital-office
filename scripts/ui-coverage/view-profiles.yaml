@@ -2,7 +2,7 @@
 #
 # Both ui-map paths read this file, so a profile is defined once and can never drift:
 #   • digital-office/sim/ui-map.py    — the offline map, captured from platform-sim.html
-#   • scripts/ui-coverage/capture.py  — the docker-stack CI map (bbox ui-map)
+#   • scripts/ui-coverage/capture.py  — the docker-stack CI map (dgo ui-map)
 #
 # Adding a profile here is all it takes for BOTH to start producing it — the sim generator
 # iterates `--all`, and the CI workflow builds its matrix from `ci_matrix` below.
@@ -91,7 +91,7 @@ profiles:
     on_request: true
     note: >-
       A 34-inch ultrawide, the screen desktop mode's windows, stash rails and live-window budget were
-      designed for (ai/context/console-desktop-working-memory.md §7, phase 0; DGO-1789). On request
+      designed for (context/private/docs/console-desktop-working-memory.md §7, phase 0; DGO-1789). On request
       only: `flow-qa.py windows --profile ultrawide` looks at every screen in its window at this size, then
       leaves eight open together and photographs the desktop whole (windows-ultrawide/together.png).
 
@@ -99,6 +99,6 @@ profiles:
 # additive evidence. Trimming this list is how you make CI cheaper without deleting a profile.
 ci_matrix: [desktop, tablet, mobile]
 
-# Profile used when a caller names none (bbox ui-map with no --profile, capture.py with no
+# Profile used when a caller names none (dgo ui-map with no --profile, capture.py with no
 # UI_MAP_PROFILE). Kept as desktop so existing behaviour and baselines are unchanged.
 default: desktop

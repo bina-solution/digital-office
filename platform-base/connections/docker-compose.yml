@@ -65,7 +65,7 @@ services:
       - DOCKER_SOCK=tcp://connections-docker-proxy:2375
     volumes:
       # the encrypted vault and the grants log, in the DGO folder's data/connections/vault (DGO-2019); it was the
-      # volume connections_vault, moved once by `bbox run`. Opened by CONNECTIONS_ROOT_KEY in .env
+      # volume connections_vault, moved once by `dgo run`. Opened by CONNECTIONS_ROOT_KEY in .env
       - ../../data/connections/vault:/app/data
       - ../../.generated/registry:/app/generated:ro   # compiled registries (see gate G9)
       # the office's ONE flow.v1 publisher (DGO-1402) — the platform's file, never a copy of it here
@@ -76,7 +76,7 @@ services:
     # host, `:ro` does not restrict the API, and this container serves an open path (/oauth/relay, below). The door
     # (connections-docker-proxy, PROXY_PROFILE=connections) answers only the list, one inspect cut to its labels
     # and its AGENT_TOKEN_FILE, and the archive of that one file — on a network of their own that leaves nowhere.
-    # No `depends_on` on purpose: the door shares traefik's image tag, and `bbox update connections` reads its
+    # No `depends_on` on purpose: the door shares traefik's image tag, and `dgo update connections` reads its
     # image from `config --images`, which would list the door's too (issues/bbox-update-takes-a-dependency-s-image-
     # name-for-a-service-with-depends-on.yaml) — a rollback there would retag the edge's door. Without its door,
     # identity says "docker unavailable" and /healthz reports it; it does not crash.

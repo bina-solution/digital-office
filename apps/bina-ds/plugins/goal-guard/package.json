@@ -12,5 +12,5 @@
   "scripts": {
     "test": "node --test test/*.test.mjs"
   },
-  "license": "MIT"
+  "license": "AGPL-3.0-or-later"
 }

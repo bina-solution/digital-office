@@ -3,7 +3,7 @@
 # CI so a phone never provisions under emulation (apt under QEMU's TCG crawls: measured on the MacBook
 # engine, a cloud guest took 435 s just to reach cloud-init's last stage). The image and its digest are
 # packaging/macos/engine.yaml's (arm64); its provisioning is engine.yaml's, run in an arm64 chroot through
-# qemu-user — Docker CE 28.5.2 and Compose 2.40.3 pinned and held, the bbox endpoint drop-in — and, for
+# qemu-user — Docker CE 28.5.2 and Compose 2.40.3 pinned and held, the dgo endpoint drop-in — and, for
 # a phone, the office itself: this checkout at /opt/office, brought up at boot by dgo-office.service on the
 # Mac's edge (http://console.localhost:8080, CI_DEPLOYMENT_NAME=local), the core on (DGO-1090), every image
 # it runs already in the guest's image store (DGO_GUEST_IMAGES, below).
@@ -309,7 +309,7 @@ echo 'network: {config: disabled}' > "${mnt}/etc/cloud/cloud.cfg.d/99-dgo-networ
 # all three as servers: resolved asks a FallbackDNS only when it knows no server at all, never beside one
 printf '[Resolve]\nDNS=10.0.2.3 1.1.1.1 8.8.8.8\n' > "${mnt}/etc/systemd/resolved.conf.d/90-dgo.conf"
 
-# the office, and its start at every boot (Type=oneshot: bbox run returns once the stack is up)
+# the office, and its start at every boot (Type=oneshot: dgo run returns once the stack is up)
 mkdir -p "${mnt}/opt"
 # anchored excludes (apps/chat/src/data is tracked code); root's own tree, and git told it is (the runner's
 # uid would make it "dubious ownership" to root's git in the guest)
@@ -362,6 +362,35 @@ if [ -n "${DGO_GUEST_IMAGES:-}" ] && [ -f "${DGO_GUEST_IMAGES}" ]; then
     echo "guest.sh: the image dockerd left mounts in the image" >&2; exit 1
   fi
   find "${mnt}/var/lib/docker" -mindepth 1 -maxdepth 1 ! -name image ! -name overlay2 -exec rm -rf --one-file-system {} +
+  # The digest references a load cannot carry (moby#43570). guest-box.sh pulled each public image by its pinned
+  # `name:tag@sha256:…` (gate G15) and listed that reference with the image's Id beside the tar; each one the load
+  # brought is written into the store's own reference file (Docker CE 28's classic store; this dockerd is
+  # stopped), so the office's compose finds `name:tag@sha256:…` here instead of pulling it again under emulation.
+  if [ -s "${DGO_GUEST_IMAGE_DIGESTS:-}" ]; then
+    python3 - "${mnt}/var/lib/docker/image/overlay2" "${DGO_GUEST_IMAGE_DIGESTS}" <<'PY'
+import json, os, sys
+root, listed = sys.argv[1], sys.argv[2]
+path = os.path.join(root, "repositories.json")
+with open(path) as f:
+    doc = json.load(f)
+repos = doc.setdefault("Repositories", {})
+n = 0
+for line in open(listed):
+    ref, _, iid = line.rstrip("\n").partition("\t")
+    if "@sha256:" not in ref or not iid.startswith("sha256:"):
+        sys.exit(f"guest.sh: not a digest reference and an image Id: {line!r}")
+    if not os.path.isfile(os.path.join(root, "imagedb", "content", "sha256", iid.split(":", 1)[1])):
+        sys.exit(f"guest.sh: {ref} names {iid}, which the load did not bring")
+    repos.setdefault(ref.split("@", 1)[0], {})[ref] = iid
+    n += 1
+tmp = path + ".dgo"
+with open(tmp, "w") as f:
+    json.dump(doc, f)
+os.chmod(tmp, 0o600)
+os.replace(tmp, path)
+print(f"guest: {n} digest reference(s) in its store")
+PY
+  fi
   # what they were built from (root's git on the runner's checkout: told it is safe, whatever git's age)
   mkdir -p "${mnt}/var/lib/dgo"
   git -c safe.directory='*' -C "${repo}" rev-parse HEAD > "${mnt}/var/lib/dgo/images-commit"
@@ -443,7 +472,7 @@ ExecStartPre=-/usr/bin/resolvectl status --no-pager
 # run 41302698368, pulled authentik and built every app for its whole 3.6 h). Said on the console.
 # BBOX_PREBUILT only while the checkout is the commit its images were built from: once it moves on, bbox
 # builds as everywhere (a prebuilt flag kept for good would hide a stale image). $$ is systemd's literal $.
-# Then the containers on the console: always when bbox failed, and when it exited 0 (as it does with
+# Then the containers on the console: always when dgo failed, and when it exited 0 (as it does with
 # problems too) unless every container is clean.
 ExecStart=/bin/bash -c 'if [ ! -f platform.state.yaml ]; then cp platform.state.core.yaml platform.state.yaml || { echo "dgo-office: no platform.state.core.yaml to start from"; exit 1; }; fi; echo "dgo-office: $$(grep -cE "^ +[a-z0-9-]+: .*(enabled: *true|state: *enabled)" platform.state.yaml) apps on in platform.state.yaml"; [ -f .env ] || CI_IDENTITY=forward-auth CI_ENV_FORCE=1 CI_DEPLOYMENT_NAME=local CI_EDGE_PORT=8080 bash scripts/ci-env.sh; modprobe qemu_fw_cfg 2>/dev/null || true; t=/sys/firmware/qemu_fw_cfg/by_name/opt/dgo/edge-token/raw; v=""; if [ -r "$$t" ]; then v="$$(tr -dc A-Za-z0-9 < "$$t")"; fi; if [ -z "$$v" ] && grep -q "dgo.engine=avf" /proc/cmdline && [ -b /dev/vdb ]; then v="$$(head -c 64 /dev/vdb | tr -dc A-Za-z0-9)"; fi; if [ -s .env ] && { [ $${#v} -ge 32 ] || grep -q "^FORWARD_AUTH_EDGE_TOKEN=" .env; }; then if { grep -v "^FORWARD_AUTH_EDGE_TOKEN=" .env; if [ $${#v} -ge 32 ]; then echo "FORWARD_AUTH_EDGE_TOKEN=$$v"; fi; } > .env.edge && [ -s .env.edge ]; then mv .env.edge .env; else rm -f .env.edge; fi; if [ $${#v} -ge 32 ]; then echo "dgo-office: behind the native core of the phone, its token for this boot taken"; else echo "dgo-office: no core token this boot, the last one dropped"; fi; elif [ -d /sys/firmware ] && [ ! -d /sys/firmware/qemu_fw_cfg ]; then echo "dgo-office: no fw_cfg in this guest (qemu_fw_cfg)"; fi; if [ -s /var/lib/dgo/images-commit ] && [ "$$(git rev-parse HEAD 2>/dev/null)" = "$$(cat /var/lib/dgo/images-commit)" ]; then export BBOX_PREBUILT=1; fi; ./bbox run; s=$$?; if [ $$s = 0 ]; then /usr/local/bin/dgo-office-report --if-not-clean; else /usr/local/bin/dgo-office-report; fi; exit $$s'
 

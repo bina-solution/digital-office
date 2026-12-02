@@ -50,7 +50,11 @@ services:
     # reporting a live volume as "does not exist on this engine (app never started)" and skipping
     # it, which is an empty backup that exits successfully.
     - BBOX_DOCKER_SOCK=/var/run/docker.sock
+    # the office redis, for flowpub only: a backup run is one bar on dgo:flow:data-management (app.py, DGO-1885)
+    - REDIS_PASSWORD=${REDIS_PASSWORD:-}
     volumes:
+    # the office's ONE flow.v1 publisher, read-only (app.py `_run_backup`, DGO-1885)
+    - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
     # Project socket on the host side - see the note in platform-base/traefik/docker-compose.yml.
     # Read-WRITE deliberately: this service does not merely inspect, it drives pg_dump inside other
     # containers and creates the helper container that tars a volume.

@@ -28,18 +28,18 @@ The «Accounts» menu shows every mailbox. Each window shows the mailbox chosen 
 
 | Command | What it does |
 |---|---|
-| `./bbox mail inbox [N]` | The newest messages in the mailbox, a line per message (default: 10) |
-| `./bbox mail find "<query>" [N]` | Search, in Gmail's search language |
-| `./bbox mail read <id>` | One message: the headers, then the text |
-| `./bbox mail connections` | The mailboxes, and which of them is chosen |
-| `./bbox mail profile list` | The same information, as a table |
+| `./dgo mail inbox [N]` | The newest messages in the mailbox, a line per message (default: 10) |
+| `./dgo mail find "<query>" [N]` | Search, in Gmail's search language |
+| `./dgo mail read <id>` | One message: the headers, then the text |
+| `./dgo mail connections` | The mailboxes, and which of them is chosen |
+| `./dgo mail profile list` | The same information, as a table |
 
 The flag `-p <mailbox>` chooses a mailbox.
 
 ## How to check it works
 
 - The «Mail» tile opens, and the mailboxes appear in the «Accounts» menu.
-- `./bbox mail inbox 5` shows the last five messages.
+- `./dgo mail inbox 5` shows the last five messages.
 
 ## Going further
 

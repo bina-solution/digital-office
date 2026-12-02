@@ -431,7 +431,8 @@ def build_multi(home: dict, pairs: list[dict], served_by_peer: dict | None = Non
         # runtime (EADDRINUSE), and a rule that cannot be applied is worse than one that was never
         # rendered. Refused with both names, because the fix is a declaration.
         clash = next((r for r in seen if _same_door(r, rule)), None)
-        if clash is not None and rule.get("kind") == "agent":
+        # …and an agent door on its tile's own port moves too, clash or not (`_on_tile_port`, C39)
+        if (clash is not None or _on_tile_port(rule, served_by_peer)) and rule.get("kind") == "agent":
             # ...except our own listener for a peer's agent API (see AGENT_BASE): two peers publishing
             # one number is not something a declaration here can fix, so it takes the first free port
             # of its pair's range and keeps the peer's own port as its target.
@@ -512,6 +513,25 @@ def _pair_rules(home_id: str, oid: str, pslot: int, side: int, link: dict, own: 
                               "target": f"{peer_here}:{int(port)}",
                               "bind": control_bind or "0.0.0.0", "clients": []})
     return rules
+
+
+def _on_tile_port(rule: dict, served_by_peer: dict) -> bool:
+    """Is this listener for a peer's agent door on that app's TILE port too (C39, `catalog.ONE_PORT`)?
+
+    Azaria's adapter answers the screen and `/v1` on 3081 since EXU-64. Such a listener moves into its
+    pair's range (`build_multi`), so the `remote:` block still names two ports — the compiler's rule on
+    every office — and the peer is still reached on the port it published. Read from what THIS office was
+    given (`served_by_peer`, its stored catalogs), whichever plan the rule came from: a far end's plan is
+    rendered by the office that dials, from its own `serve:` map, which may name the port the tile left
+    (the second reader of C39)."""
+    if rule.get("direction") != "use" or rule.get("kind") != "agent":
+        return False
+    spec = ((served_by_peer or {}).get(str(rule.get("office") or "")) or {}).get(str(rule.get("app") or ""))
+    try:
+        published = int(rule.get("published") or str(rule.get("target") or "").rpartition(":")[2])
+        return isinstance(spec, dict) and int(spec.get("port") or 0) == published
+    except (TypeError, ValueError):
+        return False
 
 
 def build(home: dict, offices: list[dict], served_by_peer: dict | None = None,

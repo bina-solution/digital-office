@@ -392,9 +392,12 @@ async function drawDash() {
   }
   $("#dash").innerHTML = html;
   wireDash(d);
-  // while the server is being handed over, keep the screen current by itself
+  // while the server is being handed over, keep the screen current by itself — only while it is seen: `waiting` has no
+  // end while the pool cannot buy (paused, out of keys), so a hidden tab asks nothing and draws at once when shown
+  // (DGO-2229). S.timer always holds the pending tick, so stopTimer() still ends it.
   const moving = paying && (d.waiting || (node && ["claiming", "ready"].includes(node.state)));
-  if (moving) S.timer = setTimeout(drawDash, 3000);
+  const again = () => { if (!document.hidden) return drawDash(); S.timer = setTimeout(again, 3000); };
+  if (moving) S.timer = setTimeout(again, 3000);
 }
 function buyCard(d) {
   const p = (S.cfg.plans || [])[0] || {};
@@ -513,6 +516,7 @@ async function payReturn(pid, failed) {
       $("#pay").innerHTML = `<h2>התשלום לא הושלם</h2><p class="muted">${h(p.error || "לא חויבת.")}</p><a class="btn primary" href="#/app">לנסות שוב</a>`; return;
     }
     if (Date.now() - started > 180000) { $("#pay").innerHTML = `<div class="warn">Cardcom עוד לא אישרו. אם חויבת — הלשכה תיפתח לבד בדקות הקרובות.</div><a class="btn" href="#/app">למסך שלי</a>`; return; }
+    // poll: transient — the payment's own answer, three minutes at most
     S.timer = setTimeout(tick, 2000);
   };
   tick();

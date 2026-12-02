@@ -263,7 +263,10 @@ def test_the_card_in_the_frame_is_the_card_the_shell_draws():
         # the shell's markup, rules, palette and glyph — the same text, not a likeness of it
         assert '<div class="xn"><div class="xn-card"><span class="xn-ic">' in page and rules in page
         assert "--surface:#fff" in page and "prefers-color-scheme:dark" in page and alert in page
-    assert '<div class="xn"><div class="xn-card">' in shell and ".xn-card{" in rules
+    # the shell's own card: since cb6c65d08 (DGO-2238) its outer div carries a live region while an app opens — that
+    # one slot, named here exactly (any other attribute there is a second design); without it, the frame's markup above
+    live = '${need === "opening" ? \' role="status" aria-live="polite"\' : ""}'
+    assert '<div class="xn"><div class="xn-card">' in shell.replace(live, "") and ".xn-card{" in rules
     # which case this is, on the line under the title — and no status code in what a person reads
     assert '<div class="xn-sub">המקבוק לא זמינה כרגע</div>' in asleep
     assert '<div class="xn-sub">המקבוק · האפליקציה לא זמינה</div>' in answered
@@ -936,3 +939,39 @@ def test_signout_names_the_way_out_for_a_signed_in_person_only(monkeypatch):
     monkeypatch.setenv("DGO_IDENTITY", "authentik")
     assert c.get("/api/signout", headers=who).get_json() == {"url": ""}
     assert "signout" not in c.get("/api/me", headers=who).get_json()
+
+
+def test_the_shade_shows_the_offices_newest_unread_notifications_and_says_when_it_cannot():
+    """msg 2388: the phone's shade carries the office's notifications, as the demo he approved — the notifications
+    app's own unread list, at most five, only the fields the shade draws; no app or no answer is `ok: false`."""
+    class Resp:
+        def __init__(self, ok, body):
+            self.ok, self._body = ok, body
+        def json(self):
+            if isinstance(self._body, Exception):
+                raise self._body
+            return self._body
+    rows = [{"id": i, "source": "telegram", "level": "warning", "title": f"t{i}", "body": "b", "link": "/#/m/telegram",
+             "last_seen": "2026-11-29T19:00:00+00:00", "created_at": "2026-11-29T18:00:00+00:00", "secret_extra": "x"}
+            for i in range(7)]
+    asked, answer = [], [Resp(True, {"notifications": rows})]
+    def fake_get(url, **kw):
+        asked.append((url, kw.get("params")))
+        a = answer[0]
+        if isinstance(a, Exception):
+            raise a
+        return a
+    real = app.requests.get
+    app.requests.get = fake_get
+    try:
+        client = app.app.test_client()
+        d = client.get("/api/shade-notes").get_json()
+        assert d["ok"] is True and [n["title"] for n in d["notes"]] == ["t0", "t1", "t2", "t3", "t4"]
+        assert "secret_extra" not in d["notes"][0]
+        assert asked[0] == (app.LINKS_NOTIFY_URL, {"unread": "1", "limit": "5"})
+        for bad in (app.requests.ConnectionError("down"), Resp(False, {}), Resp(True, ValueError("not json")),
+                    Resp(True, {"notifications": "?"})):
+            answer[0] = bad
+            assert client.get("/api/shade-notes").get_json() == {"ok": False, "notes": []}
+    finally:
+        app.requests.get = real

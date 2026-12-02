@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test_stop_off_apps.sh — `bbox apps disable <app>` stops what it switched off (DGO-995): lib.sh stop_off_apps, read
+# test_stop_off_apps.sh — `dgo apps disable <app>` stops what it switched off (DGO-995): lib.sh stop_off_apps, read
 # out of lib.sh itself, with docker and the compiler's answer (off_services) stubbed. No docker, no office.
 #     bash scripts/test_stop_off_apps.sh
 set -u

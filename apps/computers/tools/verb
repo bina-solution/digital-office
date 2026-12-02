@@ -7,7 +7,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONTAINER="$(docker ps --filter 'name=^computers-' --format '{{.Names}}' 2>/dev/null | head -1)"
-[ -n "${CONTAINER}" ] || { echo "computers is not running here (./bbox apps enable computers && ./bbox run)" >&2; exit 3; }
+[ -n "${CONTAINER}" ] || { echo "computers is not running here (./dgo apps enable computers && ./dgo run)" >&2; exit 3; }
 CODE="$(cat "${HERE}/api_verbs.py" 2>/dev/null)" && [ -n "${CODE}" ] \
   || { echo "computers: tools/api_verbs.py could not be read" >&2; exit 3; }
 ARGS=() SECRET=""

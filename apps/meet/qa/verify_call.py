@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""verify_call.py — `./bbox meet verify --call`: one synthetic meeting on THIS office, checked end to end (EXF-87).
+"""verify_call.py — `./dgo meet verify --call`: one synthetic meeting on THIS office, checked end to end (EXF-87).
 
-`./bbox meet verify` asks each service whether it answers. This one holds a meeting: a synthetic host joins a new
+`./dgo meet verify` asks each service whether it answers. This one holds a meeting: a synthetic host joins a new
 room with a known recording as its microphone (Hebrew read by people, English by a speech synthesiser), a guest with
 no microphone joins beside it, and then every link the office promises is checked against what really happened:
 
@@ -18,8 +18,8 @@ no microphone joins beside it, and then every link the office promises is checke
   silent mic  the guest with no microphone is told (a pop-up) and so is the host; the speaking host is never warned;
               when the host's microphone goes silent the notice is quiet and theirs alone
 
-    ./bbox meet verify --call [--room <name>] [--seconds 170] [--speak 75] [--wait 900] [--out <dir>] [--keep]
-    ./bbox meet verify --call --silent      the same meeting with an open, silent microphone: «אין דיבור», never-heard
+    ./dgo meet verify --call [--room <name>] [--seconds 170] [--speak 75] [--wait 900] [--out <dir>] [--keep]
+    ./dgo meet verify --call --silent      the same meeting with an open, silent microphone: «אין דיבור», never-heard
 
 Exit 0 = every check passed, 1 = a check failed (each FAIL line says which and why), 3 = not run (a meeting is on,
 the recorder is busy, too little memory). It never runs beside a real meeting: the office has one recorder.
@@ -53,6 +53,10 @@ import urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 # the checkout this office runs from (its .env, its bbox); MEET_VERIFY_REPO when the tool runs from a staging copy
 REPO = os.environ.get("MEET_VERIFY_REPO") or os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+# The reader comes from THIS tool's own checkout (a newer copy may be run against an office whose checkout predates
+# it); what it reads is REPO's overlay — the office's own network name (DGO-2368).
+sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "scripts"))
+from shared_network import office_network  # noqa: E402
 USER, USER_NAME = "meet-verify", "בדיקת שיחה"
 SENDER = "פגישות לשכה"                      # mod_meet_silent_mic's sender
 CAPTIONER = "כתוביות"                       # the recorder's captions
@@ -334,7 +338,7 @@ def outside(ip, own):
 
 # ── the run ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def main():
-    ap = argparse.ArgumentParser(prog="bbox meet verify --call", description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(prog="dgo meet verify --call", description=__doc__.split("\n\n")[0])
     ap.add_argument("--call", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--room", default="", help="the room (default verify-<yymmdd>-<hhmm>)")
     ap.add_argument("--seconds", type=float, default=170, help="how long the host stays (default 170: the live captions trail ~90 s)")
@@ -463,7 +467,7 @@ def main():
     box = f"meet-verify-{int(since)}"
     if not args.keep:
         _LEFT["box"] = box                                       # before it exists: a timed-out `docker run` may still create it
-    rc, _, err = run(["docker", "run", "-d", "--init", "--name", box, "-u", "0", "--entrypoint", "sleep", "--network", "traefik-network",
+    rc, _, err = run(["docker", "run", "-d", "--init", "--name", box, "-u", "0", "--entrypoint", "sleep", "--network", office_network(REPO),
                       "--label", f"binaos.max-age={int(args.seconds) + 1800}",
                       "--shm-size", "1g", "--memory", "1600m", "--cpus", "1.2", "-v", f"{work}:/w", image, "infinity"], 120)
     if rc != 0:
@@ -721,7 +725,7 @@ def main():
         whole = bool(body) and ("faster-whisper" in body or args.silent)
         if ivrit_done and (not body or (whisper_done and not whole)) and time.time() - last_item_look > 75:
             last_item_look = time.time()
-            rc, lj, _ = run([os.path.join(REPO, "bbox"), "project-pln", "tasks", "list", "--project", "MEET", "--json"], 240)
+            rc, lj, _ = run([os.path.join(REPO, "dgo"), "project-pln", "tasks", "list", "--project", "MEET", "--json"], 240)
             try:
                 hits = [t for t in json.loads(lj[lj.index("{"):]).get("tasks") or [] if f"· {room} ·" in (t.get("name") or "")]
             except ValueError:
@@ -729,7 +733,7 @@ def main():
             if hits:
                 item = hits[0]
                 print(f"  … {item['ref']} is there; reading it", flush=True)
-                rc, sh, _ = run([os.path.join(REPO, "bbox"), "project-pln", "tasks", "show", item["ref"], "--body"], 240)
+                rc, sh, _ = run([os.path.join(REPO, "dgo"), "project-pln", "tasks", "show", item["ref"], "--body"], 240)
                 body = sh if rc == 0 else ""
         if ivrit_done and flow_row is None:
             listing = door.json("/flow/api/meetings")

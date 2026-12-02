@@ -42,14 +42,14 @@ Entities is open to the office's admins. An admin changes records from the app's
 ledger, a flow) reads and writes with the app's token.
 
 ```bash
-./bbox apps enable entities
-./bbox run
-./bbox entities list customer
-./bbox entities show ent_…
-./bbox entities party ent_…
+./dgo apps enable entities
+./dgo run
+./dgo entities list customer
+./dgo entities show ent_…
+./dgo entities party ent_…
 ```
 
 ## Where it is written
 
-- The division of domains (identity · entities · documents): `ai/context/business-domains.md`
+- The division of domains (identity · entities · documents): `context/private/docs/business-domains.md`
 - The agents' brief: `apps/entities/AGENT.md`

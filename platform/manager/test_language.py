@@ -1,4 +1,4 @@
-"""The office's language is declared once and compiled once (DGO-971, ai/context/platform-language.md).
+"""The office's language is declared once and compiled once (DGO-971, context/dgo/platform-language.md).
 
     python3 platform/manager/test_language.py      (or: python -m pytest platform/manager/test_language.py -q)
 

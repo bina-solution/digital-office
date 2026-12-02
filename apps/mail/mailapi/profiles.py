@@ -1,7 +1,7 @@
 """Engine profiles — the identities on the PRIVATE mail engine, and the reconciler that makes each
 declared one a real, working mail account.
 
-Architecture: ai/context/app-engine-pattern.md. This module is mail's implementation of §5–§7 of it.
+Architecture: context/dgo/app-engine-pattern.md. This module is mail's implementation of §5–§7 of it.
 
 ── the whole idea in one line ────────────────────────────────────────────────────────────────────
 A mail profile's credential IS its mailbox password, so `{username, password}` — byte-identical in
@@ -350,7 +350,7 @@ def reconcile():
     because the vault was unreachable — a profile's instance could not be created, verified, or
     torn down. THIS is the signal the boot loop must retry on.
 
-    It used to be conflated with "did reconcile() raise?", and that was the bug: a cold `bbox run`
+    It used to be conflated with "did reconcile() raise?", and that was the bug: a cold `dgo run`
     starts mailapi before `connections` is guaranteed healthy (deliberately — see start()'s
     docstring), the first pass's vault calls came back unreachable, every deferral was logged and
     swallowed rather than raised, and the boot loop read "no exception" as "done" and stopped
@@ -824,7 +824,7 @@ def start():
     """Run passes in the background until one succeeds. Called once, at import.
 
     OFF the request path and off the boot path on purpose. mailapi declares no depends_on for
-    mailboxd or connections, so on a cold `bbox run` either may still be starting — and a mail
+    mailboxd or connections, so on a cold `dgo run` either may still be starting — and a mail
     service that will not come up because the vault is slow is a worse outage than one that has no
     accounts for twenty seconds. The first attempt is immediate (no initial sleep), so in the normal
     case profiles exist before anything asks."""

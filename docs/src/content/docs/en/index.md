@@ -25,9 +25,9 @@ Every app is declared in one file, and the system builds what runs from it.
 ## How to install
 
 The install: `git clone https://github.com/bina-solution/digital-office`, then one or two commands depending on the computer:
-- On Linux: `./bbox install debian`, then `./bbox run`.
-- On macOS: `./bbox run`.
-- On Windows: `bbox.cmd install windows`, then `bbox.cmd run`.
+- On Linux: `./dgo install debian`, then `./dgo run`.
+- On macOS: `./dgo run`.
+- On Windows: `dgo.cmd install windows`, then `dgo.cmd run`.
 
 ![Four doors from the home page: what DGO is, start, the concepts, several computers — one office](/diagrams/four-doors.svg)
 

@@ -27,9 +27,9 @@ jobs:
     # billing is stopped (DGO-1116). try-guest.sh boots the guest in a throwaway container of its own, apart
     # from the Dell's office; its CPUs, memory and heat are held below as the engine's guest build holds them.
     runs-on: [self-hosted, portable, ssd]
-    timeout-minutes: 395   # try-guest.sh gives up first and prints the console; up to 45 that ops/prejob_waitfree.sh may hold it
+    timeout-minutes: 395   # try-guest.sh gives up first and prints the console; up to 45 that apps/ci-runner/prejob.sh may hold it
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Room (a hosted runner's)

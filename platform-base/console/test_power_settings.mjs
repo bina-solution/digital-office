@@ -112,7 +112,7 @@ const macStatus = (extra = {}) => ({
   effective: { lock: "run", lid: "run", source: "ac", guards: [] },
   wanted: { lock: "run", lid: "run" }, notes: [],
   events: [{ at: now - 600, kind: "Wake", cause: "lid-opened", on: "ac" }], asleep_last_24h_h: 0.4,
-  setup: { grant: "./bbox engine power grant", revoke: "./bbox engine power revoke" },
+  setup: { grant: "./dgo engine power grant", revoke: "./dgo engine power revoke" },
   ...extra,
 });
 const MAC = (status) => ({ policy: POLICY_RUN, defaults: POLICY_RUN, status, agent: "running",
@@ -148,7 +148,7 @@ const run = async () => {
   // OS, and its agent has not written a status yet — exactly a server's three facts but the VM (the second reader)
   const freshMac = await renderCard({ ...SERVER, engine_vm: "engine" });
   check("a MacBook whose power agent never started keeps the card that says it is not enforced, with the command",
-    freshMac.html.includes("לא נאכפות") && freshMac.html.includes("./bbox engine power start")
+    freshMac.html.includes("לא נאכפות") && freshMac.html.includes("./dgo engine power start")
       && !freshMac.html.includes("אין כאן שינה"), freshMac.html.slice(0, 200));
   check("…and the subtitle of a computer that sleeps", freshMac.sub && freshMac.sub.startsWith("כשהמחשב שהלשכה"), freshMac.sub);
   const quietHp = await renderCard({ ...SERVER, engine_vm: "wsl" });
@@ -171,7 +171,7 @@ const run = async () => {
   // the command to run. The fix must not have deleted the feature.
   const refused = await renderCard(MAC(macStatus({ lid_permission: false })));
   check("a Mac that refused the permission is asked for it",
-    refused.html.includes("הרשאה חד-פעמית") && refused.html.includes("./bbox engine power grant"),
+    refused.html.includes("הרשאה חד-פעמית") && refused.html.includes("./dgo engine power grant"),
     refused.html.slice(0, 200));
   check("…and that is not a draw fault either", refused.errors.length === 0);
 

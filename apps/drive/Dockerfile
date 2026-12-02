@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
 WORKDIR /app
 # ffmpeg remuxes a recording made in a browser (MediaRecorder) into a container that seeks, before it is
 # stored — whichever engine stores it. The engines draw pictures and probe media themselves (DGO-1500).

@@ -4,13 +4,14 @@ name: public-copy
 # scripts/release/public-export.py had always run on an office machine — the Mac is the owner's station (nothing
 # heavy there), vps1 had 1.3 GB to spare (it hung the same afternoon), the HP sat at load 30–90 with its swap full.
 # This job makes the copy on the Dell's runner instead and keeps it as the run's artifact (the tree, its report), so
-# the readers read it and push-public.sh pushes it from wherever a person works.
+# the readers read it and push-public.sh pushes it from the office that holds the public account (the HP's git app).
 #
 #   a push to mac-dgo whose head commit says "[public-copy]"   → the copy of refs/green/dgo-stable
 #   the same on dgo-stable                                     → the copy of that commit
 #
-# NOTHING HERE PUSHES: publishing the copy stays a person's step, after the readers (push-public.sh checks green, the
-# counted tree file by file, and a fast-forward of the public main).
+# NOTHING HERE PUSHES: publishing the copy is the office's step after the readers (scripts/release/push-public.sh,
+# written in the Shabbat run's phase 9: it checks green, the counted tree file by file, and a fast-forward of the
+# public main).
 on:
   push:
     branches: [mac-dgo, dgo-stable]
@@ -38,7 +39,7 @@ jobs:
       # (re-ask) asks it again once it has ended. A batch whose message asks for a copy started the copy and the proof
       # at once, and the copy (15–29 minutes on the Dell, 2026-11-20) could take the runner first: the copy of a version
       # now follows its proof. A push that asks for no copy skips this job, and owes nothing.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: startsWith(github.ref, 'refs/heads/')
         with:
           fetch-depth: 1
@@ -53,7 +54,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .step-aside/scripts/ci/step-aside --line-too && rm -rf .step-aside
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0          # the export reads the commit through git (git archive)
           # NOT in .git/config: the job's token can also cancel runs (`actions: write`, step-aside's), and pip and the
@@ -78,14 +79,14 @@ jobs:
 
       # the export parses every JavaScript file it changed, and a file it could not check fails it — the Dell's
       # runner has no node of its own (export-verify.yml, run 41541423988)
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
 
       # …and a Python whose pip installs: the runner's own python3 is externally managed and its pip refused pyyaml
       # («FAILED to install pyyaml», run 44701724873, 2026-11-20, DGO-2126) — the Python gates-hosted.yml uses on the
       # same runner
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
 
@@ -105,7 +106,7 @@ jobs:
           tar -C "${out}" -czf "${RUNNER_TEMP}/public-copy.tgz" .
           ls -la "${RUNNER_TEMP}/public-copy.tgz"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: public-copy
           path: |

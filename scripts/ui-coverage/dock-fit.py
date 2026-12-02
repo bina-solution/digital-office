@@ -7,7 +7,7 @@ WHY THIS EXISTS. `issues/console-desktop-dock-overflows-its-pill-and-hides-17-ap
 style complaint: the dock drew one 46px tile per (app × machine) in an uncapped row, so 2189px of
 content was clipped by a pill capped at `100vw - 40px` — 17 of 40 tiles unreachable by pointer at the
 owner's own width, with the rail hidden in desktop mode. The fix is a budget
-(`platform-base/console/static/dock-budget.js`, `ai/context/console-dock-capacity-design.md`), and a
+(`platform-base/console/static/dock-budget.js`, `context/private/docs/console-dock-capacity-design.md`), and a
 budget is only true if someone measures the rendered row. This does, at the widths that matter:
 
   · every tile inside the pill's box (nothing paints outside it, nothing is clipped) — the property

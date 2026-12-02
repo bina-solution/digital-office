@@ -10,7 +10,7 @@
 # `--with-deps` is deliberate: Chromium needs ~40 shared libraries (fonts, NSS, ATK, X11 shims) and
 # a slim base has none of them. Installing them here, pinned to the playwright release, is the
 # difference between an image that renders Hebrew text and one that renders boxes.
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
 
 ENV PIP_NO_CACHE_DIR=1 \
     PYTHONUNBUFFERED=1 \

@@ -11,8 +11,8 @@
 // blocked lines over N documents, none of them a real loop, all of them a field that had
 // legitimately changed underneath a decision).
 //
-//   ./bbox app indox dup-guard-test [--instance <id>]     the DEPLOYED guard + live cases
-//   ./bbox app indox dup-guard-test --from-blueprint      the guard as it stands in this checkout, fixed
+//   ./dgo app indox dup-guard-test [--instance <id>]     the DEPLOYED guard + live cases
+//   ./dgo app indox dup-guard-test --from-blueprint      the guard as it stands in this checkout, fixed
 //                                                          cases only; needs node and the n8n toolchain
 //                                                          (apps/n8n/tooling, installed on first use)
 // The instance: `--instance <id>`, `--instance=<id>`, `-i <id>` or INDOX_INSTANCE, validated against
@@ -64,7 +64,13 @@ if (wantInstance !== null && !/^[a-z][a-z0-9_]*$/.test(wantInstance)) {
 }
 const DN = process.env.DEPLOYMENT_NAME || envFile('DEPLOYMENT_NAME');
 if (!DN && !FROM_BLUEPRINT) { console.error('FATAL: DEPLOYMENT_NAME is not set and not in .env'); process.exit(1); }
-const N8N_DB = `n8n-postgres-${DN}`;
+// n8n's database: its own Postgres where the office runs that part of n8n, else the platform's sql — a new office
+// (the compiler lists the parts an office does not run in .generated/parts.off; scripts/n8n_db.py, DGO-2542)
+const ownPostgresOff = (() => {
+  try { return fs.readFileSync(path.join(ROOT, '.generated', 'parts.off'), 'utf8').split(/\s+/).includes('n8n-postgres'); }
+  catch { return false; }
+})();
+const N8N_DB = `${ownPostgresOff ? 'supabase-db' : 'n8n-postgres'}-${DN}`;
 const SB_DB = `supabase-db-${DN}`;
 
 // The project's own docker engine, same as apps/indox/hooks/fixture-sweep.py — not whatever
@@ -72,7 +78,8 @@ const SB_DB = `supabase-db-${DN}`;
 const DOCKER_ENV = { ...process.env, DOCKER_HOST: 'unix://' + (process.env.BBOX_DOCKER_SOCK || '/run/bbox-docker.sock') };
 
 const psql = (container, user, db, sql) =>
-  execFileSync('docker', ['exec', '-i', container, 'psql', '-U', user, '-d', db, '-tAF|', '-c', sql],
+  // 127.0.0.1: trusted on both servers; the platform's socket takes no role but `postgres` from a root exec
+  execFileSync('docker', ['exec', '-i', container, 'psql', '-h', '127.0.0.1', '-U', user, '-d', db, '-tAF|', '-c', sql],
     { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: DOCKER_ENV });
 
 // ── the code under test: whatever is LIVE in n8n right now ───────────────────────────────────
@@ -80,7 +87,7 @@ const GUARD_SQL = `select n->'parameters'->>'jsCode'
   from workflow_entity w, lateral jsonb_array_elements(w.nodes::jsonb) n
  where w.id='indoxV2Driver01' and n->>'name'='Dup Guard: Double Action'`;
 function guardFromBlueprint() {
-  // The one compiler, the same one `bbox n8n push` uses, on the repo file itself (wrap accepts a
+  // The one compiler, the same one `dgo n8n push` uses, on the repo file itself (wrap accepts a
   // single file, so its file:line errors name the real blueprint), into a scratch dir it removes.
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dup-guard-'));
   try {

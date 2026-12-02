@@ -3,11 +3,11 @@
 # by running the canonical "INDOX Reset + Setup" workflow. Supersedes the old host-side
 # reset-company-state, which wrote the database directly and drifted from what the API believed.
 #
-#   bbox indox reset --instance <id>             full reset + setup of instance <id> (REQUIRED; schema indox_<id>)
-#   bbox indox reset --instance <id> --count N   partial: at most N items per gmail label / drive folder (fast)
-#   bbox indox reset --instance <id> --ids a,b   targeted: only these message/file ids (from `bbox indox sync state`)
+#   dgo indox reset --instance <id>             full reset + setup of instance <id> (REQUIRED; schema indox_<id>)
+#   dgo indox reset --instance <id> --count N   partial: at most N items per gmail label / drive folder (fast)
+#   dgo indox reset --instance <id> --ids a,b   targeted: only these message/file ids (from `dgo indox sync state`)
 #
-# The workflow id lives HERE, with the app, not in the CLI. bbox used to carry it inline — layer 0
+# The workflow id lives HERE, with the app, not in the CLI. dgo used to carry it inline — layer 0
 # holding one layer-3 app's n8n primary key, so renaming or re-importing the workflow broke a
 # command in a file that has nothing to do with INDOX. Gate G31 now forbids that shape.
 set -euo pipefail
@@ -37,7 +37,7 @@ done
 # the token exists so no caller can reset without stating which instance it means.
 if [ -z "${instance}" ]; then
   echo "ERROR: --instance <id> is required (which INDOX instance to reset, e.g. --instance test)." >&2
-  echo "       usage: bbox indox reset --instance <id> [--count N | --ids a,b]" >&2
+  echo "       usage: dgo indox reset --instance <id> [--count N | --ids a,b]" >&2
   exit 2
 fi
 if ! [[ "${instance}" =~ ^[a-z][a-z0-9_]*$ ]]; then

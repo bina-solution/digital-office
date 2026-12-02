@@ -4,7 +4,7 @@
     python3 apps/digital-assets/operatives/slots.py [content|identity|media] ['<word>'] [--via <office> <alias>]
 
 One command, no pipe: it asks the API itself — the office's own (`http://digital-assets:8985`), or a
-linked office's through `./bbox remote <office> <alias>`. Given a pipe (`curl … | slots.py`), it
+linked office's through `./dgo remote <office> <alias>`. Given a pipe (`curl … | slots.py`), it
 reads that instead. Asked to pipe the API into this printer, gemma4:e2b ran the printer alone, read
 nothing, and said there was no content (2026-10-21).
 
@@ -101,7 +101,7 @@ def asked(args):
         i = args.index("--via")
         via = tuple(args[i + 1:i + 3])
         if len(via) < 2 or any(placeholder(v) or v.startswith("-") for v in via):
-            raise ValueError("--via needs an office and an alias, as `./bbox remote` names them")
+            raise ValueError("--via needs an office and an alias, as `./dgo remote` names them")
         args = args[:i] + args[i + 3:]
     args = [a for a in args if not placeholder(a)]
     section = args.pop(0) if args and args[0] in SECTIONS else "content"
@@ -109,10 +109,10 @@ def asked(args):
 
 
 def fetched(section, via):
-    """What the API answered, as text — through `bbox remote` (its status line first) or straight."""
+    """What the API answered, as text — through `dgo remote` (its status line first) or straight."""
     path = f"/api/slots?section={section}"
     if via:
-        run = subprocess.run(["./bbox", "remote", via[0], via[1], path], cwd=REPO, capture_output=True,
+        run = subprocess.run(["./dgo", "remote", via[0], via[1], path], cwd=REPO, capture_output=True,
                              text=True, encoding="utf-8", errors="replace", timeout=90, check=False)
         return run.stdout or run.stderr
     try:

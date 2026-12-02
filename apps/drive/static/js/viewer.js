@@ -29,8 +29,11 @@
     if (!r.ok && r.status !== 206) throw new Error(window.binaSaid(r.status));
     const buf = await r.arrayBuffer();
     let s;
-    try { s = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch (e) { s = new TextDecoder("windows-1255").decode(buf); }
-    return { s, cut: Number(it.size) > MAXTEXT };
+    // `stream` (a file cut at 2 MB only) holds back a character the cut split in two: without it a long UTF-8 file failed `fatal` at its
+    // last bytes and was read as windows-1255 — every Hebrew letter garbled (EXU-23: the Drive map, 14.5 MB, 26.11)
+    const cut = Number(it.size) > MAXTEXT;
+    try { s = new TextDecoder("utf-8", { fatal: true }).decode(buf, { stream: cut }); } catch (e) { s = new TextDecoder("windows-1255").decode(buf); }
+    return { s, cut };
   }
 
   /* run an async loader inside a component: {busy, error, value} */

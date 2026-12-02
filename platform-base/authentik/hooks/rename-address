@@ -4,7 +4,7 @@
 # rename-address — every authentik user whose address is <local>@<old domain> becomes <local>@<new domain>:
 # the SAME user (groups, consents), never a new one. Then AUTHENTIK_BOOTSTRAP_EMAIL in .env, decided from
 # STATE: it follows whenever no account holds the old address any more. The domains come from the
-# environment (DGO_RENAME_FROM, DGO_RENAME_TO, DGO_RENAME_DRY_RUN), set by `bbox rename-address [--dry-run]`.
+# environment (DGO_RENAME_FROM, DGO_RENAME_TO, DGO_RENAME_DRY_RUN), set by `dgo rename-address [--dry-run]`.
 #
 # authentik allows two users one address, so users who ALREADY shared <local>@<old> move together; a move
 # is refused only when the new address belongs to someone who was not on the old domain — a different

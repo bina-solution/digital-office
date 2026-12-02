@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# pre-commit — a hook is committed executable, where its bit is lost (G31's invariant, held at the commit, not only in
+# CI). On a checkout whose filesystem git cannot read modes from (core.fileMode=false: the HP's C: checkout), a new or
+# rewritten hook enters the index 100644, run_app_hooks skips it with `[ -x ]` without a word, and G31 says so only in
+# CI, after the commit. On 2026-11-27 two lanes' hooks went in so (telegram's group-new at 20:23, azaria-group's media
+# at 00:37), and each lane's +x fix then stood staged and held the follow's take (DGO-2623, C2).
+# So a staged `apps/*/hooks/*` or `platform-base/*/hooks/*` file meant to be executed — its first line a shebang, G31's
+# own discriminator (a shared module beside the hooks, such as data-management's _client.py, has none) — gets its bit
+# here, said; nothing is refused. The index is the one this commit writes (GIT_INDEX_FILE: `git commit -- <paths>` too).
+fixed=""
+while IFS=$'\t' read -r meta path; do
+  set -- ${meta}                                       # :<old mode> <new mode> <old oid> <new oid> <status>
+  [ "${2:-}" = 100644 ] || continue
+  case "${path}" in apps/*/hooks/*|platform-base/*/hooks/*) ;; *) continue ;; esac
+  [ "$(git cat-file -p ":${path}" 2>/dev/null | head -c 2)" = '#!' ] || continue
+  git update-index --chmod=+x -- "${path}" && fixed="${fixed} ${path}"
+done < <(git -c core.quotePath=false diff --cached --raw --no-renames --diff-filter=AMT)
+[ -z "${fixed}" ] || echo "pre-commit: committed executable, as a hook must be (G31):${fixed}" >&2
+exit 0

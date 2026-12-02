@@ -4,22 +4,32 @@ ONE RUN
 
     1. Admission. One run at a time in this process; none sooner than DATA_RUN_MIN_INTERVAL after the
        last one started (POST /api/backup has no caller check of its own, and every run on an
-       append-only target is a copy nobody can remove); free space on the archive root of the last
-       export's size and a fifth, plus DATA_RUN_MIN_FREE. A run that does not start says why
-       (Refused), never a silent success. What a run cut short left in staging goes first.
+       append-only target is a copy nobody can remove); free space on the archive root of what the last
+       run staged and a fifth — on a first run, of its estimate (`estimate`) — plus DATA_RUN_MIN_FREE.
+       A run that does not start says why (Refused), never a silent success. What a run cut short left
+       in staging goes first: the containers still writing there (`stop_mounted`), then its files.
     2. The key: backup_key-<office> in this office's vault. It is made there once, and only while the
        repository does not exist yet. A missing key in front of an existing repository stops the run:
        a new key cannot open it, and nobody would know until the day of a restore.
-    3. The export: the archiver (scripts/deployment-archive.py export --mode full), the one program
-       export and import have always used, into a staging directory under the archive root.
-    4. restic, in a throwaway helper container (pinned by digest; 1 CPU, 1 GiB; the staging directory
-       read-only at /backup/office), talking to THIS service's /repo/<target>/ with a token for this
+    3. The export: the archiver (scripts/deployment-archive.py export --mode full --files-in-place), the
+       one program export and import have always used, into a staging directory under the archive root.
+       Only the hooks' dumps (and the secrets and declarations) are staged: every volume and folder it
+       would tar is recorded in its manifest instead, and the caches (data.cache) are left out (C14: vps1's
+       whole office staged as tarballs was about 15 GB against 9.7 GB free, and a gzip stream is uploaded
+       whole every night). Free space under DATA_RUN_MIN_FREE while it runs (the floor) stops it as its
+       deadline does, with its containers.
+    4. restic, in a throwaway helper container (pinned by digest; a quarter of the host's cores, 0.25 to 1
+       CPU, or the target's `cpus`, with GOMAXPROCS to match (`cpu_share`); 1 GiB; the staging directory
+       read-only at /backup/office, and each store the export left in place read-only at its fixed place
+       under /backup/files — `in_place`; one snapshot of both), talking to THIS service's /repo/<target>/ with a token for this
        run only (restic_store.py). The repository address, which carries the token, and the key go to
        the helper on its STDIN, into a tmpfs: never an argv, never an environment the engine keeps in
        the container's config, never a log (the helper's log driver is none).
     5. init when the repository does not exist (and only then: a key it does not open stops the run);
        the stale locks of a run cut short are removed (never a live one); backup with --host <office>
-       and tags; on a target that may delete, forget by KEEP (7/4/6), pruned on PRUNE_DAY (`retention`);
+       and tags, its upload capped at the target's `limit_upload_kib` (LIMIT_UPLOAD_KIB when it names
+       none), one file read at a time (--read-concurrency 1, HELPER); on a target that may delete,
+       forget by KEEP (7/4/6), pruned on PRUNE_DAY (`retention`);
        then check --read-data-subset=<weekday>/7, so every byte is read once a week.
     6. The token is closed and the staging directory removed on every path out of the run; what a
        process that died mid-run left there is removed when the next run starts.
@@ -40,7 +50,8 @@ THE NIGHTLY RUN
 
     A target with `nightly_utc: "HH:MM"` is due once that time of day plus its `spread` (the same every night for
     one office and target, ≤ DATA_NIGHTLY_SPREAD) has passed since its last start (`due`), and app.py's schedule
-    starts it. A night the service was down is caught up when it is back.
+    starts it. A night the service was down is caught up when it is back. A target never run waits for the first
+    such time after this service first saw it scheduled (`first_seen`): never the moment it is written.
 
     A target that may delete then forgets by KEEP and prunes on PRUNE_DAY, or on any night once its last prune is
     PRUNE_OVERDUE old (`retention`) — and never while another office is pulling it: the store marks the target for
@@ -50,19 +61,26 @@ THE NIGHTLY RUN
 WHAT IT IS NOT YET
 
     One snapshot of the whole office, not one per app: the archiver's per-app export carries no office
-    part (secrets, declarations). Its artifacts are compressed (tar czf, pg_dump -Fc), so restic stores
-    every night whole instead of only what changed. Both are ob-4's.
+    part (secrets, declarations). The files are read in place, so a night sends only the files that
+    changed; the hooks' dumps are still compressed (pg_dump -Fc), so each night sends them whole. Both
+    are ob-4's.
+
+    A restore: `restic restore <snapshot> --target <dir>` (as root, so owners come back), then
+    `deployment-archive.py import <dir>/backup/office`, which reads each in-place store from
+    <dir>/backup/files/… where it would unpack a tarball, and compares the facts after.
 """
 from __future__ import annotations
 
 import datetime
 import hashlib
 import json
+import math
 import os
 import pathlib
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import threading
 import base64
@@ -83,7 +101,7 @@ RESTIC_IMAGE = os.environ.get("DATA_RESTIC_IMAGE") or (
 # container_name), not the bare service name, which two offices on one engine would both answer to.
 SELF = os.environ.get("DATA_REPO_SELF") or \
     f"data-management-{os.environ.get('DEPLOYMENT_NAME') or 'bina-deployment'}:8080"
-NETWORK = os.environ.get("DATA_RUN_NETWORK") or "traefik-network"
+NETWORK = os.environ.get("DATA_RUN_NETWORK") or os.environ.get("BBOX_SHARED_NETWORK") or "traefik-network"  # DGO-2368
 # The name THIS office has on its links (`DGO_OFFICE_ID`), which the store's door writes as the asker
 # (x-dgo-office) and the proof must name. It is not DEPLOYMENT_NAME: the MacBook is `local` to compose
 # and `macbook` to every link. Without a declared id the run's own office name is used.
@@ -94,6 +112,8 @@ MIN_INTERVAL = float(os.environ.get("DATA_RUN_MIN_INTERVAL") or 3600)
 # a first backup of a large office over a slow uplink takes long; past this a hung step is stopped
 RUN_TIMEOUT = float(os.environ.get("DATA_RUN_TIMEOUT") or 24 * 3600)
 EXPORT_TIMEOUT = float(os.environ.get("DATA_EXPORT_TIMEOUT") or 12 * 3600)
+# how often the export's disk is read while it runs: free space under MIN_FREE (the floor) stops it (archiver_export)
+FLOOR_EVERY = 5.0
 _OFFICE = re.compile(r"[a-z0-9][a-z0-9_.-]{0,62}")
 _ONE = threading.Lock()
 # What a target that may delete keeps (DGO-1517, «7/4/6»): the last snapshot of each of the last 7 days, of each of
@@ -109,6 +129,28 @@ PRUNE_LATE = 14 * 86400
 # Offices whose nights all say 03:00 do not all reach one store at 03:00: each target starts at its slot plus a
 # spread of up to NIGHTLY_SPREAD seconds, the same every night for one office and target (DGO-1517, «+ פיזור»)
 NIGHTLY_SPREAD = int(os.environ.get("DATA_NIGHTLY_SPREAD") or 3600)
+# What restic may send, in KiB/s (`--limit-upload`), for a target that names no `limit_upload_kib` of its own
+# (restic_store.check_target: a whole number, LIMIT_UPLOAD_MIN_KIB to _MAX_KIB). Uncapped, a backup runs at the path's
+# full rate through the same uplink that serves the office's public door: on 2026-11-28 (13:58–14:09 IST) vps1's
+# first copy to the HP's store took vps1's public sites and its SSH down for about six minutes while its load stayed
+# at 1.6. 4096 KiB/s is about 34 Mbit/s, a third of the 100 Mbit/s port a small server commonly has, so its sites and
+# SSH keep the rest; at it vps1's first copy (about 11 GB read in place) takes under an hour, a night's changes a
+# minute or two, and RUN_TIMEOUT's 24 h carries about 330 GiB. A target on a wider path says more; one on a narrower
+# path (the path's own rate, measured) says less.
+LIMIT_UPLOAD_KIB = 4096
+# The helper's share of the host's CPU (`--cpus`, `cpu_share`): CPU_SHARE of the cores the ENGINE counts on its host
+# (`host_cores`, `docker info`'s NCPU), never under CPU_SHARE_MIN nor over CPU_SHARE_MAX; a target may name its own
+# (`cpus`, restic_store.CPUS_MIN to _MAX). It was 1 on every host until 2026-11-28: on vps1 (2 cores, 5–24 % IO wait
+# and 9–16 % steal at rest) that is half the machine, and the backup that took vps1's public door and its SSH down for
+# six minutes sent only about 2 MiB/s, so the upload was not all of it. A quarter leaves a 2-core server 1.5 cores for
+# its sites and SSH; from 4 cores up the helper keeps the one core it always had. The count is the engine's, the host
+# the helper runs on: os.cpu_count() in this container is not that (a cpuset narrows it; an engine in a VM counts
+# the VM's). restic 0.18.0 is built with Go 1.24, whose runtime sizes GOMAXPROCS by the host's cores and not by the
+# container's quota, so it would run that many threads into a share smaller than one core and be throttled in bursts:
+# the helper is given GOMAXPROCS of its share rounded up (`gomaxprocs`), at least 1.
+CPU_SHARE = 0.25
+CPU_SHARE_MIN = 0.25
+CPU_SHARE_MAX = 1.0
 
 
 def retention(spec: dict, weekday: int, pruned: float | None = None, now: float | None = None) -> str:
@@ -205,13 +247,22 @@ def office_key(office: str, repo_exists: bool) -> tuple[str, str]:
 
 # ── the helper ──────────────────────────────────────────────────────────────────────────────────
 # $1 office, $2 run id, $3 the check's subset, $4 the retention (none | forget | prune, `retention`), $5 the keep
-# policy's flags (split on purpose: `--keep-daily 7 …`). Line 1 of stdin is the repository address (with the run's
-# token), line 2 the key. Each step prints one JSON line of its own; restic's own lines pass. The forget runs before
-# the check, so the night's check reads the repository a prune left; a forget that failed fails the run (exit 21) even
-# when the check passed, or a store that stopped forgetting would fill up unseen.
+# policy's flags (split on purpose: `--keep-daily 7 …`), $6 the backup's upload cap in KiB/s (`--limit-upload`: the
+# target's limit_upload_kib or LIMIT_UPLOAD_KIB; read first, so a helper given none stops before restic is called,
+# never a run at the path's full rate). Line 1 of stdin is the repository address (with the run's
+# token), line 2 the key, line 3 the in-place stores' excludes (split on purpose: `--exclude=/backup/files/paths/…`,
+# from `in_place`, which admits no space or pattern character; no line 3 is none). Each step prints one JSON line of
+# its own; restic's own lines pass. The backup is always of /backup/office AND /backup/files (made empty when nothing is in place), so
+# every night of one office has the same paths, and `forget --group-by host,paths` keeps them one group. The forget
+# runs before the check, so the night's check reads the repository a prune left; a forget that failed fails the run
+# (exit 21) even when the check passed, or a store that stopped forgetting would fill up unseen. The backup reads one
+# file at a time (`--read-concurrency 1`; restic's default is 2), so the night's read of every store in place is one
+# stream on the host's disk beside its apps, not two (2026-11-28, vps1: see CPU_SHARE).
 HELPER = r"""set -eu
+limit=$6
 IFS= read -r RESTIC_REPOSITORY
 IFS= read -r k
+IFS= read -r x || x=
 umask 077
 printf %s "$k" > /run/k/key
 k=
@@ -230,7 +281,8 @@ fi
 # a live run elsewhere keeps its own; without this every later check fails on them
 restic --no-cache -q unlock
 echo '{"step":"unlock","ok":true}'
-restic --no-cache -q backup /backup/office --host "$1" --tag "office=$1" --tag "run=$2" --json
+mkdir -p /backup/files
+restic --no-cache -q backup --limit-upload "$limit" --read-concurrency 1 /backup/office /backup/files --host "$1" --tag "office=$1" --tag "run=$2" --json $x
 frc=0
 case "$4" in
   forget|prune)
@@ -256,17 +308,131 @@ def keep_flags() -> str:
     return " ".join(f"--keep-{unit} {int(n)}" for unit, n in KEEP)
 
 
+_NCPU = re.compile(r"[1-9][0-9]{0,4}")
+
+
+def host_cores() -> int | None:
+    """How many cores the engine counts on the host it runs containers on (`docker info`'s NCPU): the machine the helper
+    shares. None when the engine does not say — no answer, or not a whole number of at least 1."""
+    try:
+        p = subprocess.run(["docker", "info", "--format", "{{.NCPU}}"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = (p.stdout or "").strip()
+    return int(out) if p.returncode == 0 and _NCPU.fullmatch(out) else None
+
+
+def cpu_share(cores: int | None) -> float:
+    """The helper's `--cpus` on a host of `cores` (CPU_SHARE): 0.25 CPU on 1 core, 0.5 on 2, 1 from 4 cores up. A host
+    whose cores are unknown gets CPU_SHARE_MIN: a slower night, never a heavier one."""
+    if not cores:
+        return CPU_SHARE_MIN
+    return min(CPU_SHARE_MAX, max(CPU_SHARE_MIN, cores * CPU_SHARE))
+
+
+def gomaxprocs(cpus: float) -> int:
+    """How many threads Go may run restic's code on within a share of `cpus`: the share rounded up, at least 1."""
+    return max(1, math.ceil(cpus))
+
+
 def helper_argv(name: str, staging: pathlib.Path, office: str, run_id: str, subset: str,
-                keep: str = "none") -> list[str]:
-    """The helper's command line. It carries no secret: those go on stdin (see HELPER)."""
+                keep: str = "none", mounts: list[str] = (), limit_kib: int = LIMIT_UPLOAD_KIB,
+                cpus: float = CPU_SHARE_MIN) -> list[str]:
+    """The helper's command line. It carries no secret: those go on stdin (see HELPER). `mounts` are `in_place`'s: each
+    in-place store read-only at its fixed place under /backup/files (its excludes go on stdin's line 3). `limit_kib` is
+    the backup's upload cap ($6): a whole number of KiB/s, as restic_store.check_target admits one. `cpus` is the
+    helper's CPU share (`cpu_share`, or a target's `cpus`), with GOMAXPROCS to match: its one environment variable."""
     if keep not in ("none", "forget", "prune"):
         raise ValueError(f"retention {keep!r}")
+    if not (type(limit_kib) is int and STORE.LIMIT_UPLOAD_MIN_KIB <= limit_kib <= STORE.LIMIT_UPLOAD_MAX_KIB):
+        raise ValueError(f"upload cap {limit_kib!r}: a whole number of KiB/s, "
+                         f"{STORE.LIMIT_UPLOAD_MIN_KIB} to {STORE.LIMIT_UPLOAD_MAX_KIB}")
+    if not STORE.cpus_ok(cpus):
+        raise ValueError(f"CPU share {cpus!r}: a number of CPUs, {STORE.CPUS_MIN:g} to {STORE.CPUS_MAX:g}")
+    # NO IO WEIGHT, on purpose: `--blkio-weight` (cgroup io.weight) and ionice are weights for the BFQ scheduler (or
+    # the iocost controller), and vps1's disk — a QEMU disk under mq-deadline, as virtual disks mostly are, or under
+    # none — ignores them: a weight here would read as a restraint where there is none. A hard cap (cgroup v2 io.max,
+    # docker's --device-read-bps) has to name the block device the data lies on, which is the host's and not one for
+    # every store read in place; it is not done here. The helper's IO is held by its CPU share, GOMAXPROCS, the
+    # backup's one file at a time (HELPER) and the upload cap.
     return ["docker", "run", "--rm", "-i", "--init", "--name", name, "--network", NETWORK,
-            "--cpus", "1", "--memory", "1g", "--pids-limit", "256", "--log-driver", "none",
+            "--cpus", f"{cpus:g}", "-e", f"GOMAXPROCS={gomaxprocs(cpus)}",
+            "--memory", "1g", "--pids-limit", "256", "--log-driver", "none",
             "--tmpfs", "/run/k:size=1m,mode=0700",
-            "-v", f"{staging}:/backup/office:ro",
+            "-v", f"{staging}:/backup/office:ro", *mounts,
             "--entrypoint", "/bin/sh", RESTIC_IMAGE, "-c", HELPER, "restic-run", office, run_id, subset,
-            keep, keep_flags()]
+            keep, keep_flags(), str(limit_kib)]
+
+
+# what `in_place` admits: a docker volume's name; one part of a checkout path (never `.` or `..`: checked apart); a
+# host path for `--mount` (absolute; no comma, quote or control character, which its CSV parser would read)
+_VOLUME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,254}")
+_PART = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_.-]{0,127}")
+_HOST = re.compile(r"/[^,\"\x00-\x1f]{0,4000}")
+
+
+def _relpath_ok(path: str) -> bool:
+    return bool(path) and all(_PART.fullmatch(p) and p not in (".", "..") for p in path.split("/"))
+
+
+def in_place(staging: pathlib.Path) -> tuple[list[str], list[str]]:
+    """The stores the export left where they lie (deployment-archive.py FILES IN PLACE), read from its manifest: the
+    helper's docker arguments — each mounted READ-ONLY at its fixed place, /backup/files/volumes/<volume> or
+    /backup/files/paths/<checkout path> — and restic's excludes (what the archiver's tar of that folder would have left
+    out: a store inside it that its own hook dumps). Fixed places, so one office's nights stay one snapshot group.
+    An entry this run cannot mount as it says is the run's end, never a snapshot without it."""
+    p = staging / "manifest.json"
+    if not p.exists():
+        return [], []
+    try:
+        man = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise Failed(f"the export's manifest did not read ({type(e).__name__}), so what it left in place is not "
+                     "known: nothing was sent") from e
+    arts = man.get("artifacts") if isinstance(man, dict) else None
+    if not isinstance(arts, dict):
+        return [], []
+    mounts: list[str] = []
+    excludes: list[str] = []
+    for rel, e in sorted(arts.items()):
+        if not isinstance(e, dict) or e.get("kind") != "in-place":
+            continue
+        of, source, place = e.get("of"), str(e.get("source") or ""), str(e.get("place") or "")
+        ok = False
+        if of in ("volume", "volume-dormant"):
+            name = rel[len("volumes/"):-len(".in-place")] if rel.startswith("volumes/") and rel.endswith(".in-place") \
+                else ""
+            ok = bool(_PART.fullmatch(name) and name not in (".", "..") and place == f"files/volumes/{name}"
+                      and _VOLUME.fullmatch(source))
+            if ok:
+                mounts += ["-v", f"{source}:/backup/{place}:ro"]
+        elif of == "bind":
+            path = str(e.get("note") or "").split("  ")[0]
+            ex = e.get("exclude") or []
+            ok = bool(_relpath_ok(path) and rel == "binds/" + path.replace("/", "__") + ".in-place"
+                      and place == f"files/paths/{path}"
+                      and _HOST.fullmatch(source) and ".." not in source.split("/") and source.endswith("/" + path)
+                      and isinstance(ex, list) and all(isinstance(x, str) and _relpath_ok(x) for x in ex))
+            if ok:
+                # --mount, not -v: a source that is not there fails the helper, where -v would make it, empty, on the host
+                mounts += ["--mount", f"type=bind,source={source},target=/backup/{place},readonly"]
+                excludes += [f"--exclude=/backup/{place}/{x}" for x in ex]
+        if not ok:
+            raise Failed(f"the export left {rel} in place, and not as this run can mount it ({of!r}, "
+                         f"{source[:120]!r} at {place[:120]!r}): nothing was sent")
+    return mounts, excludes
+
+
+def staged_bytes(staging: pathlib.Path) -> int:
+    """What the export staged, in bytes (what the next run must find room for): the files under `staging`."""
+    n = 0
+    for cur, _dirs, names in os.walk(staging):
+        for f in names:
+            try:
+                n += os.lstat(os.path.join(cur, f)).st_size
+            except OSError:
+                continue
+    return n
 
 
 def _parse(stdout: str) -> dict:
@@ -440,44 +606,168 @@ class Remote:
         return f"rest:{u.scheme}://{run['user']}:{run['token']}@{u.netloc}/repo/{self.target}/"
 
 
-def due(slot: str, last_start: float | None, now: datetime.datetime, offset: int = 0) -> bool:
+def due(slot: str, last_start: float | None, now: datetime.datetime, offset: int = 0,
+        seen: float | None = None) -> bool:
     """Is a nightly run at `slot` (HH:MM, UTC) plus `offset` seconds (`spread`) due at `now`, its last start at
     `last_start`? Once that night's start time has passed and nothing started since its bare slot (a start at or after
     the slot — a run by hand, or last night's under the rule before the spread — is that night's: the first night
-    after this deploy is not an extra daytime run, the reader); never run is due at once (a nightly backup that waits
-    a day for its first copy is a day without one)."""
+    after this deploy is not an extra daytime run, the reader).
+
+    A target never run is due once a start time has passed since this service first saw it scheduled (`seen`, a unix
+    time: `first_seen`), and never at once; with no `seen` it is not due. Its first copy is the whole office, the
+    largest upload it will ever make, so it goes at the quiet hour its slot names, not the moment the target is
+    written. It was due at once until 2026-11-28 («a nightly backup that waits a day for its first copy is a day
+    without one»): vps1's target, written at 01:13:59Z for a 01:30 slot, started by itself that second, before
+    anyone had sized it (its export would have filled vps1's disk), and that day's first copy to the HP's store, at
+    13:58 IST, took vps1's public door down for six minutes (LIMIT_UPLOAD_KIB). A wait of a day at most is the price.
+    A night the service was down is caught up when it is back, as every night is. A run by hand (POST /api/backup)
+    is not asked: it starts when it is asked, and the nights after it go by its start."""
     hh, mm = (int(x) for x in slot.split(":"))
     now = now.astimezone(datetime.timezone.utc)
     today = now.replace(hour=hh, minute=mm, second=0, microsecond=0) + datetime.timedelta(seconds=offset)
     if today - datetime.timedelta(days=1) > now:          # an offset that carried tonight's slot past midnight
         today -= datetime.timedelta(days=1)
     latest = today if now >= today else today - datetime.timedelta(days=1)
-    return last_start is None or last_start < latest.timestamp() - offset
+    if last_start is None:
+        return seen is not None and seen < latest.timestamp()
+    return last_start < latest.timestamp() - offset
 
 
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────
 def archiver_export(repo: pathlib.Path):
-    """The default export: the archiver, the same program /api/export runs, into `staging`."""
+    """The default export: the archiver, the same program /api/export runs, into `staging`. Stopped past its deadline
+    (EXPORT_TIMEOUT) and at the floor: free space on staging's disk, read every FLOOR_EVERY seconds while it runs,
+    under MIN_FREE — the room asked for at the start is the last export's size or a first one's estimate, and either
+    may be short (vps1's first night, 2026-11-28: 9.7 GB free went to 4.5 GB before a hand stopped it). A stop kills
+    the archiver's whole process group, so a hook it ran starts no tar after it; the tars already running are the
+    daemon's, and `run` stops them (stop_mounted)."""
     def export(staging: pathlib.Path, log) -> None:
+        # --files-in-place: the dumps staged, every volume and folder left where it lies for the helper (`in_place`)
         argv = ["python3", str(repo / "scripts" / "deployment-archive.py"), "export", "--mode", "full",
-                "--out", str(staging)]
-        p = subprocess.Popen(argv, cwd=str(repo), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                "--files-in-place", "--out", str(staging)]
+        p = subprocess.Popen(argv, cwd=str(repo), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             start_new_session=True)
         assert p.stdout is not None
+
+        def stop():
+            try:
+                os.killpg(p.pid, signal.SIGKILL)      # the archiver and every child of it: a hook goes on otherwise
+            except OSError:
+                p.kill()
+
         # a hung tar or pg_dump would hold the one run forever: past its deadline it is killed
-        late = threading.Event()
-        watchdog = threading.Timer(EXPORT_TIMEOUT, lambda: (late.set(), p.kill()))
+        late, ended, low = threading.Event(), threading.Event(), {}
+        watchdog = threading.Timer(EXPORT_TIMEOUT, lambda: (late.set(), stop()))
         watchdog.start()
+
+        def floor():
+            while not ended.wait(FLOOR_EVERY):
+                try:
+                    free = shutil.disk_usage(staging).free
+                except OSError:
+                    continue
+                if free < MIN_FREE and p.poll() is None:
+                    low["free"] = free
+                    stop()
+                    return
+        watch = threading.Thread(target=floor, daemon=True)
+        watch.start()
         try:
             for line in p.stdout:
                 log(line.rstrip())
             rc = p.wait()
         finally:
             watchdog.cancel()
+            ended.set()
+            watch.join(timeout=30)
+        if low:
+            raise Failed(f"the export stopped at the floor: {low['free'] / 1e9:.1f} GB free on the archive root, "
+                         f"under the {MIN_FREE / 1e9:.1f} GB kept to spare; nothing was sent")
         if late.is_set():
             raise Failed(f"the export ran past {EXPORT_TIMEOUT / 3600:.0f} h and was stopped; nothing was sent")
         if rc != 0:
             raise Failed(f"the export stopped (exit {rc}); nothing was sent")
     return export
+
+
+def estimate(log) -> int | None:
+    """What a first export will stage, in bytes, asked before anything is made. It stages the hooks' dumps (and the
+    secrets and declarations, a few KB): FILES IN PLACE leaves every volume and folder where it lies for restic, and
+    the caches out — vps1's 7.4 GB of recordings, 3.6 GB of n8n's binary data and 3.4 GB asr cache take no room here
+    (C14, 2026-11-28: 9.7 GB free; the export staged as tarballs was about 15 GB). So it is the office's live
+    databases, each at its own size as the inventory reads it (inventory.py live_databases, pg_database_size, the
+    module behind /api/inventory): a hook's pg_dump -Fc of one is smaller than it. A hook that also copies files
+    (Examplex's SQLite and its files) is not sized: the floor guards that. None, and said, when no database could be
+    sized: then the floor guards the export alone."""
+    try:
+        import inventory as INV
+        found = INV.live_databases(INV.project_name())
+    except Exception as e:                                          # noqa: BLE001 — said, and the floor guards
+        log(f"no estimate of this first export ({type(e).__name__}: {str(e)[:200]}): the floor guards it alone")
+        return None
+    dbs = [(c.get("container"), d.get("bytes")) for c in found for d in c.get("databases") or []]
+    sized = [(c, b) for c, b in dbs if b is not None]
+    unread = [str(c.get("container")) for c in found if c.get("error")]
+    if not sized:
+        log("no estimate of this first export (no database was sized"
+            + (f"; not read: {', '.join(unread[:5])}" if unread else "") + "): the floor guards it alone")
+        return None
+    total = sum(b for _c, b in sized)
+    log(f"this first export is estimated at {total / 1e9:.1f} GB: the dumps of {len(sized)} database(s) in "
+        f"{len({c for c, _b in sized})} instance(s), at their databases' size; its volumes and folders are read in "
+        "place and its caches left out"
+        + (f"; {len(dbs) - len(sized)} database(s) of no known size" if len(sized) < len(dbs) else "")
+        + (f"; not read: {', '.join(unread[:5])}" if unread else ""))
+    return total
+
+
+def mounted(root: pathlib.Path) -> list[tuple[str, str, str]]:
+    """[(id, name, source)] of every running container with a bind mount whose source lies under `root`: the
+    throwaway tars of the archiver and of the apps' hooks (`docker run --rm … -v <staging>/…:/out alpine tar czf …`),
+    and the helper of a run cut short. Asked of the daemon, which runs them: they are no child of this process, and
+    outlive it. The archive root has the same path inside this service and on the host (its compose file)."""
+    ps = subprocess.run(["docker", "ps", "-q"], capture_output=True, text=True, timeout=60)
+    if ps.returncode != 0:
+        raise OSError(f"docker ps exited {ps.returncode}: {ps.stderr.strip()[-200:]}")
+    ids = ps.stdout.split()
+    if not ids:
+        return []
+    # one that ended between the two calls makes inspect exit 1, and it still prints the others
+    got = subprocess.run(["docker", "inspect", *ids], capture_output=True, text=True, timeout=120)
+    tops = {pathlib.PurePosixPath(str(root)), pathlib.PurePosixPath(os.path.realpath(root))}
+    out = []
+    for c in json.loads(got.stdout or "[]"):
+        for m in c.get("Mounts") or []:
+            src = pathlib.PurePosixPath(str(m.get("Source") or "/"))
+            if m.get("Type") == "bind" and any(src == top or top in src.parents for top in tops):
+                out.append((str(c.get("Id")), str(c.get("Name") or "").lstrip("/"), str(src)))
+                break
+    return out
+
+
+def stop_mounted(root: pathlib.Path, log) -> list[str]:
+    """Stop every container `mounted` finds under `root` (docker rm -f: what it writes is removed with staging, and
+    nothing of it is kept), each one said; the names stopped. Never raises: a listing that failed is said, and the
+    run goes on as it would have."""
+    try:
+        found = mounted(root)
+    except Exception as e:                                          # noqa: BLE001 — said, never the run's end
+        log(f"the containers writing under {root} were not listed ({type(e).__name__}: {str(e)[:200]}): "
+            "a tar an export started may still be writing there")
+        return []
+    stopped = []
+    for cid, name, source in found:
+        try:
+            r = subprocess.run(["docker", "rm", "-f", cid], capture_output=True, text=True, timeout=60)
+            ok, why = r.returncode == 0, r.stderr.strip()[-200:]
+        except Exception as e:                                      # noqa: BLE001 — said
+            ok, why = False, f"{type(e).__name__}: {e}"
+        if ok:
+            stopped.append(name or cid)
+            log(f"stopped {name or cid[:12]}: it was writing into {source}")
+        else:
+            log(f"{name or cid[:12]} writes into {source} and was NOT stopped: {why}")
+    return stopped
 
 
 def left_out(staging: pathlib.Path) -> dict:
@@ -540,16 +830,27 @@ def run(target: str, office: str, archive_root: pathlib.Path, state_dir: pathlib
             _keep(state_dir, target, result)
             return result
         # what a run cut short left here (a process that died mid-run never reached its finally):
-        # only this process runs backups, and it holds the one run now, so nothing here is alive
-        for old in (archive_root / ".restic-staging").glob("*"):
+        # only this process runs backups, and it holds the one run now, so nothing here is alive —
+        # but its tars run in the daemon's containers, which outlive it (a restart, a kill), and go
+        # first: removed under them, staging would go on filling the disk where nobody sees it
+        root = archive_root / ".restic-staging"
+        stop_mounted(root, log)
+        for old in root.glob("*"):
             shutil.rmtree(old, ignore_errors=True)
         archive_root.mkdir(parents=True, exist_ok=True)
         prev = last(state_dir, target) or {}
-        need = MIN_FREE + int(1.2 * int(prev.get("bytes") or 0))
+        # what the last run STAGED: restic's bytes now count the files read in place too, which take no room here; a
+        # run from before FILES IN PLACE kept no `staged`, and staged everything it sent
+        size = int((prev["staged"] if "staged" in prev else prev.get("bytes")) or 0)
+        guess = None if size else estimate(log)          # a first run has no last export to go by
+        need = MIN_FREE + int(1.2 * (size or guess or 0))
         free = shutil.disk_usage(archive_root).free
         if free < need:
+            why = ("the last export and a fifth" if size else
+                   f"this first export, estimated at {guess / 1e9:.1f} GB, and a fifth" if guess else
+                   "no estimate of this first export")
             raise Refused(f"{free / 1e9:.1f} GB free on the archive root, {need / 1e9:.1f} GB needed "
-                          f"(the last export and a fifth, and {MIN_FREE / 1e9:.1f} GB to spare)")
+                          f"({why}, and {MIN_FREE / 1e9:.1f} GB to spare)")
         remote = Remote(spec, LINK_OFFICE or office) if "remote" in spec else None
         if remote:
             # asked over the link before anything is made: whether it admits this office, and whether
@@ -559,18 +860,42 @@ def run(target: str, office: str, archive_root: pathlib.Path, state_dir: pathlib
             exists = first["exists"]
         else:
             try:
-                exists = STORE.Drive(spec["url"], spec["connection_id"]).stat(spec["folder"] + "/config") is not None
+                exists = STORE.repository_exists(spec)
             except Exception as e:                                  # noqa: BLE001 — named in the sentence
                 raise Refused(f"the target's files app did not answer, so whether the repository exists is "
                               f"unknown: {str(e)[:200]}") from e
         key, fp = office_key(office, exists)
         where = f"{target} (the herd store on {remote.link})" if remote else target
-        log(f"run {run_id}: office {office} → {where} ({'existing' if exists else 'new'} repository, key {fp})")
+        limit = spec.get("limit_upload_kib", LIMIT_UPLOAD_KIB)
+        log(f"run {run_id}: office {office} → {where} ({'existing' if exists else 'new'} repository, key {fp}; "
+            f"upload capped at {limit} KiB/s)")
 
         _mark_started(state_dir, target)
         staging.mkdir(parents=True)
-        export(staging, log)
+        try:
+            export(staging, log)
+        except BaseException:
+            # an export stopped (the floor, its deadline) leaves its tars writing for the daemon: they go with it
+            stop_mounted(root, log)
+            raise
         not_carried = left_out(staging)
+        files = in_place(staging)                        # before a token is opened: a manifest it cannot mount sends nothing
+        staged = staged_bytes(staging)
+        log(f"run {run_id}: {staged / 1e9:.2f} GB staged; {len(files[0]) // 2} store(s) read in place")
+        # the helper's CPU: a quarter of the host's cores (cpu_share), or the target's own `cpus` — never more than the
+        # host has, which the engine refuses (a night lost to a number)
+        cores = host_cores()
+        counted = f"{cores} {'core' if cores == 1 else 'cores'}"
+        cpus = spec.get("cpus")
+        if cpus is None:
+            cpus = cpu_share(cores)
+            why = (f"a quarter of the host's {counted}, {CPU_SHARE_MIN:g} to {CPU_SHARE_MAX:g}" if cores else
+                   "the least: the engine did not say how many cores the host has")
+        elif cores and cpus > cores:
+            why, cpus = f"the target says {cpus:g}, the host has {counted}", float(cores)
+        else:
+            why = "the target's own"
+        log(f"run {run_id}: restic on {cpus:g} CPU — {why}; GOMAXPROCS {gomaxprocs(cpus)}, one file read at a time")
 
         if remote:
             try:
@@ -596,9 +921,10 @@ def run(target: str, office: str, archive_root: pathlib.Path, state_dir: pathlib
                 keep, waited = "none", True
                 log(f"run {run_id}: another office is pulling {target}: nothing is forgotten or pruned tonight")
         name = f"restic-run-{run_id.lower()}"
-        argv = helper_argv(name, staging, office, run_id, f"{n}/7", keep)
+        mounts, excludes = files
+        argv = helper_argv(name, staging, office, run_id, f"{n}/7", keep, mounts, limit, cpus)
         try:
-            p = subprocess.run(argv, input=f"{repo}\n{key}\n", capture_output=True, text=True,
+            p = subprocess.run(argv, input=f"{repo}\n{key}\n{' '.join(excludes)}\n", capture_output=True, text=True,
                                timeout=RUN_TIMEOUT)
         except subprocess.TimeoutExpired as e:
             subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60)
@@ -628,6 +954,7 @@ def run(target: str, office: str, archive_root: pathlib.Path, state_dir: pathlib
         result = {"run": run_id, "target": target, "office": office, "started": started,
                   "finished": finished.isoformat(),
                   "snapshot": res["snapshot"], "files": res.get("files"), "bytes": res.get("bytes"),
+                  "staged": staged,
                   "added": res.get("added"), "check": f"{n}/7 ok", "key": f"backup_key-{office}",
                   "key_fingerprint": fp, "image": RESTIC_IMAGE, "retention": said,
                   # the clock of the overdue prune, carried from run to run: the last prune — or, before the first,
@@ -677,6 +1004,58 @@ def _mark_started(state_dir: pathlib.Path, target: str) -> None:
     tmp = f.with_suffix(".tmp")
     tmp.write_text(str(datetime.datetime.now(datetime.timezone.utc).timestamp()))
     os.replace(tmp, f)
+
+
+SEEN_FILE = "first-seen.json"
+
+
+def _seen_kept(state_dir: pathlib.Path) -> dict:
+    """SEEN_FILE as it is, or {} when it does not read (whatever the reason: it is a record, never a reason to stop)."""
+    try:
+        kept = json.loads((state_dir / SEEN_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return kept if isinstance(kept, dict) else {}
+
+
+def _seen_write(state_dir: pathlib.Path, seen: dict) -> None:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    path = state_dir / SEEN_FILE
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(seen, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def first_seen(state_dir: pathlib.Path, scheduled, now: float) -> dict[str, float]:
+    """{target: when this service first saw it scheduled} for each target of `scheduled` (those with a nightly slot)
+    that has never started: `due`'s clock for a first copy, kept in SEEN_FILE past a restart. A target that has
+    started, or is gone or no longer scheduled, leaves the file, so one written again later is seen anew and waits for
+    its slot again. A file that does not read, or a time in it that is not one (or is later than `now`), is no
+    record: that target is seen now — a night's wait, never a start. Raises OSError when the file cannot be written."""
+    kept = _seen_kept(state_dir)
+    out: dict[str, float] = {}
+    for tid in scheduled:
+        if _started(state_dir, tid) is not None:
+            continue
+        v = kept.get(tid)
+        ok = type(v) is float and math.isfinite(v) and v <= now        # what this writes is a float, always
+        out[tid] = v if ok else float(now)
+    if out != kept:
+        _seen_write(state_dir, out)
+    return out
+
+
+def seen_anew(state_dir: pathlib.Path, target: str, now: float) -> None:
+    """A first copy the schedule started and the run refused (no room, the store not reachable): the target is seen
+    again at `now`, so it waits for its next slot. The schedule's hourly retry would otherwise start the whole office's
+    first copy at whatever hour the refusal clears — midday, after somebody freed the disk (the second reader). A
+    target that has started goes by its last start: nothing is written. Raises OSError when the file cannot be
+    written."""
+    if _started(state_dir, target) is not None:
+        return
+    seen = _seen_kept(state_dir)
+    seen[target] = float(now)
+    _seen_write(state_dir, seen)
 
 
 def _keep(state_dir: pathlib.Path, target: str, result: dict) -> None:

@@ -15,7 +15,7 @@
 // ON ANDROID, LOOPBACK IS NOT A BOUNDARY (the second reader). Every app on a phone can open 127.0.0.1,
 // so an upstream that believes identity headers from "the edge on 127.0.0.1" believes them from any app.
 // The native core therefore talks to its upstreams over Unix sockets in the app's own directory
-// (ai/context/research/android-path.md); a TCP upstream here is for a desktop or a server, where the
+// (context/dgo/research/android-path.md); a TCP upstream here is for a desktop or a server, where the
 // upstream's own listener is what other users cannot reach.
 package edge
 

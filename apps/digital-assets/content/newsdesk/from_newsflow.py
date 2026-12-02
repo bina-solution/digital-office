@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """from_newsflow.py — newsflow's approved stories into the site's news desk (DGO-1383).
 
-    ./bbox remote hp-laptop newsflow "/api/site?limit=1000" | python3 apps/digital-assets/content/newsdesk/from_newsflow.py
+    ./dgo remote hp-laptop newsflow "/api/site?limit=1000" | python3 apps/digital-assets/content/newsdesk/from_newsflow.py
 
 newsflow 0.2.0 (on the HP) keeps the review step: a story leaves the office only after a reviewer approved it with a
 summary in our own words. `GET /api/site` is that feed and nothing else is. This writes it to newsdesk/newsflow.json,
@@ -17,7 +17,7 @@ OUT = Path(__file__).resolve().parent / "newsflow.json"
 
 def main() -> int:
     raw = sys.stdin.read()
-    start = raw.find("{")                     # `bbox remote` prints an «HTTP 200 GET …» line before the body
+    start = raw.find("{")                     # `dgo remote` prints an «HTTP 200 GET …» line before the body
     if start < 0:
         print("from_newsflow: no JSON in the answer — newsflow.json left as it was", file=sys.stderr)
         return 1

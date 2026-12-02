@@ -21,21 +21,21 @@ Read [the requirements](/en/start/requirements). The one that matters most: Dock
 
 - **Computer:** a server or a computer with Debian or Ubuntu.
 - **Skill:** working in a terminal, `sudo`, and editing a settings file.
-- **Commands:** `./bbox install debian`, then `./bbox run`.
+- **Commands:** `./dgo install debian`, then `./dgo run`.
 - [Install on Linux](/en/start/install/linux)
 
 ### macOS
 
 - **Computer:** a Mac with macOS 13 or later. The office runs its own virtual machine, with no Docker Desktop and no administrator rights.
 - **Skill:** working in a terminal. The settings file is created by itself on the first run.
-- **Command:** `./bbox run`.
+- **Command:** `./dgo run`.
 - [Install on macOS](/en/start/install/macos)
 
 ### Windows
 
 - **Computer:** Windows with WSL2. The office installs its own Docker inside WSL and does not use Docker Desktop.
 - **Skill:** a `CMD` or PowerShell command line. If WSL2 is not installed yet, there is one step with administrator rights and a restart.
-- **Commands:** `bbox.cmd install windows`, then `bbox.cmd run`.
+- **Commands:** `dgo.cmd install windows`, then `dgo.cmd run`.
 - [Install on Windows](/en/start/install/windows)
 
 ### Android
@@ -50,7 +50,7 @@ A coding agent running on your computer can run the install: the one command `cu
 
 ## How to check it worked
 
-Every install page ends with how to check. On every computer, `./bbox status` (on Windows `bbox.cmd status`) shows the state of the containers.
+Every install page ends with how to check. On every computer, `./dgo status` (on Windows `dgo.cmd status`) shows the state of the containers.
 
 ## What next
 

@@ -3,7 +3,7 @@
 A site does not run here. It runs on a machine: the office host, a server the owner attached over
 SSH, or a VPS. This app therefore owns no SSH key, no address and no host list — every fact about a
 machine, and every command that runs on one, goes through `apps/computers`
-(`ai/context/platform-service-contract.md` §1: the vault is the one copy of the fleet).
+(`context/dgo/platform-service-contract.md` §1: the vault is the one copy of the fleet).
 
 What that buys, concretely: the sites app cannot invent a machine, cannot reach a machine the owner
 has not approved the office key on, and cannot outlive the computers app's own audit trail. If

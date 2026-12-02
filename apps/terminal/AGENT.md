@@ -6,7 +6,7 @@
 > refused (issues/the-terminal-app-calls-computers-from-its-own-container-…). The screen is now `computers`'
 > own — `/a/computers/terminal?machine=<id>`, the «טרמינל» action on a machine's row and in the host view — talking to
 > `computers`' shell routes directly (`/api/computers/<id>/shell…`, see apps/computers/AGENT.md). This app's tile is
-> hidden (`tile: false`); its routes still answer old bookmarks until it goes to legacy/ (G34). Read the rest below
+> hidden (`tile: false`); its routes still answer old bookmarks until it is deleted (git keeps it). Read the rest below
 > as history.
 
 A browser terminal on any machine of the office, and the screen a person uses when they want to

@@ -83,10 +83,16 @@ func Resolve(repo string, cat *Catalog, st *State, roots []string) ([]string, []
 			return nil, nil, err
 		}
 		enabled = ids
+		parts := map[string]bool{} // named in the state as an app is (DGO-2542)
+		for _, a := range cat.Apps {
+			for _, p := range appParts(a.doc) {
+				parts[get(p, "id").(string)] = true
+			}
+		}
 		for _, aid := range st.Apps.Keys() {
 			key := st.Apps.TypedKey(aid) // `on:` is True to Python: never in the catalog, and said as "True" (DGO-612)
 			_, isText := key.(string)
-			if _, ok := cat.Apps[aid]; !ok || !isText {
+			if _, ok := cat.Apps[aid]; (!ok && !parts[aid]) || !isText {
 				diags = append(diags, Diag{"info", fmt.Sprintf("%s: in state but not yet migrated to apps/ (legacy lane)", pyval.Str(key))})
 			}
 		}

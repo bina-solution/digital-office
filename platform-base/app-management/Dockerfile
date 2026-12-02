@@ -1,4 +1,9 @@
-FROM python:3.12-slim
+# The docker CLI: the static binary of the docker:28.5.2-cli image — the engine release debian-install.sh installs,
+# pinned by digest — copied in (DGO-2542, decision C.6 of DGO-2520), as data-management does; Debian's docker-cli
+# package was 26.1.5, a major the platform does not run. Its compose plugin is NOT that image's: it is the host's own
+# version (below, gate G74), which no one CLI image carries.
+FROM docker:28.5.2-cli@sha256:625d9431a9f54c5a2bc90f24f0e1c3d55b1349fd857dd85035f98c2c9acbdd4d AS dockercli
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
 WORKDIR /app
 # docker CLI: installing an app must also install its AUTOMATIONS, and the tested logic for that
 # lives in apps/n8n/hooks/{push,unpush}, which drive `docker exec` against the n8n
@@ -12,36 +17,37 @@ WORKDIR /app
 # invocation `bbox run` uses — instead of reimplementing compose semantics in docker-py. That needs
 # `docker compose` to exist in this image.
 #
-# Debian trixie ships NEITHER docker-compose-plugin NOR docker-compose-v2 (only the obsolete v1
-# `docker-compose`), so the plugin comes from Docker's own apt repo — the same source and the same
-# package the host gets from debian-install.sh, so the control plane and the CLI run one compose
-# build rather than two. Installed at /usr/libexec/docker/cli-plugins/docker-compose, which is what
-# ${BBOX_COMPOSE} names (see scripts/lib.sh: `docker compose` is a plugin SEARCH and resolves to
-# Docker Desktop's binary wherever Desktop is installed).
+# The plugin sits at /usr/libexec/docker/cli-plugins/docker-compose, which is what ${BBOX_COMPOSE} names (see
+# scripts/lib.sh: `docker compose` is a plugin SEARCH and resolves to Docker Desktop's binary wherever Desktop is
+# installed).
 #
-# THE SAME VERSION AS THE HOST'S, said out loud. "The same package" was not the same build: unpinned,
-# this image took whatever was newest on the day it was built (5.5.1 on the MacBook, 5.6.0 on
-# hp-laptop) — and two versions of compose normalise one short-syntax bind differently
-# (`bind.create_host_path`), so 18 of 25 services had one identity for the apps screen and another
-# for `bbox run`, and each re-created what the other had made (measured 2026-10-06). The version is
-# handed in by whoever builds (docker-compose.yml `build.args`, from the compose that host runs);
-# the default is what debian-install.sh installs, and gate G74 holds the two equal.
+# THE SAME VERSION AS THE HOST'S, said out loud. Unpinned, this image once took whatever was newest on the day it was
+# built (5.5.1 on the MacBook, 5.6.0 on hp-laptop), and two versions of compose normalise one short-syntax bind
+# differently (`bind.create_host_path`): 18 of 25 services had one identity for the apps screen and another for
+# `bbox run`, and each re-created what the other had made (measured 2026-10-06). The version is handed in by whoever
+# builds (docker-compose.yml `build.args`, from the compose that host runs: 2.38.2 on vps1, and 5.3.1 on hp-laptop
+# when G74 measured it); the default is what debian-install.sh installs, and gate G74 holds the two equal. It comes
+# from Docker's own apt repository, its signing key trusted only as the one primary key docs.docker.com publishes
+# (DGO-2540); gnupg, which checked it, is gone again in the same layer.
 #
-# Verified at build time so a silently-plugin-less image can never regress — the same reason the
-# docker-cli line below asserts `docker --version`.
+# curl and ca-certificates stay: the apps' own hooks run in this container (a verb from the apps screen), and several
+# call curl (git's prepare, dgo-extend's, project-pln's onboard). Verified at build time, so a silently CLI-less or
+# plugin-less image can never regress.
 ARG COMPOSE_VERSION=2.40.3
 RUN apt-get update \
- && apt-get install -y --no-install-recommends docker-cli ca-certificates curl gnupg \
+ && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
  && install -m 0755 -d /etc/apt/keyrings \
  && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
+ && [ "$(gpg --show-keys --with-colons /etc/apt/keyrings/docker.asc | awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }')" = 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 ] \
  && chmod a+r /etc/apt/keyrings/docker.asc \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian bookworm stable" \
       > /etc/apt/sources.list.d/docker.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends "docker-compose-plugin=${COMPOSE_VERSION}-1~debian.12~bookworm" \
- && rm -rf /var/lib/apt/lists/* \
- && docker --version \
- && test "$(docker compose version --short)" = "${COMPOSE_VERSION}"
+ && apt-get purge -y --auto-remove gnupg \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
+RUN docker --version && test "$(docker compose version --short)" = "${COMPOSE_VERSION}"
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app.py admission.py ./

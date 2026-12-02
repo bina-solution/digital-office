@@ -128,7 +128,7 @@ case "${1:-}" in
     # authentik-server's routers hold the same host: they go in the same step (worker and database stay
     # up until `off`, so a rollback is a `docker start`)
     docker stop "authentik-server-${D}" >/dev/null && say "authentik-server stopped (kept)"
-    case " ${svcs} " in *" lan-signin "*) ./bbox lan-console prepare 2>&1 | tail -3 ;; esac
+    case " ${svcs} " in *" lan-signin "*) ./dgo lan-console prepare 2>&1 | tail -3 ;; esac
     say "recreating:${svcs}"
     ./scripts/dc up -d --no-deps ${svcs} 2>&1 | grep -vi orphan | tail -6
     ok=""; for i in $(seq 1 24); do
@@ -138,21 +138,21 @@ case "${1:-}" in
 
   off)        # §4 step 7: authentik stopped — containers and volumes KEPT (rollback = docker start)
     mem
-    ./bbox apps disable authentik 2>&1 | tail -2
+    ./dgo apps disable authentik 2>&1 | tail -2
     say "stopped $(docker stop $(docker ps -q --filter name="${AK}") 2>&1 | grep -c . || true) authentik container(s)"
     sleep 10; mem
     say "authentik containers running: $(docker ps --format '{{.Names}}' | grep -cE "${AK}" || true)" ;;
 
   rollback)   # §6.5: the edge back to authentik, authentik started again; nothing was deleted.
     # Before it, by hand: platform.state.yaml `bindings.identity: authentik`; and, on the MacBook, a revert
-    # of the LAN door's change (c9cbfdce) if the LAN must go back too (lan-outpost: `bbox lan-console prepare`).
+    # of the LAN door's change (c9cbfdce) if the LAN must go back too (lan-outpost: `dgo lan-console prepare`).
     [ "$(binding)" = authentik ] || die "platform.state.yaml binds identity to '$(binding)': set it back to authentik first"
     [ -s "${OUT}/pre-flip.env" ] || die "no pre-flip.env: restore DGO_IDENTITY, FORWARD_AUTH_BASE_URL by hand"
     grep -qx 'DGO_IDENTITY=forward-auth' "${OUT}/pre-flip.env" \
       && die "pre-flip.env records forward-auth, not what came before it: restore DGO_IDENTITY by hand"
     while IFS='=' read -r k v; do printf '%s' "${v}" | envset "${k}"; done < "${OUT}/pre-flip.env"
     say "restored: $(tr '\n' ' ' < "${OUT}/pre-flip.env")"
-    ./bbox apps enable authentik 2>&1 | tail -1
+    ./dgo apps enable authentik 2>&1 | tail -1
     docker start $(docker ps -aq --filter name="${AK}") >/dev/null 2>&1
     svcs="$(services)" || die "the compose config does not render: recreate forward-auth and traefik-deployment by hand"
     has forward-auth "${svcs}" && has traefik-deployment "${svcs}" \

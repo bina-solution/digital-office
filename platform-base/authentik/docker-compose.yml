@@ -7,7 +7,7 @@
 # changes no rendered output.
 services:
   authentik-server:
-    image: ghcr.io/goauthentik/server:2024.12
+    image: ghcr.io/goauthentik/server:2024.12@sha256:717323d68507fb76dd79f8958f42ce57f8ae0c10a55a7807efa1cfec5752b77c
     container_name: authentik-server-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     command: server
@@ -66,7 +66,7 @@ services:
       AUTHENTIK_DISABLE_STARTUP_ANALYTICS: ${AUTHENTIK_DISABLE_STARTUP_ANALYTICS:-true}
     volumes:
     # the uploads (the office's logo, its icons) and the email templates, in data/authentik/{media,templates}
-    # (DGO-2019; they were the volumes authentik_media and authentik_templates, moved once by `bbox run`)
+    # (DGO-2019; they were the volumes authentik_media and authentik_templates, moved once by `dgo run`)
     - ../../data/authentik/media:/media
     - ../../data/authentik/templates:/templates
     # the office's blueprints, read only: the tracked ones and zz-generated-apps.yaml, which the compiler writes on
@@ -129,7 +129,7 @@ services:
     - traefik.http.services.authentik-server.loadbalancer.healthcheck.interval=${HEALTHCHECK_INTERVAL:-30s}
     - traefik.http.services.authentik-server.loadbalancer.healthcheck.timeout=${HEALTHCHECK_TIMEOUT:-10s}
   authentik-worker:
-    image: ghcr.io/goauthentik/server:2024.12
+    image: ghcr.io/goauthentik/server:2024.12@sha256:717323d68507fb76dd79f8958f42ce57f8ae0c10a55a7807efa1cfec5752b77c
     container_name: authentik-worker-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     command: worker
@@ -170,7 +170,7 @@ services:
       AUTHENTIK_WORKER__CONCURRENCY: ${AUTHENTIK_WORKER_CONCURRENCY:-2}
     volumes:
     # the uploads (the office's logo, its icons) and the email templates, in data/authentik/{media,templates}
-    # (DGO-2019; they were the volumes authentik_media and authentik_templates, moved once by `bbox run`)
+    # (DGO-2019; they were the volumes authentik_media and authentik_templates, moved once by `dgo run`)
     - ../../data/authentik/media:/media
     - ../../data/authentik/templates:/templates
     # the office's blueprints, read only: the tracked ones and zz-generated-apps.yaml, which the compiler writes on
@@ -203,7 +203,7 @@ services:
         max-size: 10m
         max-file: '3'
   authentik-bootstrap:
-    image: ghcr.io/goauthentik/server:2024.12
+    image: ghcr.io/goauthentik/server:2024.12@sha256:717323d68507fb76dd79f8958f42ce57f8ae0c10a55a7807efa1cfec5752b77c
     container_name: authentik-bootstrap-${DEPLOYMENT_NAME:-bina-deployment}
     # Capped 2026-08-06 — had no deploy.resources block, so docker reported the host total as its
     # limit. It runs the full authentik server image, so it is not cheap: measured high-water
@@ -231,8 +231,11 @@ services:
       # After bring-up it is `sleep infinity`, and the probe is a python interpreter plus an API
       # call to the sign-in — at 10 s, 8 640 a day. Measured 2026-10-26 on examplef (2 vCPU): 877
       # throttled periods in 8 minutes at its 0.15 cap, the busiest "idle" container on the box.
-      # The performance profile of a small machine sets a minute; the default keeps the cadence.
-      interval: ${AUTHENTIK_BOOTSTRAP_PROBE_INTERVAL:-10s}
+      # So the 10 s is the START cadence only (start_interval, during start_period; Docker ≥ 25, and every
+      # office runs 28–29 — measured 2026-11-25), and after it the office's own cadence (DGO-2221: Exampleu still
+      # probed this every 10 s). A performance profile may still name its own.
+      interval: ${AUTHENTIK_BOOTSTRAP_PROBE_INTERVAL:-${HEALTHCHECK_INTERVAL:-60s}}
+      start_interval: 10s
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 6
       # A first start's whole length (migrations, authentik's own blueprints, then ours, then the outpost
@@ -266,7 +269,7 @@ services:
     - traefik-network
     - authentik-internal
   authentik-postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     container_name: authentik-postgres-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     deploy:
@@ -284,7 +287,7 @@ services:
       POSTGRES_DB: authentik
     volumes:
     # every user, group, flow and token of the office's sign-in: in data/authentik/db (DGO-2019; it was the volume
-    # authentik_postgres_data, moved once by `bbox run` with the database stopped). Backed up by hooks/backup's
+    # authentik_postgres_data, moved once by `dgo run` with the database stopped). Backed up by hooks/backup's
     # pg_dump, never as files (SKIPVOL)
     - ../../data/authentik/db:/var/lib/postgresql/data
     networks:

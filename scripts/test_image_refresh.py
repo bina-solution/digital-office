@@ -86,7 +86,7 @@ HARNESS = r'''
 set -uo pipefail
 cr="" cy="" c0=""
 say() { echo "[bbox] $*"; }
-bbox_self_service() { echo "${SELF:-}"; }
+dgo_self_service() { echo "${SELF:-}"; }
 _dcx_run() { python3 "$WORLD" compose "$@"; }
 '''
 
@@ -224,7 +224,7 @@ def main() -> int:
           recreated(log) == ["up -d --no-deps --force-recreate autoheal"], f"{log}\n{out}")
 
     # a still-stale service that is not recreated (this one's own) sorting LAST: the loop that names what is left used
-    # to end non-zero there, and under `set -e` killed the caller — bbox apply, bbox rollback — right after the recreate
+    # to end non-zero there, and under `set -e` killed the caller — dgo apply, dgo rollback — right after the recreate
     last = world(("c8", "aaa", "sha256:old", "digital-office-aaa"), ("c9", "zzz", "sha256:old", "digital-office-zzz"),
                  images={"digital-office-aaa:latest": "sha256:new", "digital-office-zzz:latest": "sha256:new"})
     out, log, _ = run(last, "up", "-d", self_service="zzz", mode="set -euo pipefail")

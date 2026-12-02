@@ -42,6 +42,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ARG COMPOSE_VERSION=2.40.3
 RUN install -m 0755 -d /etc/apt/keyrings \
  && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
+ # Docker's signing key, trusted only as the one primary key docs.docker.com publishes (DGO-2540)
+ && [ "$(gpg --show-keys --with-colons /etc/apt/keyrings/docker.asc | awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }')" = 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 ] \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian trixie stable" \
       > /etc/apt/sources.list.d/docker.list \
  && apt-get update && apt-get install -y --no-install-recommends --allow-downgrades \
@@ -127,3 +129,12 @@ RUN chmod 755 /usr/local/bin/bina-claude-signin-browser /usr/local/bin/claude-de
  && command -v ps && command -v pkill && command -v xdg-mime && command -v gio && command -v timeout \
  && jq -e '.AutoLaunchProtocolsFromOrigins[0].protocol == "claude" and .DownloadRestrictions == 3' \
       /etc/chromium/policies/managed/bina-claude.json
+
+# THE PHONE KEYBOARD (DGO-575, msg 2508). Selkies types from a hidden field, #keyboard-input-assist; on a focus
+# change it forgets the word it typed but keeps the word in the field, so focus that leaves mid-word brings the word
+# back as typed again («71», then «2» → «71712»). The guard empties the field with it, in every copy of selkies-core
+# (init-nginx copies the dashboard over web/ at each start), pinned to the base's bundle: a new base stops here until
+# it is read again. Then a phone keyboard's edits are replayed on the guarded bundle's own methods.
+COPY desktop/selkies-assist-guard.py desktop/test_selkies_assist.mjs /opt/bina-claude/
+RUN python3 /opt/bina-claude/selkies-assist-guard.py /usr/share/selkies \
+ && node /opt/bina-claude/test_selkies_assist.mjs /usr/share/selkies/selkies-dashboard/src/selkies-core.js

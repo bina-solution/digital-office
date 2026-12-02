@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-#: media — a watched chat message's file, saved where a session can open it:  ./bbox telegram media <chat_id> <message_id> [path]
+#: media — a watched chat message's file, saved where a session can open it:  ./dgo telegram media <chat_id> <message_id> [path]
 # The picture behind a «[תמונה]» in the event stream (tg-g-003). The app serves it at GET /api/media; this brings it
 # to a file and prints the path, so the answerer reads the image instead of guessing at it (DGO-1339).
-# Prints the saved path on the last line; exit 3 when the app or the file is not there.
+# Prints the saved path on the last line; exit 3 when the app or the file is not there. When the account's route
+# refuses (or does not answer), the office's bot is asked (`./dgo azaria-group media`, DGO-2626): its exit codes then,
+# 4 included (the file came, a forwarded copy is still in the group — its number on stderr).
 set -uo pipefail
 # Its Hebrew messages are printed by this shell: inherit UTF-8 io, or a Windows host crashes on them (G10)
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -17,7 +19,14 @@ if [ -z "${OUT}" ]; then
   OUT="/tmp/tg-${CHAT}-${MSG}"
 fi
 URL="${TELEGRAM_URL:-http://telegram:8984}/api/media?chat_id=${CHAT}&message_id=${MSG}"
-code=$(curl -sS -m 60 -o "${OUT}" -w '%{http_code}' "${URL}" 2>/dev/null) || { echo "media: the telegram app did not answer at ${URL%%\?*}" >&2; exit 3; }
-[ "${code}" = "200" ] || { echo "media: ${code} for message ${MSG} in ${CHAT}: $(head -c 300 "${OUT}" 2>/dev/null)" >&2; rm -f "${OUT}"; exit 3; }
+code=$(curl -sS -m 60 -o "${OUT}" -w '%{http_code}' "${URL}" 2>/dev/null) || code="no answer"
+if [ "${code}" != "200" ]; then
+  echo "media: ${code} from the telegram app for message ${MSG} in ${CHAT}: $(head -c 300 "${OUT}" 2>/dev/null)" >&2
+  rm -f "${OUT}"
+  # the account is one way in; the office's own bot is the other (DGO-2626, the owner, msg 2061: «אתה יכול לראות
+  # תמונות גם דרך הבוט») — it kept the file's id when the message arrived
+  echo "media: asking the office's bot instead (./dgo azaria-group media)" >&2
+  exec "${REPO_ROOT}/dgo" azaria-group media "${CHAT}" "${MSG}" "${OUT}"
+fi
 [ -s "${OUT}" ] || { echo "media: the app sent an empty file" >&2; rm -f "${OUT}"; exit 3; }
 echo "${OUT}"

@@ -13,7 +13,7 @@ GALLERY="browser42 redisinsight supabase portainer"
 
 echo "=== 1. enable (archived apps need the disposition cleared, not just enabled) ==="
 # Delegated to reconcile's set-state — the one writer of platform.state.yaml. This used to carry a
-# fourth private copy of the regex, whose comment claimed `bbox apps enable` could not transition
+# fourth private copy of the regex, whose comment claimed `dgo apps enable` could not transition
 # out of `archived`. It can: both now replace the whole brace block through the same function.
 for a in ${GALLERY}; do
   python3 platform/manager/reconcile.py set-state --app "$a" --state enabled --by qa \

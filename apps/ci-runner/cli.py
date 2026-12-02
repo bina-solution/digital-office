@@ -1,8 +1,8 @@
-"""cli.py — `./bbox ci-runner <verb>`: the app's own API on loopback, inside its container (hooks/<verb> runs it).
+"""cli.py — `./dgo ci-runner <verb>`: the app's own API on loopback, inside its container (hooks/<verb> runs it).
 
     status | jobs [n] | queue | pause | resume        [--json]
     door                     the job door's named verbs (what a linked office may ask this office to run)
-    door <bbox verb…>        ask the door for one, as the app's own CLI: its log as it runs, its result as the exit
+    door <dgo verb…>        ask the door for one, as the app's own CLI: its log as it runs, its result as the exit
 
 One line per thing for a person, one JSON object with --json. Exit codes as the office's standard says: 0 answered,
 1 failed, 2 usage, 3 the app did not answer.
@@ -18,7 +18,7 @@ import urllib.request
 BASE = "http://127.0.0.1:8988"
 VERBS = {"status": ("GET", "/api/status"), "jobs": ("GET", "/api/jobs"), "queue": ("GET", "/api/queue"),
          "pause": ("POST", "/api/pause"), "resume": ("POST", "/api/resume")}
-USAGE = "usage: ci-runner status | jobs [n] | queue | pause | resume | door [<bbox verb…>]  [--json]"
+USAGE = "usage: ci-runner status | jobs [n] | queue | pause | resume | door [<dgo verb…>]  [--json]"
 DOOR_DONE = ("done", "failed", "timeout", "cancelled")
 
 

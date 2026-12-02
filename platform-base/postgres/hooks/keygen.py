@@ -13,7 +13,7 @@ Secrets live in .env (gitignored), never in git. Mirrors the project's declarati
 import os, re, sys, json, hmac, hashlib, base64, secrets, time
 
 def _repo_root(start):
-    # Walk up to the repo root (the dir holding `bbox`). This hook lives at
+    # Walk up to the repo root (the dir holding `dgo`, the command; bbox is its alias). This hook lives at
     # platform-base/supabase/hooks/keygen.py; the old `dirname(dirname(__file__))` resolved to
     # platform-base/supabase/ after the refactor moved it into hooks/, so it wrote the keys into
     # platform-base/supabase/.env — which the supabase compose reads, but the CONSUMER apps
@@ -22,7 +22,7 @@ def _repo_root(start):
     # repo root so every service reads one .env, matching this file's docstring.
     d = os.path.dirname(os.path.abspath(start))
     while d != os.path.dirname(d):
-        if os.path.exists(os.path.join(d, 'bbox')):
+        if os.path.exists(os.path.join(d, 'dgo')):
             return d
         d = os.path.dirname(d)
     return os.path.dirname(os.path.dirname(os.path.abspath(start)))

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #: write the admin password file portainer binds
-# prepare — portainer's own bring-up bootstrap. Invoked generically by `bbox run` for every enabled
-# app that has one (see run_app_hooks in bbox); bbox does not know this app exists.
+# prepare — portainer's own bring-up bootstrap. Invoked generically by `dgo run` for every enabled
+# app that has one (see run_app_hooks in bbox); dgo does not know this app exists.
 #
-# This lived in bbox as `ensure_portainer_password`, which made the CLI carry the bootstrap of one
-# optional gallery app — and portainer ships DISABLED, so every `bbox run` minted a credential for
+# This lived in dgo as `ensure_portainer_password`, which made the CLI carry the bootstrap of one
+# optional gallery app — and portainer ships DISABLED, so every `dgo run` minted a credential for
 # an app that was not going to start. Worse, it was in the WRONG PLACE to be useful: installing
 # portainer from the apps screen never runs bbox, so the file was never created on that path and
 # portainer crash-looped on "could not get the contents of the file '/portainer_password.txt'".

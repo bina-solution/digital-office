@@ -18,14 +18,14 @@ OFFICE=""
 ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --office)   OFFICE="${2:?usage: bbox b42 task --office <office> …}"; shift 2 ;;
+    --office)   OFFICE="${2:?usage: dgo b42 task --office <office> …}"; shift 2 ;;
     --office=*) OFFICE="${1#--office=}"; shift ;;
     *)          ARGS+=("$1"); shift ;;
   esac
 done
 
 if [ -n "${OFFICE}" ]; then
-  [ ${#ARGS[@]} -gt 0 ] || die "usage: bbox b42 task --office <office> <verb> [args…]"
+  [ ${#ARGS[@]} -gt 0 ] || die "usage: dgo b42 task --office <office> <verb> [args…]"
   if [ "${ARGS[0]}" = "watch" ]; then
     # The journal of a remote task lives on the machine that ran it; tailing ours would show a file
     # that never grows. Say so rather than print an empty stream.
@@ -35,11 +35,11 @@ if [ -n "${OFFICE}" ]; then
 fi
 
 # Everything below reads ARGS, never "$@": the loop above has already shifted the positional
-# parameters to nothing, so "$@" here is empty (measured 2026-10-25 — every `bbox b42 task …` died
+# parameters to nothing, so "$@" here is empty (measured 2026-10-25 — every `dgo b42 task …` died
 # with `argv must be a nonempty string list` from the runner, and the local `watch` branch below was
 # unreachable for the same reason).
 if [ "${ARGS[0]:-}" = "watch" ]; then
-  SLUG="${ARGS[1]:?usage: bbox b42 task watch <slug>}"
+  SLUG="${ARGS[1]:?usage: dgo b42 task watch <slug>}"
   EVENTS="${REPO_ROOT}/data/browser42/tasks/${SLUG}/events.jsonl"
   TASK="${REPO_ROOT}/data/browser42/tasks/${SLUG}/task.json"
   [ -f "${TASK}" ] || die "task '${SLUG}' not found under data/browser42/tasks/"
@@ -50,6 +50,6 @@ if [ "${ARGS[0]:-}" = "watch" ]; then
 fi
 
 RUNNER="$(docker ps --filter name=browser42-task-runner --format '{{.Names}}' | head -1)"
-[ -n "${RUNNER}" ] || die "browser42-task-runner not running — run 'bbox run' first"
-[ ${#ARGS[@]} -gt 0 ] || die "usage: bbox b42 task <verb> [args…]"
+[ -n "${RUNNER}" ] || die "browser42-task-runner not running — run 'dgo run' first"
+[ ${#ARGS[@]} -gt 0 ] || die "usage: dgo b42 task <verb> [args…]"
 docker exec -i "${RUNNER}" python3 /task-client.py "${ARGS[@]}"

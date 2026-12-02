@@ -11,7 +11,7 @@ export const meta = {
 // The checkout this run writes into. Default: the MacBook office's checkout, whose directory name ends
 // with a space. Another machine — for example a Claude cloud VM — passes args.repo = its clone's absolute
 // path. args.import = false skips the import step where digital assets is not running; the files are the
-// source, and `./bbox digital-assets content` imports them later on the office that runs the app.
+// source, and `./dgo digital-assets content` imports them later on the office that runs the app.
 const REPO = (args && args.repo) || '/Users/owner/הלשכה הדיגיטלית שלי '
 const IMPORT = !(args && args.import === false)
 const C = REPO + '/apps/digital-assets/content'
@@ -79,7 +79,7 @@ For each file:
 4. Voice: rewrite any sentence that reads machine-written, generic or salesy; cut filler; keep the Israeli practitioner's directness and density; «לשכה» never «משרד» for an installation; עזריה is masculine; no banned phrase, no exclamation mark, no emoji.
 5. Shape: the body word count is in range (awk '/^---$/{n++; next} n>=2' FILE | wc -w); media placeholders with alt text are present; at least 3 dgo:// links; enough sources; words and reading_minutes in the front matter are right.
 ${IMPORT ? `6. Import the job into digital assets as drafts — run exactly:
-   cd "${REPO}" && ./bbox digital-assets content ${job.pieces.map(p => `${p.type}/${p.slug}`).join(' ')}
+   cd "${REPO}" && ./dgo digital-assets content ${job.pieces.map(p => `${p.type}/${p.slug}`).join(' ')}
    and report its summary line. If it fails, report the error; retry once at most.` : `6. Do not import: this run only writes files. Set import to "skipped".`}
 
 Do not commit. Return the structured result.`

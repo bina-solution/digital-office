@@ -12,7 +12,7 @@ last parses the Hebrew poster format); auto-detected unless a person locked it. 
 file, id `<chat_id>:<message_id>`, stable across re-scans. **series** = episodes derived from NAMES.
 
 ## What you can do from here
-From the shell, reads: `./bbox telegram-tv status|movies [q] [N]|series|sync`.
+From the shell, reads: `./dgo telegram-tv status|movies [q] [N]|series|sync`.
 
 ```bash
 curl -s -X POST http://telegram-tv:8982/status   -H 'content-type: application/json' -d '{}'
@@ -32,8 +32,8 @@ Canonical ops (`status`, `listChats`, `listMovies`, `getMovie`, `refresh`, `stre
 
 ## Traps
 
-- **Connecting an account is the OWNER's action, in the app** (`/a/telegram-tv/`): QR or phone+code. You
-  never log in for him, never ask for the code, never handle the session string.
+- **Connecting an account happens in the app** (`/a/telegram-tv/`): QR or phone+code. Never ask for the
+  code in chat, never handle the session string.
 - **`/healthz` green does NOT mean Telegram works** — it reports the process, deliberately, so an expired
   session cannot put the container in a restart loop. Read `/readyz`, `status.ok` + `status.reason`.
 - **Ask `/api/play/<id>` before claiming a film plays.** It probes the file and answers `direct`
@@ -70,4 +70,4 @@ Canonical ops (`status`, `listChats`, `listMovies`, `getMovie`, `refresh`, `stre
 - **Deep links**: `?play=<id>&t=<seconds>` opens a film, `?series=<key>` opens a show.
 - **One account is active at a time** (`/data/active.json`); an op never falls back to another instance.
   Deleting the instance removes the LOGIN, not the films — and may leave an entry in Telegram's own
-  Devices screen for the owner to terminate.
+  Devices screen, terminated there.

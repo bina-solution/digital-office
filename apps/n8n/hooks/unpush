@@ -2,8 +2,8 @@
 # unpush — remove ONE app's workflows from the live n8n instance.
 #
 #   bash apps/n8n/hooks/unpush --app <id>
-#   bbox n8n <app> unpush
-#   bbox n8n base unpush --retired     the ids in retired-workflows.txt, whichever app's they were
+#   dgo n8n <app> unpush
+#   dgo n8n base unpush --retired     the ids in retired-workflows.txt, whichever app's they were
 #
 # The other half of `push`. The schema has always promised that an app's automations are
 # "imported on enable and removed on disable" — push made the first half real; without this the
@@ -77,7 +77,8 @@ fi
 
 PGUSER="$(read_env POSTGRES_USER)"; PGUSER="${PGUSER:-example}"
 PGDB="$(read_env POSTGRES_DB)"; PGDB="${PGDB:-n8n}"
-psql_n8n() { docker exec -i "${PG_CONTAINER}" psql -U "${PGUSER}" -d "${PGDB}" "$@"; }
+# -h 127.0.0.1: n8n's own Postgres or, on a new office, the platform's sql (lib.sh PG_CONTAINER, DGO-2542)
+psql_n8n() { docker exec -i "${PG_CONTAINER}" psql -h 127.0.0.1 -U "${PGUSER}" -d "${PGDB}" "$@"; }
 
 BEFORE="$(psql_n8n -tAc "select count(*) from workflow_entity where id in (${IDS});" | tr -d '\r ')"
 WAS_ACTIVE="$(psql_n8n -tAc "select count(*) from workflow_entity where active and id in (${IDS});" | tr -d '\r ')"

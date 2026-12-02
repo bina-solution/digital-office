@@ -14,6 +14,6 @@ acts: true
 link: false
 check: the command prints a path ending in screenshots/page.png
 ---
-1. `./bbox b42 shot '<url>'` — or `./bbox b42 shot '<url>' full` for the whole page. It takes up to a minute and a half.
+1. `./dgo b42 shot '<url>'` — or `./dgo b42 shot '<url>' full` for the whole page. It takes up to a minute and a half.
 2. Give the printed path. The live view is the console tile «דפדפן הלשכה».
 3. A line `could not open <url>: … page_load_failed … <ERROR>` means the page does not load from this office's network: say so, with the error.

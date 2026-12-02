@@ -5,7 +5,7 @@
     python3 scripts/refactor/wrapped-app-lint.py --self-test
 
 WHY. The office's pattern for an outside product is to WRAP the vendor's own client (plans/dgo-cli.yaml,
-decision 6; ai/context/app-cli-api-standard.md §6). bina-claude streams Claude Desktop and drives the
+decision 6; context/dgo/app-cli-api-standard.md §6). bina-claude streams Claude Desktop and drives the
 Claude Code CLI behind agent.v1. The catalogue of the next ones (DGO-1265) is Telegram, Obsidian, Signal,
 Slack, Discord and Element. A wrap that brings only the vendor's screen is a remote desktop, not an app
 of the office: the agents and automations cannot reach it. The plan's rule: «כל עטיפה חדשה עוברת את

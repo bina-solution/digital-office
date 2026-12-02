@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: bans — the mode, the jails and the active bans:  ./bbox security bans
+#: bans — the mode, the jails and the active bans:  ./dgo security bans
 # Pipes the app's own CLI (platform-base/security/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

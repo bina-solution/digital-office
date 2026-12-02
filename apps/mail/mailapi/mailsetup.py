@@ -109,7 +109,7 @@ except Exception:                                       # pragma: no cover - imp
 # upstream — and the mail server's hostname IS the mail FQDN. So a lookup of mail.<domain> from
 # inside this container returns the container's bridge address, and the A check reported:
 #
-#     [bad] כתובת השרת (A)   need 93.184.216.5   found 172.21.0.22
+#     [bad] כתובת השרת (A)   need 93.184.216.1   found 172.21.0.22
 #
 # on a deployment whose A record was perfectly correct. Every operator would have been sent to
 # "fix" DNS that was already right — the single most damaging thing a setup checker can do, because
@@ -222,7 +222,7 @@ _ZONE_NS = {}
 def _zone_nameservers(name):
     """Addresses of the nameservers authoritative for the closest zone at or above `name`.
 
-    Walks up the labels because the zone cut is not knowable in advance — `93.184.216.17.in-addr.arpa`
+    Walks up the labels because the zone cut is not knowable in advance — `93.184.216.11.in-addr.arpa`
     has no NS of its own, the delegation lives at `2.0.192.in-addr.arpa` (the VPS provider), and
     the same is true of `_dmarc.<domain>` versus `<domain>`."""
     parts = name.rstrip(".").split(".")
@@ -246,7 +246,7 @@ def _authoritative_views(name, rdtype, txt=False):
     """What the zone's OWN nameservers answer — one view per server, `[]` if unobtainable.
 
     EVERY server, not the first one that responds, and the reason is measured rather than
-    theoretical. The reverse zone for 93.184.216.5 is delegated to two anycast addresses, and while
+    theoretical. The reverse zone for 93.184.216.1 is delegated to two anycast addresses, and while
     an rDNS edit was in flight the SAME address answered `mail.staging.digital-office.co.il` and
     `mail.digital-office.co.il` on consecutive queries — different backends of one "authoritative"
     server, mid-update. A tiebreaker that asks once and believes the answer is then just another
@@ -706,7 +706,7 @@ def status(imap_probe=None, mailbox_list=None):
             checks.append(_check(
                 cid_x, title_x, "bad",
                 "לא נוצר מפתח חתימה עבור %s, ולכן דואר שנשלח ממנו יוצא לא חתום." % extra,
-                fix="הרץ מחדש את האפליקציה (bbox update mail) — mailserver-init יוצר את המפתח "
+                fix="הרץ מחדש את האפליקציה (dgo update mail) — mailserver-init יוצר את המפתח "
                     "באתחול, לכל דומיין שהלשכה משרתת."))
             continue
         want_x = txt_x or "v=DKIM1; h=sha256; k=rsa; p=%s" % pub_x

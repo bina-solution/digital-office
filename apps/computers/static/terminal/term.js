@@ -284,9 +284,14 @@ function pollLoop() {
   clearTimeout(S.timer);
   if (!S.session) return;
   // 320 ms is the cost of not having a socket: fast enough that typing feels direct, slow enough
-  // that an idle terminal is ~3 requests a second and not a busy loop.
-  S.timer = setTimeout(poll, 320);
+  // that an idle terminal is ~3 requests a second and not a busy loop. A hidden tab asks every 5 s (the
+  // session's output waits for it, read from its cursor), and at once when it is shown again (DGO-2224).
+  S.waiting = true;                     // a timer is set and no read is in flight: one read at a time, always
+  S.timer = setTimeout(() => { S.waiting = false; poll(); }, document.hidden ? 5000 : 320);
 }
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && S.session && S.waiting) { clearTimeout(S.timer); S.waiting = false; poll(); }
+});
 
 async function disconnect(silent) {
   const m = S.machine, sid = S.session;

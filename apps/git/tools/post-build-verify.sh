@@ -64,7 +64,7 @@ fa="$(curl -s -m 20 "${GIT_URL}/connections" | python3 -c 'import json,sys
 d=json.load(sys.stdin)
 i=next((x for x in d.get("connections",[]) if x.get("provider")=="forgejo"), None)
 print(i["id"] if i else "")')"
-[ -n "${fa}" ] || fail "no local forge account is connected (run: ./bbox app git prepare)"
+[ -n "${fa}" ] || fail "no local forge account is connected (run: ./dgo app git prepare)"
 say "[verify] local forge account: ${fa}"
 
 repos="$(curl -s -m 60 "${GIT_URL}/api/repos?limit=100")"
@@ -103,9 +103,10 @@ bash "${SCRIPT_DIR}/repoindex-selfcheck.py" >/dev/null || fail "the fan-out self
 # ── 5. a real browser, twice: the screen and the forge ───────────────────────────────────────────
 cip="$(docker inspect traefik-local --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' 2>/dev/null)"
 [ -n "${cip}" ] || fail "could not resolve the edge's address"
+OFFICE_NET="$(shared_network)" || fail "the office's network has no name to read (DGO-2368) — render again"
 ak="$(read_env AUTHENTIK_BOOTSTRAP_PASSWORD)"
 say "[verify] capturing the screen and the forge in Chromium…"
-docker run --rm --network traefik-network \
+docker run --rm --network "${OFFICE_NET}" \
   -v "$(npath "${REPO_ROOT}/data/ui-map"):/data" -v "$(npath "${SCRIPT_DIR}"):/tools:ro" \
   -e PANEL_OUT=/data \
   -e UI_HOST_RESOLVER="MAP console.localhost ${cip}, MAP forge.console.localhost ${cip}, MAP *.localhost ${cip}" \

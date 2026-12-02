@@ -2,7 +2,7 @@
 
 The screen is Slack's own Linux client under Selkies (Dockerfile.desktop). This container is the CLI's and the
 API's door, and it speaks Slack's official Web API (api.slack.com/methods) with a USER token: the owner
-installs a Slack app in his workspace once and gives its user token here (`./bbox slack login --token-stdin`).
+installs a Slack app in his workspace once and gives its user token here (`./dgo slack login --token-stdin`).
 The token lives in this app's volume, never in a log or an answer. The office never reads Slack's own files.
 
 The contract is chat.v1 as chat's backends implement it (apps/chat/chatapi/adapters/index.js, CANONICAL_OPS):
@@ -145,7 +145,7 @@ def slack(method, token, params=None, post=False):
                 if dead:
                     drop_session()
             if dead:
-                raise Fail(409, "signed-out", f"Slack no longer accepts the token ({err}) — `./bbox slack login`")
+                raise Fail(409, "signed-out", f"Slack no longer accepts the token ({err}) — `./dgo slack login`")
         # 401 is this door's own bearer gate: Slack refusing a token is 403, with Slack's own name for why
         code = 403 if err in ("invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive",
                               "missing_scope", "not_in_channel", "channel_not_found", "is_archived") else 400
@@ -156,7 +156,7 @@ def slack(method, token, params=None, post=False):
 def signed_in():
     s = session()
     if not s:
-        raise Fail(409, "signed-out", "no token yet — `./bbox slack login --token-stdin`")
+        raise Fail(409, "signed-out", "no token yet — `./dgo slack login --token-stdin`")
     return s
 
 

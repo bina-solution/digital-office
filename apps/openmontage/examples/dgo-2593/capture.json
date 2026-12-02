@@ -1,0 +1,26 @@
+{
+  "viewport": {"width": 540, "height": 960},
+  "scale": 2,
+  "mobile": true,
+  "device": "Pixel 7",
+  "colorScheme": "light",
+  "locale": "he-IL",
+  "slow": 5,
+  "touches": {"fill": "#fbfcfc", "ring": "#1b5e4a"},
+  "steps": [
+    {"goto": "https://digital-office.co.il/demo/pixel.html"},
+    {"wait": 2500},
+    {"click": "text=התחלה"},
+    {"wait": 1000},
+    {"record": true},
+    {"wait": 1100},
+    {"swipe": [270, 690, 270, 200, 380]},
+    {"wait": 1300},
+    {"clickAt": [462, 808]},
+    {"wait": 2000},
+    {"shot": "/work/projects/dgo-2593/p-azaria.png"},
+    {"swipe": [270, 952, 270, 640, 300]},
+    {"wait": 1000},
+    {"log": "(() => ({lock: document.querySelector('#lock').className}))()"}
+  ]
+}

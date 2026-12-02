@@ -130,7 +130,7 @@ the migration is per-app, reversible, and costs un-migrated apps nothing.
 
 The vault is **AES-128-CBC + HMAC** (Fernet) under **one root key in `.env`**; a copy of the vault
 file without that key is useless, and a copy WITH it — `.env` — opens everything, which is why `.env`
-is the file to guard. `./bbox connections vault-check` prints that as facts (size, mode, that the file
+is the file to guard. `./dgo connections vault-check` prints that as facts (size, mode, that the file
 is a Fernet token, whether the key is the public development one, whether an old key is still
 accepted) and names a public key as a finding instead of a boolean. Two things are **not** protected
 and are said so where they are used: Chromium's mirrored password store in the browser's container
@@ -140,10 +140,58 @@ and are said so where they are used: Chromium's mirrored password store in the b
 
 `POST /api/logins {address, username, password, autofill}` makes one card: the password is the row's
 only secret, the **address and the user name are clear** (the screen and the browser bridge must read
-them without a reveal), the id is derived from the address (the same site twice updates one row), and
-`autofill: false` means the value stays in the vault and is **never** written into Chromium's password
-store. `PUT /api/cred/<id>/prefs {"autofill": false}` flips it later; both are `_audit`-logged. The
-screen has its own button for it («סיסמה חדשה») — a login and a secret are different acts.
+them without a reveal), the id is derived from the address (the same site twice updates one row; another
+site under the same id is refused, never overwritten), and `autofill` is the card's own choice, recorded:
+`PUT /api/cred/<id>/prefs {"autofill": false}` flips it later; both are `_audit`-logged. **Not yet honoured:**
+the browser bridge (`apps/browser42/logins.py`) does not read `prefs` until autofill-003 lands, so today a card
+with an address is mirrored into Chromium's store whatever the box says — a slot (below) is not, because its
+password is revealed only to the task runner. The screen has its own button for it («סיסמה חדשה») — a login and a
+secret are different acts.
+
+### A SLOT — an outside service's place, declared EMPTY by an agent (v04b-302, DGO-2413)
+
+The owner's rule (DGO-2367): an outside service is used through its slot in «סודות», and the agent gives the
+person the slot's link instead of asking for a password. `POST /api/slots {protocol, origin, label?, login_url?}`
+(`./dgo connections slot new web_login --origin https://… --label "…"`) makes the row with **no value** and
+answers `{id, state: "waiting", link}`; the same address twice is the same slot, and a declaration that carries a
+value is refused. `GET /api/slots?origin=|service=|id=` (`slot find`) says whether it is filled and names its
+fields, never a value or a mask. The person fills it in the screen; `slot.filled {id, protocol}` goes out on
+`dgo:flow:connections`. What a slot can be is one registry, `protocols.yaml` (`web_login` today). A `web_login`
+slot is the same row a card or the bridge's harvest makes for that site (`browser-login-<host>`, the host in its
+IDNA form); declaring one where such a row exists MAKES that row the slot, its values kept, and says so (`made_from`,
+`note`, `upgraded` on the flow). From birth its password is revealed only to `browser42-task-runner` (its user name is
+clear, as the office's Google row's is), the bridge never copies it into Chromium's store (a copy put there BEFORE it
+became a slot stays until removed), its address is fixed, and `/api/add` never re-makes it. `DELETE /api/set/<id>`
+EMPTIES a slot (`emptied: true`) and keeps its rules; removing one for good is the operator's, inside the container.
+Every reveal is written in the grant log with its caller: `warn` for a row that names no reader (v04b-307's first
+stage; nothing new is refused until the owner's word).
+
+### A PICKUP — a secret asked in one call, pasted from anywhere (DGO-2757, msg 2609)
+
+The owner, 2026-11-30: «whenever you need a new token … it will be few clicks away from link with a ready secret, I
+just paste and save and you can continue». A `secret` slot (`protocols.yaml`) is ONE typed value with no address — an
+API key, a token, a code — and declaring one mints its PICKUP: a link a person opens on any device, pastes into and
+saves. Nothing comes back: no value, no mask, no other row.
+
+| Channel | How |
+|---|---|
+| **API** | `POST /api/slots {protocol: "secret", id: "deepseek-key"}` (a row that exists: it stays as it is) or `{protocol: "secret", label: "…", id?, for?}` (a new secret: an EMPTY slot revealed only to the apps that declare `slot:secret`, or to the one `for` names) → `{id, state, …, pickup: {link, path, expires_at}}`. `ttl` (seconds, 300 s – 7 days, default 24 h) |
+| **CLI** | `./dgo connections slot new secret --id deepseek-key` · `slot new secret --label "…" [--for <service>]` — prints the pickup link |
+| **UI** | an open row's «קישור להדבקה» button (one value rows: a key, a password, a TOTP secret) — shows and copies the link |
+| **Flow** | `slot.pickup` when a link is made, `slot.filled` (`pickup: true`) when it is saved — ids only, on `dgo:flow:connections` |
+
+- **The link.** The office's console serves the page on a narrow door of its own (console `app.py` `/pickup/<token>`:
+  not an admins' door, the token is its whole credential); the vault behind it (`/pickup/<token>`, GET the page, POST
+  `{value}`) does the rest. An office whose console is `.localhost` (the HP) links the hub's console through its own
+  console tile: `https://<hub_console>/go/console-home.<office>/pickup/<token>` (`CONSOLE_PUBLIC_URL`, `DGO_OFFICE_ID`).
+  The value crosses the link once and is written once, into THIS office's vault — nothing is copied between offices.
+- **The token.** 256 random bits, bound to one row, good once, until it expires; asking again retires the earlier one.
+  Only its SHA-256 is kept (`__pickups__`). A malformed, unknown, spent or expired token is the same 410.
+- **The save** is the row's own write: the primary value at `<cid>`, `edit` in the log (`via: pickup`), and a value
+  pasted here is this office's own (a row copy's mark goes). A TOTP secret is validated and stored as `/api/set` does.
+- **Blind injection.** The consumer reads the row as before: deepseek-key reaches the harness through its pointer
+  `vault:deepseek-key` (bina-ds vault-key plugin, a broker lease per request), and a new secret reaches only its
+  declared reader by a lease that names it — no agent reads the value on the way.
 
 ## Run it (against the live stack)
 ```bash

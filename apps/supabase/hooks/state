@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what Drive's object store holds, one `<name> <value>` per line:  ./bbox supabase state
+#: state — what Drive's object store holds, one `<name> <value>` per line:  ./dgo supabase state
 #: In storage-api (data/supabase/storage): the files of its object tree — every byte Drive keeps, under the object ids
 #: storage.objects indexes in the platform database. A count only, never a name. The data move
 #: (platform/manager/datahome.py, DGO-2019) reads it before it moves the store and again after, and sends the store

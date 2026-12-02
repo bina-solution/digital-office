@@ -8,7 +8,7 @@ WHY THIS GATE EXISTS
 
 `data/registry/sync_registry.json` is the client's live pipe configuration. Four of its rows
 (`gmail-doc`, `gmail-bs`, `gmail-link`, `mail-private`) name `mail_imap_app_password-00000001` —
-person52@example.com, the client's real mailbox. Two fixture workflows read that registry and fanned
+person27@example.com, the client's real mailbox. Two fixture workflows read that registry and fanned
 out over whatever they found:
 
   * `sv3Inject3x001`'s `Plan` looped EVERY row with no `enabled` filter, 3 documents each. Three of
@@ -38,7 +38,7 @@ THE RULES
       : {})` and `if (x) params.connection_id = x` both OMIT the key when the id is falsy, and an
       omitted `connection_id` used to resolve through mailapi's ambient `/data/active.json` — the
       client's Gmail. That is how 148 fixture messages addressed to @demo.indox ended up in
-      person52@example.com between 2026-08-05 and 2026-08-09. Stamping the key unconditionally turns
+      person27@example.com between 2026-08-05 and 2026-08-09. Stamping the key unconditionally turns
       the same mistake into a loud 400.
 
   R3  A test blueprint that builds a mail op must carry the local-only guard — a
@@ -81,7 +81,7 @@ fixture seeders that own no document prefix, each with a reason; an `EXTRA` entr
 FAILS, the same anti-rot rule G31/G34 use.
 
 SCOPE OF THE GREEN — read before trusting it. Static, over committed blueprint JSON. It cannot see
-what is ACTIVE in n8n (only `bbox n8n pull` reconciles that), it does not prove a declared test
+what is ACTIVE in n8n (only `dgo n8n pull` reconciles that), it does not prove a declared test
 entry is actually reachable, and R3 proves a guard is PRESENT, not that every op goes through it —
 R2 is what covers the op sites.
 """

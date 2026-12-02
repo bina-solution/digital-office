@@ -7,11 +7,11 @@ description: "The business's domains: accounts at registrars and DNS providers, 
 
 «Domains» (`domains`) holds the business's domains: the expiry against the registry, the DNS providers and the registrars behind one interface, and the records. It is for administrators only, off in a new install, and is in the «Domains» tile in the «Business» group.
 
-Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./bbox run` brings it up:
+Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./dgo run` brings it up:
 
 ```bash
-./bbox apps enable domains
-./bbox run
+./dgo apps enable domains
+./dgo run
 ```
 
 ## An account, its domains, and one domain
@@ -25,11 +25,11 @@ Turn it on from the apps screen, which goes all the way, or from the command lin
 
 | Command | What it does |
 |---|---|
-| `./bbox domains accounts` | The accounts, without calling them |
-| `./bbox domains ls` | An account's domains, or every domain the office knows |
-| `./bbox domains show <domain>` | One domain: registrar, expiry, name servers and state |
-| `./bbox domains records <domain>` | The DNS records, as the provider reports them |
-| `./bbox domains whois <domain>` | One live query to the public registry. Not in a loop |
+| `./dgo domains accounts` | The accounts, without calling them |
+| `./dgo domains ls` | An account's domains, or every domain the office knows |
+| `./dgo domains show <domain>` | One domain: registrar, expiry, name servers and state |
+| `./dgo domains records <domain>` | The DNS records, as the provider reports them |
+| `./dgo domains whois <domain>` | One live query to the public registry. Not in a loop |
 
 On a browser account, `ls`, `show` and `records` read the panel in the office's browser.
 

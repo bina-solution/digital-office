@@ -910,7 +910,7 @@ class GmailBackend:
         with uid > since_uid, returned OLDEST-of-the-new-first)}.
         If query given -> gmail_search (X-GM-RAW). Else criteria (default ['ALL']) on the folder.
 
-        `since_uid` is INDOX's Gmail incremental-sync primitive (ai/context/INDOX-UNIFIED-N8N-SPEC.md
+        `since_uid` is INDOX's Gmail incremental-sync primitive (context/INDOX-UNIFIED-N8N-SPEC.md
         §3). This backend is IMAP (imapclient) with an app-password/XOAUTH2 login, not the Gmail REST
         API, so a `historyId` is not representable here at all — it is a Gmail-API-only concept. The
         transport's actual equivalent is a UID high-water mark: IMAP UIDs within one UIDVALIDITY
@@ -1352,7 +1352,7 @@ class GmailBackend:
         `Mail Label Engine`'s `Get Gmail Thread` node is disabled precisely because there was
         nothing to call, which is why three rules — BS_TO_SYNC, CORRESPONDENCE_STARTED and
         BS_REPORT_REQUEST — read `thread.messages[0].text` / `thread.from` and can never match. See
-        ai/context/mail-organizer-refactor.md. One endpoint fixes those and the conversation view.
+        context/private/docs/mail-organizer-refactor.md. One endpoint fixes those and the conversation view.
 
         Gmail threads natively (X-GM-THRID), and every fetch in this class already asks for it, so
         the work here is a search and an ordering — not new plumbing.

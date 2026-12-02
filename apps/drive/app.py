@@ -1,4 +1,4 @@
-"""drive — THE drive platform service (contract: ai/context/platform-service-contract.md).
+"""drive — THE drive platform service (contract: context/dgo/platform-service-contract.md).
 
 The office's one file layer: people drop files into it from the console, apps write into it
 (meeting recordings into «פגישות», the recorder into «הקלטות»), and agents read what is there by
@@ -49,7 +49,7 @@ from engines import AdapterError, AuthError, ProfileError
 
 # ── the fourth channel: what this app did, on `dgo:flow:drive` (flow.v1, DGO-1402) ────────────────
 # Through the office's ONE publisher, platform-base/redis/flowpub.py, mounted read-only at /opt/dgo
-# (docker-compose.yml): «כל מקביל» draws it as the row «דרייב» and agents hear it (`./bbox drive flow`).
+# (docker-compose.yml): «כל מקביל» draws it as the row «דרייב» and agents hear it (`./dgo drive flow`).
 # What goes out is what happened and how big — never a file's NAME (a person's content, the contract's
 # rule). An image run without the mount publishes nothing and works the same.
 import contextlib
@@ -111,7 +111,11 @@ app = Flask(__name__, static_folder="static", static_url_path="")
 class _Surfaces:
     """«הקלטות» is this same service under /rec — its tile points there, so its page, its scripts
     and its API calls arrive with that prefix. The prefix is dropped and the surface remembered:
-    every route serves both apps as one, and the page is told which one it is."""
+    every route serves both apps as one, and the page is told which one it is.
+
+    A linked office's tile carries no path: the hub frames it on its own host (`recorder.<office>.console.…`,
+    DGO-2628) and the office's door hands that host to this port at `/`. So a request whose host is the
+    surface's alias is the surface too — the HP's «הקלטות» on the public console showed «קבצים» (2026-11-28)."""
 
     def __init__(self, wsgi):
         self.wsgi = wsgi
@@ -120,6 +124,8 @@ class _Surfaces:
         p = environ.get("PATH_INFO") or ""
         if p == "/rec" or p.startswith("/rec/"):
             environ["PATH_INFO"] = p[4:] or "/"
+            environ["drive.surface"] = "recorder"
+        elif (environ.get("HTTP_HOST") or "").split(".", 1)[0].split(":", 1)[0].lower() == "recorder":
             environ["drive.surface"] = "recorder"
         return self.wsgi(environ, start_response)
 
@@ -175,6 +181,7 @@ def _hand_over(eid):
         body = b"".join(chunks)
         engines.invalidate()
         cx.forget_default()
+        cx.forget_vault()
         if request.method == "DELETE" and 200 <= status < 300:
             try:
                 gone = (json_loads(body) or {}).get("removed_connection")
@@ -315,12 +322,15 @@ def _resolve_instance(pid, cid):
 def _instance_for_profile(pid):
     """The instance carrying a profile's key: the office storage's engine names it (its accounts carry
     `profile_id`); a stale id resolves to nothing rather than to a connection that no longer exists."""
-    insts, err = cx.vault_instances()
-    if err:
-        raise AdapterError(f"{err} — לא ניתן למצוא את הפרופיל {pid}", 503)
     private = set(engines.private_protocols())
-    rows = [i for i in insts if i.get("protocol") in private]
-    mine = [r for r in engines.accounts(rows) if r.get("profile_id") == pid and r.get("profile_status") != "missing"]
+    for fresh in (False, True):                  # the kept rows may predate a profile just made: ask again now
+        insts, err = cx.vault_instances(fresh=fresh)
+        if err:
+            raise AdapterError(f"{err} — לא ניתן למצוא את הפרופיל {pid}", 503)
+        rows = [i for i in insts if i.get("protocol") in private]
+        mine = [r for r in engines.accounts(rows) if r.get("profile_id") == pid and r.get("profile_status") != "missing"]
+        if mine:
+            break
     # the profile's own instance (its row's `instance_id`, the authoritative map) before any other that
     # carries the same hint — a second row added by hand or left by a rotation must not win
     hit = next((r for r in mine if r.get("primary")), None) or (mine[0] if mine else None)
@@ -365,6 +375,8 @@ def _need(ad, method, what):
 
 @app.errorhandler(AdapterError)
 def _adapter_error(e):
+    if e.status == 401:                   # the engine refused the account: the vault is asked again on the next call
+        cx.forget_vault()
     return jsonify({"error": e.message}), e.status
 
 
@@ -432,6 +444,8 @@ def acting_profile():
 @app.get("/files")
 @app.get("/trash")
 @app.get("/search")
+@app.get("/go")
+@app.get("/video")
 @app.get("/folder/<path:_rest>")
 @app.get("/open/<path:_rest>")
 @app.get("/p/<path:_rest>")
@@ -440,7 +454,8 @@ def index(_rest=None):
     /folder/<id>[/file/<fid>]   a folder, optionally with a file open in the viewer
     /open/<fid>                 a file open in the viewer, wherever it lives
     /trash · /search?q= · /p/<place> (recent, starred).
-    Under /rec the same page opens as «הקלטות» (data-surface on <html>, its own title)."""
+    Under /rec the same page opens as «הקלטות» (data-surface on <html>, its own title); /rec/go is the console
+    bar's centre (`tab: "center"`, DGO-1892): «הקלטות» starts a take; /rec/video starts a video take (msg 2062)."""
     if request.environ.get("drive.surface") == "recorder":
         with open(os.path.join(app.static_folder, "index.html"), encoding="utf-8") as f:
             page = f.read()
@@ -494,6 +509,10 @@ def api_files():
         files = ad.files(request.args.get("folder", ""), trash, **kw)
         if trash and callable(getattr(ad, "trashed_folders", None)):
             folders = ad.trashed_folders()
+        elif not trash and request.args.get("tree") == "1" and callable(getattr(ad, "subfolders", None)):
+            # a drive whose folders are `lazy` (the computer's own, drive-host: DGO-2683) gives a folder's own
+            # folders with its files, and the chain above it — the page asks only for a lazy folder
+            folders = ad.subfolders(request.args.get("folder", ""), trail=True)
     return jsonify({"files": files, "folders": folders, "view": view})
 
 
@@ -659,6 +678,9 @@ def _spooled(f):
 def _upload_refusal(e) -> str:
     """What the PERSON is told when the store does not take a file: a sentence, never the engine's
     English and an internal address (that was the toast, 2026-10-05). The engine's words go to the log."""
+    if isinstance(e, AuthError):                       # Google's own English: worded (uploads.google_refusal)
+        print(f"[drive] the store refused an upload: {e}", flush=True)
+        return uploads.google_refusal(e)
     if not isinstance(e, requests.RequestException):
         return getattr(e, "message", None) or str(e) or "האחסון דחה את הקובץ"
     status = getattr(getattr(e, "response", None), "status_code", None)
@@ -725,7 +747,10 @@ def _remux_recording(part, meta):
     if not fmt:
         return part
     out = part + ".fixed"
-    args = ["nice", "-n", "10", "ffmpeg", "-v", "error", "-y", "-i", part, "-map", "0:a", "-c", "copy"]
+    # a sound take keeps its sound alone (as it always did); a video take (msg 2062) keeps its picture too — mapping
+    # only the audio would store a video as sound
+    streams = "0" if str(meta.get("mime") or "").startswith("video/") else "0:a"
+    args = ["nice", "-n", "10", "ffmpeg", "-v", "error", "-y", "-i", part, "-map", streams, "-c", "copy"]
     args += (["-movflags", "+faststart", "-f", "mp4"] if fmt == "mp4" else ["-f", "webm"]) + [out]
     try:
         subprocess.run(args, check=True, timeout=900)
@@ -848,7 +873,8 @@ def api_delete():
     """Permanent delete — only of what is in the trash."""
     b = request.get_json(silent=True) or {}
     _, ad = _use()
-    deleted = ad.delete(_ids(b))
+    # a drive without it (the computer's own: its trash is a folder, never emptied from here) says so — a 501
+    deleted = _need(ad, "delete", "מחיקה לצמיתות")(_ids(b))
     n = deleted if isinstance(deleted, int) else len(deleted or [])
     _flow("items.deleted", f"נמחקו לצמיתות {n} פריטים", count=n)
     return jsonify({"ok": True, "deleted": deleted})
@@ -918,8 +944,11 @@ def api_fs_put():
     Now the drive is resolved first, from the address and the headers (`body=False`), and nothing is
     trashed before the body is known to be acceptable: a multipart envelope is refused (415, it is not a
     file: POST /api/upload takes forms), an empty body is refused unless the caller asks for an empty file
-    (`empty=1`), and so is one over the limit. A store that fails AFTER the trash still leaves the old copy
-    only in the trash (the issue's open task)."""
+    (`empty=1`), and so is one over the limit. And `mode=replace` trashes nothing until the new copy is
+    STORED: the new file goes in under a free name, then the old one goes to the trash and the new one takes
+    its name — a store that fails leaves the old copy where it was, and a rename that fails puts the old one
+    back and the new one in the trash (C30, DGO-2623; the issue's open task: before, a store that failed after
+    the trash left the only good copy in the trash)."""
     path = request.args.get("path") or ""
     parts = path.rstrip("/").rsplit("/", 1)
     if len(parts) != 2 or not parts[1].strip():
@@ -943,10 +972,12 @@ def api_fs_put():
                                      "קובץ ריק בכוונה: empty=1 בכתובת (ב-bbox drive put: ‎--empty)", "path": path}), 400
         folder = _need(ad, "ensure_path", "נתיבים")(parts[0] or "/", request.args.get("system") or None)
         name = parts[1]
+        old_id = None
         if mode == "replace":
             old = ad.resolve_path(path)
             if old and old[0] == "file":
-                ad.trash([old[1]["id"]])
+                old_id = old[1]["id"]
+                name = ad.free_name(folder, name)     # the new copy first, beside the old one
         elif mode == "exclusive":
             # a create that FAILS when the name is taken (DGO-1505: restic writes each pack once, under its own
             # name, and a second copy under the same name — Google allows that — would be read as the first)
@@ -958,6 +989,18 @@ def api_fs_put():
         mime = None if request.mimetype == "application/x-www-form-urlencoded" else request.headers.get("Content-Type")
         tmp.seek(0)
         item = _store(ad, tmp, size, h.hexdigest(), name, mime, folder)
+        if old_id:
+            ad.trash([old_id])
+            if item["name"] != parts[1]:
+                try:
+                    # drive-local answers how many it renamed: 0 is a rename that did not happen
+                    if ad.rename(item["id"], parts[1]) == 0:
+                        raise AdapterError(f"הקובץ החדש לא קיבל את השם {parts[1]}; הקובץ הקודם נשאר במקומו", 500)
+                except Exception:
+                    ad.trash([old_id], True)           # the old copy back under its name…
+                    ad.trash([item["id"]])             # …and the new one, which could not take it, in the trash
+                    raise
+                item = {**item, "name": parts[1]}
     return jsonify({"file": item, "path": ad.path_of(folder).rstrip("/") + "/" + item["name"]}), 201
 
 
@@ -1171,6 +1214,9 @@ def connections_list():
         return jsonify({"active": (eff or {}).get("id"), "connections": conns,
                         "bound": None, "acting_profile": acting})
     if not any(c.get("id") == cid for c in conns):
+        rows, err = cx._with(cid)                 # the kept rows may predate the binding: the list from a fresh read
+        conns = engines.accounts(rows) if not err else conns
+    if not any(c.get("id") == cid for c in conns):
         _inst, reason = cx.resolve_active()
         conns.append(cx.dangling_instance(cid, reason or "החשבון שנבחר אינו זמין"))
         return jsonify({"active": cid, "connections": conns, "reason": reason,
@@ -1251,6 +1297,7 @@ def connections_add():
     except (requests.RequestException, ValueError):
         return jsonify({"error": f"מנוע הקבצים {engines.PREFIX}{eid} אינו עונה — החשבון לא חובר"}), 503
     engines.invalidate()
+    cx.forget_vault()
     return jsonify(body), r.status_code
 
 
@@ -1277,6 +1324,7 @@ def connections_delete(cid):
         # every engine answered and none serves this account's kind: its engine is gone, it can be let go of
         body, status = cx.delete_instance(cid)
     engines.invalidate(cid)
+    cx.forget_vault()
     # Drop a now-dangling binding so the service falls back to the default rather than a dead one.
     if 200 <= status < 300 and cx.active() == cid:
         cx.unbind()
@@ -1487,6 +1535,7 @@ def oauth_google_finish(name):
     if not d.get("ok"):
         return _oauth_page(False, "החשבון לא חובר", d.get("error") or f"HTTP {r.status_code}", status=400)
     engines.invalidate()
+    cx.forget_vault()
     door = engines.oauth(name) or {}
     said = (d.get("read_only") and door.get("connected_read_only")) or door.get("connected") or "החשבון זמין עכשיו בלשכה."
     return _oauth_page(True, "החשבון חובר", said, made=d.get("made"))

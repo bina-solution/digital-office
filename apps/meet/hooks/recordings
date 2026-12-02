@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: recordings [N] — the newest N recordings (default 10): when, room, who, done:  ./bbox meet recordings 5
+#: recordings [N] — the newest N recordings (default 10): when, room, who, done:  ./dgo meet recordings 5
 # Runs the app's own CLI inside meet-start (apps/meet/start/cli.py), so it needs no address or key.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -17,7 +17,7 @@ The centre opens each app inside itself, at the address `/a/<alias>/`, and every
 A link sent to a person has one builder:
 
 ```bash
-./bbox console link <ref>
+./dgo console link <ref>
 ```
 
 - `<ref>` is a work item, a meeting, or an app in the office.
@@ -26,8 +26,8 @@ A link sent to a person has one builder:
 
 | Command | What it does |
 |---|---|
-| `./bbox console link list` | Every link given: to whom, when, and when it last opened |
-| `./bbox console link check` | Opens every link given again, and fails if one of them no longer opens |
+| `./dgo console link list` | Every link given: to whom, when, and when it last opened |
+| `./dgo console link check` | Opens every link given again, and fails if one of them no longer opens |
 
 ## How to check it works
 

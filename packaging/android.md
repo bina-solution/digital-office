@@ -1,7 +1,7 @@
 # Android — the full office on a phone
 
 > **Status 2026-11-01 (DGO-1071, DGO-1084).** The app is the office. Install the APK, open it: it
-> sets the whole DGO up on the phone by itself — as `bbox run` does on every other OS — and opens its
+> sets the whole DGO up on the phone by itself — as `dgo run` does on every other OS — and opens its
 > console. Nothing to choose, nothing to connect; linking it to other offices (DGO Extend) and the rest
 > is done from inside the office, as everywhere else.
 
@@ -49,7 +49,7 @@ holds both of its halves:
 
 The engine (`EngineService`) runs QEMU as a foreground service with the CPU kept awake, TCG unless the
 phone opens `/dev/kvm` to the app, and forwards the machine's edge (80) to the phone's 127.0.0.1:8080:
-the console is `http://console.localhost:8080`, as on the Mac. The app opens it when bbox run in the
+the console is `http://console.localhost:8080`, as on the Mac. The app opens it when dgo run in the
 machine has said "up" and the edge answers (sign-in answers for every host before the console behind it
 is ready).
 
@@ -104,8 +104,8 @@ CI's.
 
 * **Android's Linux terminal** (Android 15+, the Android Virtualization Framework's Debian 12 arm64
   machine, under Developer options → *Linux development environment*) takes the office as any Debian
-  machine does — `git clone`, `./bbox install debian`, `./bbox run` — measured on a clean Debian 12
-  arm64 (2026-10-31): `bbox install debian` in 26 s, identity "up." in 186 s. Leave it 20 GB of disk.
+  machine does — `git clone`, `./dgo install debian`, `./dgo run` — measured on a clean Debian 12
+  arm64 (2026-10-31): `dgo install debian` in 26 s, identity "up." in 186 s. Leave it 20 GB of disk.
   Not yet tried on a phone.
 * **`dgo` for android/arm64** ships with each release (`dgo-android-arm64`, in SHA256SUMS): the native
   core as a command in an app such as Termux. It runs no office there; `dgo engine doctor` says where

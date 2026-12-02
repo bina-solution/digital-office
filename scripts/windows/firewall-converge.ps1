@@ -15,7 +15,7 @@
 #      from the Mac answered, UDP to the published port was silently dropped). A container cannot
 #      open that door, and a command pasted by hand into an admin shell is not a declaration. So the
 #      declaration is the .env line, and THIS is what applies it - the same shape as everything else
-#      here: desired state in a file, converged by `bbox run`.
+#      here: desired state in a file, converged by `dgo run`.
 #
 #   2. THE OFFICE'S OWN DOOR ON THE LOCAL NETWORK (DGO-543). The office's routes live in
 #      `platform.state.yaml` (`network.routes`), opened from the console by `apps/office-routes`, and the
@@ -41,7 +41,7 @@
 #
 # ELEVATION
 #   Reading rules needs no rights; changing them needs an administrator, and Windows offers no way
-#   around that. So the check runs unprivileged on every `bbox run` and costs nothing when the state
+#   around that. So the check runs unprivileged on every `dgo run` and costs nothing when the state
 #   already matches; only when something must change does it ask - ONE consent prompt (UAC), for this
 #   script with -Apply and nothing else. Declining is not an error: the run continues, and the note
 #   says which link will not come up and why.
@@ -173,7 +173,7 @@ function Test-Door {
 # where to dial (DGO_WG_ENDPOINT), and on a home network that address is a DHCP lease: the day the
 # router hands the machine another one, the other office dials an address nobody answers, and nothing
 # here says so (hp-laptop was 192.168.16.104 and then .102 within a week, 2026-10). Read-only: this
-# only reports, on every run, so the drift is seen the next time anybody runs `bbox run`.
+# only reports, on every run, so the drift is seen the next time anybody runs `dgo run`.
 # The LAN route's own address (network.routes) is the same lease and the same failure, so it is
 # checked by the same rule — and there the address is not a hint to another office but the thing the
 # owner types on his phone.
@@ -227,7 +227,7 @@ if ($Check) {
 }
 
 if (-not $Apply) {
-    # Not elevated, and something must change: ask once. -Wait so `bbox run` proceeds with the door
+    # Not elevated, and something must change: ask once. -Wait so `dgo run` proceeds with the door
     # already open; the elevated child gets the SAME repo root, never a guess.
     Write-Output "[firewall] a declared door is not allowed by Windows yet - asking for administrator consent (one prompt)..."
     try {
@@ -237,10 +237,10 @@ if (-not $Apply) {
     } catch {
         Write-Output "[firewall] NOT applied ($($_.Exception.Message))."
         if ($declared) {
-            Write-Output "[firewall] this office declares it listens on UDP $port, and Windows still drops it: an office that dials this one will not connect until the rule exists. Re-run 'bbox run' and accept the prompt."
+            Write-Output "[firewall] this office declares it listens on UDP $port, and Windows still drops it: an office that dials this one will not connect until the rule exists. Re-run 'dgo run' and accept the prompt."
         }
         if ($lanDeclared) {
-            Write-Output "[lan] this office declares a LAN door at $lanAddress, and Windows still drops it: the phone reaches nothing until the rule exists. Re-run 'bbox run' and accept the prompt."
+            Write-Output "[lan] this office declares a LAN door at $lanAddress, and Windows still drops it: the phone reaches nothing until the rule exists. Re-run 'dgo run' and accept the prompt."
         }
         exit 2
     }

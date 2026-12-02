@@ -2,7 +2,7 @@
 when nobody is talking.
 
 Why this file is shaped the way it is (all of it measured on the office host, 2 vCPU, no GPU —
-see ai/context/local-asr-research.md):
+see context/private/docs/local-asr-research.md):
 
   * A cold load of the model is 58 s and peaks at ~2.5 GB while CTranslate2 quantises fp16 -> int8
     in RAM, even though the resident set afterwards is ~1.0 GB. So the model is NEVER loaded at

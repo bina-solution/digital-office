@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-#: unload — take a model out of memory now (its files stay):  ./bbox ollama unload <model> [--office <office>]
+#: unload — take a model out of memory now (its files stay):  ./dgo ollama unload <model> [--office <office>]
 # apps/ollama/llm.py does the asking (POST /api/generate with keep_alive 0): through this office's front, or a linked
-# office's Ollama with --office. `./bbox ollama loaded` says what is in memory.
+# office's Ollama with --office. `./dgo ollama loaded` says what is in memory.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"

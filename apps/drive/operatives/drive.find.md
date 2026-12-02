@@ -15,5 +15,5 @@ check: one line per file — created | name | link
 1. The query is the words the person said for the file's name, as they said them (it is not always an invoice); a space between two words is written +.
 2. Search, one line per file:
    - here: `curl -s "http://drive:8975/api/search?q=<q>" | python3 apps/drive/operatives/files.py`
-   - linked: `./bbox remote <office> <alias> "/api/search?q=<q>" | python3 apps/drive/operatives/files.py`
+   - linked: `./dgo remote <office> <alias> "/api/search?q=<q>" | python3 apps/drive/operatives/files.py`
 3. Answer with those lines, nothing added. "0 files" is "nothing by that name"; a failed answer (exit 1) is said as it is.

@@ -9,12 +9,12 @@ description: איך נוצר הבעלים של הלשכה, ואיך מזמיני
 
 ## לפני שמתחילים
 
-- לשכה חדשה שעלתה ב-`./bbox run`.
+- לשכה חדשה שעלתה ב-`./dgo run`.
 - גישה למסוף של המחשב שמריץ את הלשכה.
 
 ## השלבים
 
-1. **מצאו את הקישור של ההפעלה הראשונה.** בהרצה הראשונה, `bbox run` כותב במסוף שורה שמתחילה ב-`[forward-auth] first run: open`. אחריה בא קישור לדף `/setup` עם קוד חד־פעמי.
+1. **מצאו את הקישור של ההפעלה הראשונה.** בהרצה הראשונה, `dgo run` כותב במסוף שורה שמתחילה ב-`[forward-auth] first run: open`. אחריה בא קישור לדף `/setup` עם קוד חד־פעמי.
 
    הקישור עובד עד שנוצר בעלים, ואף פעם לא אחרי.
 
@@ -25,7 +25,7 @@ description: איך נוצר הבעלים של הלשכה, ואיך מזמיני
 3. **הזמינו אדם נוסף.** מהמסוף:
 
    ```bash
-   ./bbox forward-auth invite <user> <email> [display]
+   ./dgo forward-auth invite <user> <email> [display]
    ```
 
    הפקודה מדפיסה קישור חד־פעמי. שלחו אותו לאדם בעצמכם. הקישור תקף 7 ימים. הזמנה חדשה לאותו אדם מחליפה את הקישור הקודם.
@@ -43,19 +43,19 @@ description: איך נוצר הבעלים של הלשכה, ואיך מזמיני
 ההזמנות שעדיין לא נוצלו:
 
 ```bash
-./bbox forward-auth invite --list
+./dgo forward-auth invite --list
 ```
 
 לבטל הזמנה:
 
 ```bash
-./bbox forward-auth invite --revoke <user>
+./dgo forward-auth invite --revoke <user>
 ```
 
 ## איך בודקים שזה עבד
 
 - נכנסתם למרכז עם השם והסיסמה שבחרתם.
-- `./bbox forward-auth invite --list` כבר לא מראה את מי שנכנס.
+- `./dgo forward-auth invite --list` כבר לא מראה את מי שנכנס.
 
 ## כשמשהו לא עובד
 

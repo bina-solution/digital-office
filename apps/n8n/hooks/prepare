@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+#: n8n's own database and role on the platform's sql, where this office does not run n8n's own Postgres
+#
+# prepare — invoked generically by `dgo run` (run_app_hooks) before the stack starts.
+#
+# WHY (DGO-2542, the owner's decision C of DGO-2520). A NEW office runs one Postgres: n8n keeps its database
+# on the office's sql provider (supabase-db) — a database and a role of its own, one server and one backup —
+# instead of a second server of its own. That server is n8n's PART `n8n-postgres` (app.json `parts`); the
+# product's state files name it off, so a new office starts without it, and an office that runs it keeps it
+# (reconcile.py running_parts: and while data/n8n/db holds n8n's database it runs, whatever the state says).
+# The compiler lists the parts an office does not run in .generated/parts.off, and lets the sql provider answer
+# the name `n8n-postgres` there (`when_off.alias`), so n8n, its workflows' Postgres credentials, INDOX's
+# pipeline and apitools reach n8n's database by the same name as before.
+#
+# WHAT IT DOES, where the part is off — and nothing at all where n8n runs its own Postgres:
+#   1. the sql provider's container comes up (it is the first thing the stack needs anyway);
+#   2. the role .env names (POSTGRES_USER) is made, or its password set, when it cannot log in with .env's
+#      POSTGRES_PASSWORD — sent as a SCRAM-SHA-256 VERIFIER computed here, never the password itself (the
+#      server logs DDL: `log_statement = ddl`) — and only a role this hook made: one the server already has for
+#      anything else (`postgres`, `authenticator`, a role of another app) is refused, never taken over;
+#   3. the database .env names (POSTGRES_DB) is made, owned by that role — or found owned by it; one owned by
+#      another role is refused;
+#   4. the role logs in with .env's password, or the hook fails LOUD.
+# The server's own superuser (supabase_admin, over 127.0.0.1 — how platform-base/postgres's hooks reach it) does
+# 2–3: no role is made a member of n8n's, and n8n's role is given nothing beyond its own database. Every value
+# .env holds reaches psql and docker by NAME (an environment variable), never on a command line.
+# Idempotent: a second run finds all of it and changes nothing.
+#
+# A running office's own Postgres is never touched, and no data moves: an office that switches the part off
+# after it ran gets an EMPTY n8n database here — moving one is a dump/restore with a row-count gate, written
+# down in context/private/notes/dgo-2542-new-office-2026-11-25.md and not done by this hook.
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+
+# as compose hands them to n8n: quotes and a trailing comment are not the value
+U="$(read_env_value POSTGRES_USER)"; P="$(read_env_value POSTGRES_PASSWORD)"; D="$(read_env_value POSTGRES_DB)"
+# what marks the role as this hook's own (COMMENT ON ROLE): a role without it is not n8n's to change
+MARK="n8n's own role on the office's sql — made by apps/n8n/hooks/prepare (DGO-2542)"
+
+# NEVER A SWITCH ONTO AN EMPTY DATABASE. The part decides where n8n's database IS; switching it with nothing moved
+# would start n8n on an empty one, with the office's workflows left behind in the other place. Both ways are refused:
+own_db_holds_data() {   # n8n's own Postgres has a database here: its folder holds anything (or cannot be read — a
+  local d="${REPO_ROOT}/data/n8n/db"   # database's own folder, owned by its user), or its volume from before DGO-2019 is there
+  if [ -d "${d}" ]; then
+    [ -n "$(ls -A "${d}" 2>/dev/null)" ] && return 0
+    ls "${d}" >/dev/null 2>&1 || return 0
+  fi
+  docker volume inspect "$(office_project)_postgres_storage" >/dev/null 2>&1
+}
+if ! grep -qx 'n8n-postgres' "${REPO_ROOT}/.generated/parts.off" 2>/dev/null; then
+  # n8n's own Postgres runs here. Refused when it would start EMPTY while n8n's database is on the platform's sql (an
+  # office that began without the part and switched it on): asked only of a running sql provider — never in the way of
+  # an office that has always run its own
+  sqlc="supabase-db-${DN}"
+  if [ -n "${D}" ] && ! own_db_holds_data && running "${sqlc}" \
+     && docker exec "${sqlc}" psql -U postgres -d postgres -tAc 'select datname from pg_database' 2>/dev/null \
+        | tr -d '\r' | grep -qxF "${D}"; then
+    echo "[n8n/prepare] REFUSED: n8n's database ${D} is on the platform's sql (${sqlc}) and n8n's own Postgres would start EMPTY — the state switched the part n8n-postgres on with nothing moved. Moving it is a dump/restore with a row-count gate, not written yet (DGO-2542). Switch it back: ./dgo apps disable n8n-postgres" >&2
+    exit 1
+  fi
+  exit 0
+fi
+if own_db_holds_data; then
+  echo "[n8n/prepare] REFUSED: n8n's own Postgres holds this office's n8n database (data/n8n/db, or the volume postgres_storage), and the state switched the part n8n-postgres off — n8n would start on an EMPTY database on the platform's sql. Moving it is a dump/restore with a row-count gate, not written yet (DGO-2542). Switch it back: ./dgo apps enable n8n-postgres" >&2
+  exit 1
+fi
+
+[ -n "${U}" ] && [ -n "${P}" ] && [ -n "${D}" ] \
+  || { echo "[n8n/prepare] .env names no POSTGRES_USER, POSTGRES_PASSWORD or POSTGRES_DB — n8n's database cannot be made" >&2; exit 1; }
+
+# 1. the sql provider, by the capability n8n requires — never by an app's name
+prov="$(cd "${REPO_ROOT}" && python3 platform/manager/reconcile.py capability-provider --capability sql 2>/dev/null)" \
+  || { echo "[n8n/prepare] no running provider of 'sql' — n8n's database has nowhere to be" >&2; exit 1; }
+svcs="$(cd "${REPO_ROOT}" && python3 platform/manager/reconcile.py compose-services --app "${prov}" 2>/dev/null | tr '\n' ' ')"
+[ -n "${svcs// /}" ] || { echo "[n8n/prepare] ${prov} declares no compose service" >&2; exit 1; }
+# shellcheck disable=SC2086
+dcx up -d --no-deps --wait ${svcs} >/dev/null \
+  || { echo "[n8n/prepare] ${prov} (${svcs% }) did not come up healthy" >&2; exit 1; }
+
+# the role logs in with .env's password: over the container's own network name, so the password is checked
+# (127.0.0.1 is trusted on both servers, and the socket maps a root exec to `postgres` alone)
+logs_in() { PGPASSWORD="${P}" docker exec -e PGPASSWORD "${PG_CONTAINER}" \
+              psql -h "$(docker inspect -f '{{.Config.Hostname}}' "${PG_CONTAINER}")" -U "${U}" -d "${D}" -tAc 'select 1' \
+              >/dev/null 2>&1; }
+# the server's superuser over 127.0.0.1, the values .env holds handed in by name and read as psql variables
+admin() { N8N_DB_USER="${U}" N8N_DB_NAME="${D}" N8N_DB_MARK="${MARK}" docker exec -i \
+            -e N8N_DB_USER -e N8N_DB_NAME -e N8N_DB_MARK -e N8N_DB_VERIFIER "${PG_CONTAINER}" \
+            psql -h 127.0.0.1 -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -q -tA "$@"; }
+
+# 2–3, first: is the role this hook's own, and the database its? Anything else of the same name is not n8n's
+# to change — a role the server has for itself or for another app keeps its password and its rights.
+seen="$(admin <<'SQL' | tr -d '\r'
+\getenv n8n_user N8N_DB_USER
+\getenv n8n_db N8N_DB_NAME
+\getenv n8n_mark N8N_DB_MARK
+SELECT coalesce((SELECT CASE WHEN shobj_description(oid, 'pg_authid') = :'n8n_mark' THEN 'ours' ELSE 'foreign' END
+                   FROM pg_roles WHERE rolname = :'n8n_user'), 'none')
+       || ' ' ||
+       coalesce((SELECT CASE WHEN pg_get_userbyid(datdba) = :'n8n_user' THEN 'ours' ELSE 'foreign' END
+                   FROM pg_database WHERE datname = :'n8n_db'), 'none');
+SQL
+)" || { echo "[n8n/prepare] could not ask ${PG_CONTAINER} about n8n's role and database" >&2; exit 1; }
+case "${seen}" in
+  "foreign "*) echo "[n8n/prepare] REFUSED: ${PG_CONTAINER} already has a role named ${U}, and not one this hook made — it is the server's own or another app's, and its password is not n8n's to set. Name n8n's own in .env (POSTGRES_USER)." >&2; exit 1 ;;
+  *" foreign") echo "[n8n/prepare] REFUSED: ${PG_CONTAINER} already has a database named ${D}, owned by another role than ${U} — it is not n8n's to use. Name n8n's own in .env (POSTGRES_DB)." >&2; exit 1 ;;
+  "ours ours"|"none none"|"ours none") ;;
+  *) echo "[n8n/prepare] could not tell whose ${U} and ${D} are on ${PG_CONTAINER} (${seen:-no answer})" >&2; exit 1 ;;
+esac
+[ "${seen}" = "ours ours" ] && logs_in && exit 0
+
+# 2. the verifier, as the server would store it (RFC 7677; PostgreSQL's 4096 iterations, a random salt)
+N8N_DB_VERIFIER="$(N8N_DB_PW="${P}" python3 -c '
+import base64, hashlib, hmac, os, unicodedata
+pw = os.environ["N8N_DB_PW"]
+pw = (pw if pw.isascii() else unicodedata.normalize("NFKC", pw)).encode("utf-8")
+salt, it = os.urandom(16), 4096
+salted = hashlib.pbkdf2_hmac("sha256", pw, salt, it)
+client = hmac.new(salted, b"Client Key", hashlib.sha256).digest()
+server = hmac.new(salted, b"Server Key", hashlib.sha256).digest()
+b64 = lambda b: base64.b64encode(b).decode()
+print(f"SCRAM-SHA-256${it}:{b64(salt)}${b64(hashlib.sha256(client).digest())}:{b64(server)}")
+')"
+export N8N_DB_VERIFIER
+
+# 2–3. psql variables and format(%I, %L): nothing .env holds is ever spliced into SQL text. The role, its mark and its
+# password in ONE transaction: a run stopped between them would leave a role without the mark, which every later run
+# refuses as another's. CREATE DATABASE cannot run inside one; it comes after, and a run stopped before it finds the
+# role its own and makes the database the next time.
+admin >/dev/null <<'SQL' || { echo "[n8n/prepare] could not make n8n's role and database on ${PG_CONTAINER}" >&2; exit 1; }
+\getenv n8n_user N8N_DB_USER
+\getenv n8n_db N8N_DB_NAME
+\getenv n8n_mark N8N_DB_MARK
+\getenv n8n_verifier N8N_DB_VERIFIER
+BEGIN;
+SELECT format('CREATE ROLE %I LOGIN', :'n8n_user') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'n8n_user') \gexec
+SELECT format('COMMENT ON ROLE %I IS %L', :'n8n_user', :'n8n_mark') \gexec
+SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'n8n_user', :'n8n_verifier') \gexec
+COMMIT;
+SELECT format('CREATE DATABASE %I OWNER %I', :'n8n_db', :'n8n_user') WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'n8n_db') \gexec
+SQL
+unset N8N_DB_VERIFIER
+
+# 4. proven, or loud
+logs_in || { echo "[n8n/prepare] ${U} still cannot log in to ${D} on ${PG_CONTAINER} with .env's password" >&2; exit 1; }
+echo "[n8n/prepare] n8n's database ${D} (role ${U}) is ready on ${PG_CONTAINER} — the office's sql, not a Postgres of n8n's own"

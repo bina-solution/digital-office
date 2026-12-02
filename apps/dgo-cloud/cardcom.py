@@ -1,6 +1,6 @@
 """dgo-cloud.cardcom — the shekel rail: Cardcom API v11, plain HTTP (DGO-1893).
 
-The spec is Cardcom's own swagger (research_notes/DGO cloud 2026-11-15/cardcom-v11-swagger.json) and its knowledge base:
+The spec is Cardcom's own swagger (context/private/research/DGO cloud 2026-11-15/cardcom-v11-swagger.json) and its knowledge base:
   LowProfile/Create        the hosted payment page. `ChargeAndCreateToken` charges the first month and returns a card
                            token; a `Document` asks Cardcom to issue the tax invoice/receipt and mail it.
   LowProfile/GetLpResult   THE ONLY TRUTH about a page. The return to our site and the webhook are triggers: a

@@ -2,8 +2,8 @@
 # host-power.sh — a laptop that runs an office stays on, stays cool, and comes back by itself (DGO-1750).
 #
 #   bash scripts/host-power.sh status [--machine]   # what this host does now: sleep, lid, heat, panic, watchdog, wake
-#   ./bbox host-power install                       # declare it on the host (host policy; gets root itself: as-host-root.sh)
-#   ./bbox host-power uninstall                     # take it off again
+#   ./dgo host-power install                       # declare it on the host (host policy; gets root itself: as-host-root.sh)
+#   ./dgo host-power uninstall                     # take it off again
 #   host-power.sh guard [--once]                    # the heat guard itself — run by its unit, as root
 #
 # WHY. The Dell (portable-ubuntu, i7-5500U, Ubuntu 26.04) powered off again and again with nothing in its journal:
@@ -119,7 +119,7 @@ guard() {
 render() {   # render <path>: the content declared for that file
   case "$1" in
     "/etc/systemd/system/${UNIT}.service") cat <<EOF
-# DGO-1750 — written by \`bbox host-power install\` (scripts/host-power.sh); removed by \`bbox host-power uninstall\`.
+# DGO-1750 — written by \`dgo host-power install\` (scripts/host-power.sh); removed by \`dgo host-power uninstall\`.
 [Unit]
 Description=DGO heat guard: no turbo, a CPU ceiling that falls as the laptop warms, the wake alarm kept
 # before the engine: the kernel turns turbo back on at every boot, and the office's start is the hottest minute
@@ -140,27 +140,27 @@ WantedBy=multi-user.target
 EOF
     ;;
     /etc/sysctl.d/90-dgo-recover.conf) cat <<'EOF'
-# DGO-1750 — a frozen or panicked kernel restarts the machine instead of sitting dead (bbox host-power).
+# DGO-1750 — a frozen or panicked kernel restarts the machine instead of sitting dead (dgo host-power).
 kernel.panic = 10
 kernel.softlockup_panic = 1
 kernel.hardlockup_panic = 1
 EOF
     ;;
     /etc/modules-load.d/dgo-watchdog.conf) cat <<'EOF'
-# DGO-1750 — the chipset's hardware watchdog (bbox host-power). Ubuntu blacklists it, so the heat guard's unit
+# DGO-1750 — the chipset's hardware watchdog (dgo host-power). Ubuntu blacklists it, so the heat guard's unit
 # also loads it by name at every start; this line is for a distribution that does not.
 iTCO_wdt
 EOF
     ;;
     /etc/systemd/system.conf.d/90-dgo-watchdog.conf) cat <<'EOF'
-# DGO-1750 — systemd feeds the hardware watchdog; a host that stops feeding it is reset (bbox host-power).
+# DGO-1750 — systemd feeds the hardware watchdog; a host that stops feeding it is reset (dgo host-power).
 [Manager]
 RuntimeWatchdogSec=30s
 RebootWatchdogSec=2min
 EOF
     ;;
     "${LOGIND}") cat <<'EOF'
-# DGO-1750 — an office never sleeps by itself: the lid and idleness are ignored (bbox host-power).
+# DGO-1750 — an office never sleeps by itself: the lid and idleness are ignored (dgo host-power).
 [Login]
 HandleLidSwitch=ignore
 HandleLidSwitchExternalPower=ignore
@@ -193,7 +193,7 @@ install_files() {   # writes every declared file under ROOT; records and prints 
 changed() { local c; for c in "${CHANGED[@]+"${CHANGED[@]}"}"; do [ "$c" = "$1" ] && return 0; done; return 1; }
 
 install() {
-  [ -n "${ROOT}" ] || [ "$(id -u)" = 0 ] || die "this writes host policy and needs root: ./bbox host-power install gets it itself (sudo, or this host's docker engine)"
+  [ -n "${ROOT}" ] || [ "$(id -u)" = 0 ] || die "this writes host policy and needs root: ./dgo host-power install gets it itself (sudo, or this host's docker engine)"
   laptop || [ "${HOST_POWER_FORCE:-}" = 1 ] || die "no battery here: not a laptop (HOST_POWER_FORCE=1 to declare it anyway)"
   [ -d "${ROOT}${PSTATE}" ] || say "no intel_pstate on this host: the heat ceiling cannot be set here (the rest is declared)"
   install_files || die "a file could not be written"
@@ -215,12 +215,12 @@ install() {
   else
     systemctl start "${UNIT}.service" || die "${UNIT}.service did not start: journalctl -u ${UNIT}"
   fi
-  say "installed. Undo: ./bbox host-power uninstall"
+  say "installed. Undo: ./dgo host-power uninstall"
   status
 }
 
 uninstall() {
-  [ -n "${ROOT}" ] || [ "$(id -u)" = 0 ] || die "this removes host policy and needs root: ./bbox host-power uninstall gets it itself"
+  [ -n "${ROOT}" ] || [ "$(id -u)" = 0 ] || die "this removes host policy and needs root: ./dgo host-power uninstall gets it itself"
   [ -n "${ROOT}" ] || systemctl disable --now "${UNIT}.service" >/dev/null 2>&1 || true
   clear_alarm
   local f
@@ -262,7 +262,7 @@ status() {
   [ -f "${ROOT}/etc/sysctl.d/90-dgo-recover.conf" ] || bad=1
   [ "${wd}" != absent ] || bad=1
   if [ "${bad}" = 0 ]; then say "this laptop stays on, cool, and comes back by itself"
-  else say "not all of it is in place — fix: ./bbox host-power install (it gets root itself)"; fi
+  else say "not all of it is in place — fix: ./dgo host-power install (it gets root itself)"; fi
   return "${bad}"
 }
 

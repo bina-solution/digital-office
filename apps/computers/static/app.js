@@ -392,9 +392,12 @@ async function pulse() {
 function herdRow(c) {
   const h = S.hd[c.where] || {}, d = h.ov, ssh = sshOf(c.where);
   const answering = Boolean(d) && !h.err;
-  const meter = (label, v, sub) => `<div class="hcell"><div class="k">${label}</div>` +
-    (v == null || !answering ? '<div class="v muted">—</div>' : `<div class="v"><span class="num">${pct(v)}</span>${sub ? `<span class="small muted nw"> ${sub}</span>` : ""}</div>${bar(v)}`) + "</div>";
-  const disk = d && d.storage && d.storage.root;
+  const meter = (label, v, sub, under) => `<div class="hcell"><div class="k">${label}</div>` +
+    (v == null || !answering ? '<div class="v muted">—</div>' : `<div class="v"><span class="num">${pct(v)}</span>${sub ? `<span class="small muted nw"> ${sub}</span>` : ""}</div>${bar(v)}${under || ""}`) + "</div>";
+  // On WSL the disk that fills is the Windows drive its virtual disk and swap are files on (machine's storage.windows),
+  // and memory is not full until swap is: the HP read «81%, 16%» while swap was 94% and C: 91% (group msgs 2308, 2300)
+  const disk = d && d.storage && (d.storage.windows || d.storage.root);
+  const swap = d && d.memory && d.memory.swap_total ? Math.round(d.memory.swap_used * 100 / d.memory.swap_total) : null;
   const dk = (d && d.docker) || {};
   const k = h.sum && h.sum.kpi;
   const net = !k ? `<div class="v muted" title="${esc(h.sumErr || "")}">${c.gives && c.gives.security === false ? "אין אבטחה" : "—"}</div>`
@@ -408,8 +411,9 @@ function herdRow(c) {
     <div class="hname"><div class="ht"><b>${esc(c.label)}</b>${c.local ? '<span class="pill ok">הלשכה הזאת</span>' : `<span class="pill unset" title="לשכה ${esc(c.office)}">לשכה מקושרת</span>`}${state}</div>
       <div class="small muted"${d ? ` title="${esc(d.host.hostname)} · ${esc(d.host.os)}"` : ""}>${c.local ? "המחשב שמריץ את הלשכה" : `לשכה ${esc(c.office)}`}</div></div>
     ${meter("מעבד", d ? d.cpu.percent : null, d && d.cpu.cores ? `<span class="num">${d.cpu.cores}</span> ליבות` : "")}
-    ${meter("זיכרון", d ? d.memory.percent : null, d ? `<span class="num">${bytes(d.memory.total)}</span>` : "")}
-    ${meter("דיסק", disk ? disk.percent : null, disk ? `<span class="num">${bytes(disk.free)}</span> פנוי` : "")}
+    ${meter("זיכרון", d ? d.memory.percent : null, d ? `<span class="num">${bytes(d.memory.total)}</span>` : "",
+      swap == null ? "" : `<div class="small nw ${swap >= 90 ? "bad-t" : swap >= 75 ? "warn-t" : "muted"}">swap <span class="num">${swap}%</span></div>`)}
+    ${meter(disk && disk.label ? `דיסק ${esc(disk.label)}` : "דיסק", disk ? disk.percent : null, disk ? `<span class="num">${bytes(disk.free)}</span> פנוי` : "")}
     <div class="hcell"><div class="k">מכולות</div>${answering ? `<div class="v"><span class="num">${dk.containers_running || 0}/${dk.containers_total || 0}</span></div>` +
       `<div class="small ${dk.containers_unhealthy ? "bad-t" : "muted"} nw">${dk.containers_unhealthy ? `${dk.containers_unhealthy} לא תקינות` : "כולן תקינות"}</div>` : '<div class="v muted">—</div>'}</div>
     <div class="hcell"><div class="k">רשת · יממה</div>${net}</div>
@@ -682,7 +686,7 @@ function closeModal(id) { $(id).classList.add("hidden"); }
    — and the shell mirrors whatever this page's URL says, so nothing here talks to the console. One
    screen of this app is worth an address: a MACHINE. "Look at this machine" — its command box, or
    the key it is still waiting for — is what a person sends to a colleague, and the fleet table is
-   `/`. See ai/context/build-your-first-app.md § "the address is the state". */
+   `/`. See context/dgo/build-your-first-app.md § "the address is the state". */
 const MOUNT = new URL(document.baseURI).pathname.replace(/\/+$/, "");   // "" or "/a/computers"
 const routeOf = () => {
   const p = location.pathname;

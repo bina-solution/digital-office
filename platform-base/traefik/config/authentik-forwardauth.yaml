@@ -5,12 +5,12 @@
 ##
 ## When this middleware was defined by labels, it existed only while traefik's docker snapshot
 ## contained the authentik-server container. Any moment it did not — a recreate, a decorated
-## duplicate left by an interrupted `bbox run`, a reload racing a container event — traefik could not
+## duplicate left by an interrupted `dgo run`, a reload racing a container event — traefik could not
 ## resolve `authentik@docker`, and traefik's response to an unresolvable middleware is to DISCARD THE
 ## WHOLE ROUTER. A discarded router means the host does not exist, so all 14 SSO-gated hosts served a
 ## bare `404 page not found` while the stack reported itself healthy. Measured 2026-07-30: 3,718
 ## router rejections across ~30 minutes of container churn, every gated surface dark, nothing in
-## `bbox status` showing it.
+## `dgo status` showing it.
 ##
 ## Defined here, it is part of traefik's static-ish dynamic config and ALWAYS exists. Routers are
 ## never discarded. If authentik itself is down or still starting, the forwardAuth call fails and the

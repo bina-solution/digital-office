@@ -25,7 +25,7 @@ name: sim-build
 # ON THE DELL'S RUNNER, WHEN ASKED (the king, DGO-2123): GitHub's runners take no job while billing is stopped, the
 # MacBook builds nothing, the HP's C: is full, and the Dell's host runs nothing a session starts — its self-hosted
 # runner, an office app, is the one route there. One job at a time, under the runner's CPU and memory ceilings
-# (ops/prejob_waitfree.sh holds it while the machine is hot or short), recorded in the runner's own job log. Asked, not
+# (apps/ci-runner/prejob.sh holds it while the machine is hot or short), recorded in the runner's own job log. Asked, not
 # automatic: a push to an office branch whose head commit's message says «Sim: run» (anywhere in it), or a hand-run.
 # «Sim: run» runs the desktop flow suites; «Sim: run all» adds the phone suites and the ui-map, for a quiet gap;
 # «Sim: run desktop|phone|map» names phases; a hand-run runs all (the king, 2026-11-20). On the one runner, a
@@ -73,11 +73,11 @@ jobs:
     permissions:
       contents: read
       actions: write   # scripts/ci/step-aside: whether a version's proof is waiting, and the cancel of this run
-    timeout-minutes: 105   # 60 for the build and the suites + up to 45 that ops/prejob_waitfree.sh may hold it
+    timeout-minutes: 105   # 60 for the build and the suites + up to 45 that apps/ci-runner/prejob.sh may hold it
     steps:
       # A VERSION'S PROOF GOES FIRST (the header): asked at this first step only, its run cancelled in seconds while a
       # proof of dgo-stable waits, and asked again by that proof's re-ask
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/dgo-stable'
         with:
           fetch-depth: 1
@@ -92,15 +92,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .step-aside/scripts/ci/step-aside && rm -rf .step-aside
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
 
@@ -172,7 +172,7 @@ jobs:
         # success() skipped this on 44816690292, whose build and verify had passed)
         if: always() && steps.build.outcome == 'success'
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: platform-sim
           path: digital-office/platform-sim.html
@@ -181,7 +181,7 @@ jobs:
       - name: Keep the verdicts (always)
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sim-verdicts
           path: |

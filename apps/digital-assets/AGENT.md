@@ -27,7 +27,7 @@ curl -s http://digital-assets:8985/api/slots/media.teaser.teaser-drip
 # put media you MADE into its unit's gallery (a draft, marked as yours). svg | data_base64+mime | text | url
 curl -s -X POST http://digital-assets:8985/api/media -H 'content-type: application/json' -H 'x-actor: agent:azaria' \
   -d '{"slot":"media.teaser.teaser-drip","title":"טיזר יום 1","data_base64":"iVBOR…","mime":"image/png","author":"עזריה"}'
-# no slot → it lands in `media.inbox` ("מדיה שטרם שובצה") for the owner to place
+# no slot → it lands in `media.inbox` ("מדיה שטרם שובצה") until it is placed
 
 # post media to channels (channel ids: facebook instagram x youtube github discord whatsapp …)
 curl -s -X POST http://digital-assets:8985/api/posts -H 'content-type: application/json' -H 'x-actor: agent:azaria' \

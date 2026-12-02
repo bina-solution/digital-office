@@ -1,6 +1,6 @@
 ---
 title: Install on Windows
-description: Bring an office up on Windows — WSL, git clone, bbox.cmd install windows and bbox.cmd run. The office runs inside WSL with its own Docker, not with Docker Desktop.
+description: Bring an office up on Windows — WSL, git clone, dgo.cmd install windows and dgo.cmd run. The office runs inside WSL with its own Docker, not with Docker Desktop.
 ---
 
 ## Why
@@ -33,7 +33,7 @@ This is the only way to run the office on Windows.
 2. Prepare WSL for the office:
 
    ```
-   bbox.cmd install windows
+   dgo.cmd install windows
    ```
 
    The command prepares WSL and installs `git` and Docker inside it. It may ask for `wsl --shutdown` and a second run of itself.
@@ -43,23 +43,23 @@ This is the only way to run the office on Windows.
 4. Bring the office up:
 
    ```
-   bbox.cmd run
+   dgo.cmd run
    ```
 
-   `bbox.cmd` passes the command to the `bbox` inside WSL's `Ubuntu` distribution, on exactly the same folder. There is no second copy to keep in sync.
+   `dgo.cmd` passes the command to the `bbox` inside WSL's `Ubuntu` distribution, on exactly the same folder. There is no second copy to keep in sync.
    On `run` it also registers a scheduled task in Windows (Task Scheduler) that keeps WSL awake, so the office comes back by itself after a restart.
 
 ## How to check it worked
 
 ```
-bbox.cmd status
+dgo.cmd status
 ```
 
 WSL2 forwards `localhost`, so the edge inside WSL answers the Windows browser directly. If the addresses in `.env` are `*.localhost`, open `console.localhost`.
 
 > TODO-product: the address of a Windows office. The template `.env.ex` derives `console.<slug>.digital-office.co.il`, not `*.localhost`, and no source says how a Windows office without a domain opens in the browser.
 
-![A CMD window with bbox.cmd run halfway through](TODO-shot: a CMD window on Windows, bbox.cmd run halfway through; light theme)
+![A CMD window with dgo.cmd run halfway through](TODO-shot: a CMD window on Windows, dgo.cmd run halfway through; light theme)
 
 ## If something does not work
 
@@ -72,9 +72,9 @@ In WSL's usual network mode (NAT), nothing on the network reaches the office. It
 For another office to call it, you need the `mirrored` network mode, on Windows 11 22H2 or later:
 
 ```
-bbox.cmd dialable -Check
-bbox.cmd dialable
-bbox.cmd dialable -Undo
+dgo.cmd dialable -Check
+dgo.cmd dialable
+dgo.cmd dialable -Undo
 ```
 
 The first only reads. The second explains what it will do and asks for a typed `YES`. The third returns the previous mode. The switch restarts WSL.

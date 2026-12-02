@@ -9,7 +9,7 @@ One selector then leaked into a proposed generic action API. If copied into runt
 or tests, that accident would quietly turn a general browser into a site adapter.
 
 The report and observable ledger are immutable incident evidence and intentionally not scanned.
-This gate covers the operative surfaces: the Browser42 app, custom agent, CLI guide, bbox entry
+This gate covers the operative surfaces: the Browser42 app, custom agent, CLI guide, dgo entry
 points, and Browser42-named scripts. Add new incident markers when a fixture is introduced; do not
 add allow-list exceptions to executable surfaces.
 """
@@ -23,9 +23,9 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[2]
 EXACT_FILES = (
     ".github/agents/browser42.agent.md",
-    "ai/context/browser42-cli.md",
-    "bbox",
-    "bbox.cmd",
+    "context/dgo/browser42-cli.md",
+    "dgo",
+    "dgo.cmd",
 )
 INCIDENT_MARKERS = (
     ("historical publisher name", re.compile(r"(?<![a-z0-9])ma" r"ko(?![a-z0-9])", re.I)),

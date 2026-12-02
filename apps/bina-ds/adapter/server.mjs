@@ -1,4 +1,4 @@
-// bina-ds adapter — the `agent.v1` contract (ai/context/agent-contract.md) served over the DeepSeek
+// bina-ds adapter — the `agent.v1` contract (context/dgo/agent-contract.md) served over the DeepSeek
 // Harness running in this same container, plus the office timeline's lane.
 //
 // The harness speaks its own RPC: POST /api/<namespace>/<method> with
@@ -12,19 +12,19 @@
 //
 // Reach: the container publishes this port on the docker HOST's loopback only
 // (127.0.0.1:${BINA_DS_AGENT_PORT} in docker-compose.yml). On the macOS engine Lima forwards a guest
-// loopback port to the Mac's loopback, so `bbox agent` on any host talks to 127.0.0.1 directly: no
+// loopback port to the Mac's loopback, so `dgo agent` on any host talks to 127.0.0.1 directly: no
 // edge, no DNS, no process spawned per call. Nothing else is reachable this way.
 //
 // Auth, both hops: callers present the office's action token (Bearer) to this server; this server
 // presents the same token to the harness, which customize.sh taught to accept it. The token is
 // minted by entrypoint.sh into the volume and never leaves the container except through the
-// operator's own `bbox agent login` (which reads it via the engine — the same trust as docker).
+// operator's own `dgo agent login` (which reads it via the engine — the same trust as docker).
 import { createServer } from "node:http";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import path from "node:path";
 import { createUi } from "./ui.mjs";
+import { createEngines } from "./engine.mjs";
 
 const PORT = Number(process.env.BINA_DS_ADAPTER_PORT || 3081);
 // The harness listens on ONE address since 0.2.x — the container's own (entrypoint.sh, DSH_BIND_HOST).
@@ -206,6 +206,7 @@ class Live {
       const cur = this.entry(item.sessionId);
       cur.projections = { asOfSeq: item.seq, values: { ...cur.projections.values, [item.key]: item.value } };
       cur.updatedAt = Date.now();
+      if (item.key === "conversationContinuation" && item.value) goOnAfterFailure(item.sessionId);
     } else if (item.type === "queue") { this.entry(item.sessionId).queueItems = item.items; }
     else if (item.type === "jobs") { this.entry(item.sessionId).jobs = item.jobs; }
   }
@@ -216,7 +217,6 @@ class Live {
   refreshList(force = false) {
     if (this.listPending) return this.listPending;
     if (!force && Date.now() - this.listAt < LIST_REFRESH_MS) return Promise.resolve();
-    const asked = Date.now();
     this.listPending = rpc("session/list", { _request: {} }, 600000).then((v) => {
       for (const s of v?.items || []) {
         const cur = this.entry(s.sessionId);
@@ -224,7 +224,6 @@ class Live {
         this.mergeProjections(cur, s.projections);
       }
       this.listAt = Date.now();
-      this.listFrom = asked;          // the moment the list describes (DGO-582: the seder's watch reads only a fresh one)
     }, () => {}).finally(() => { this.listPending = null; });
     return this.listPending;
   }
@@ -244,6 +243,32 @@ class Live {
 }
 const live = new Live();
 const rawSessions = (fresh = false) => live.sessions(fresh);
+
+// ── a failed turn goes on by itself, once (DGO-2758, msg 2612) ───────────────────
+// The harness retries a failed model call five times inside the turn (~18 s in all), then ends the turn and
+// offers to continue it (`conversationContinuation`). When the turn died on a PASSING failure — the network,
+// the provider's server, a timeout, the office vault — it is continued here, once, a few seconds later: the
+// owner's turn 3 failed on one 500 from the vault, which answered again a second later, and the screen said
+// only «התור נכשל». Once per failed turn (its turn.end), never for a refusal (a key, a quota, a request the
+// provider rejects), never past anything that happened since, and in this one process that every screen reads,
+// so two open screens never continue it twice.
+const PASSING = new Set(["TRANSPORT", "SERVER", "TIMEOUT", "RATE_LIMIT", "EMPTY_RESPONSE"]);
+const wentOn = new Set();
+function goOnAfterFailure(id) {
+  setTimeout(async () => {
+    try {
+      const events = await snapshotEvents(id, 40);
+      const at = events.findLastIndex((e) => e.type === "turn.end");
+      const end = events[at], err = end?.reason?.kind === "error" ? end.reason.error : null;
+      if (!err || !PASSING.has(err.code) || wentOn.has(`${id}:${end.seq}`)) return;
+      if (events.slice(at + 1).some((e) => e.type === "turn.start" || e.type === "user")) return;
+      if (!live.items.get(id)?.projections?.values?.conversationContinuation) return;
+      wentOn.add(`${id}:${end.seq}`);
+      await rpc("session/prompt", { request: { requestId: randomUUID(), sessionId: id, mode: "queue", content: [] } });
+      console.error(`bina-ds: ${id} — the turn that failed (${err.code}: ${String(err.message || "").slice(0, 200)}) goes on by itself`);
+    } catch (e) { console.error(`bina-ds: ${id} — could not continue the failed turn: ${e.message}`); }
+  }, 4000).unref?.();
+}
 async function listSessions(fresh) { return (await live.sessions(fresh)).map(summary); }
 
 // Which conversations the person archived: the harness's Workspace registry holds it, and its follow stream
@@ -268,12 +293,16 @@ class Shelf {
 }
 const shelf = new Shelf();
 
+// agent.v1 on the office's DEFAULT engine — Azaria's own, or the office's Claude app (engine.mjs; msgs 1895/1915)
+const engines = createEngines();
+
 // עזריה's own screen: one list of Azaria's and Claude's conversations (ui.mjs, ../web/). EXU-64.
 const ui = createUi({ listSessions, snapshotEvents: (id, limit) => snapshotEvents(id, limit), prompt, rpc,
                       refreshList: (force) => live.refreshList(force), office: OFFICE,
                       archived: () => { shelf.ensure(); return shelf.archived; },
                       setArchived: (ids) => { shelf.archived = new Set(ids || []); },
-                      follow: (res, id, q) => follow(res, id, q), upload: uploadTo });
+                      follow: (res, id, q) => follow(res, id, q), upload: uploadTo,
+                      officeEngine: () => engines.current() });
 
 // a file or an image the person attached, handed to the harness for a session → its receipt (rc.3 takes a
 // prompt's file parts by receipt; an image's receipt enters the message as that image)
@@ -369,7 +398,7 @@ function normalize(ev) {
       out.push({ ...base, type: "tool.result", id: m.source?.callId || d.callId || null, ok: !isErr, text: blocksText(blocks) });
       break;
     }
-    case "llm/retry": out.push({ ...base, type: "retry", provider: d.provider, reason: d.reason || d.failure?.message || null }); break;
+    case "llm/retry": out.push({ ...base, type: "retry", provider: d.provider, reason: d.reason || d.failure?.message || null, attempt: d.retry ?? null, of: d.maxRetries ?? null }); break;
     case "llm/retry-started": out.push({ ...base, type: "retry.start", attempt: d.retry }); break;
     case "agent/inbox/spliced": {
       // inserted = a steer or queued message reached the agent; an empty splice is the inbox being
@@ -429,193 +458,20 @@ function sse(res) {
   return { send, close: () => { clearInterval(keep); try { res.end(); } catch {} } };
 }
 
-// ── the seder door (DGO-562) ────────────────────────────────────────────────────────────────────
-// The office's clock is an n8n workflow DECLARED in apps/bina-ds/blueprint/n8n/ and imported into the
-// office's own n8n. n8n holds no credential — and must not: the agent token can list, read and drive
-// every conversation. So the app owns ONE narrow door for the clock to call, and it is this: start one
-// work cycle (a סדר).
-//
-// CORRECTED 2026-10-14, because the comment here said the opposite of what the code does: this door
-// does NOT refuse a second cycle on the same day. The day's budget is the bound (each cycle is told
-// the day's grant and reads its own spend), and the plan says which fire of the day this is — that is
-// the whole bound, and it is deliberate. The old text promised a guard that was never implemented,
-// which is how a door can look protected while a probe walks straight through it.
-const SEDER_CYCLES = { shacharit: "שחרית", mincha: "מנחה", arvit: "ערבית" };
-// WHO MAY START ONE. The clock's own name, sent as `{"by": …}` in the body — the value both the
-// declared workflow and this file carry, and the thing that makes a cycle deliberate rather than the
-// side effect of a probe. See the route for what it refuses, and why it refuses it in words.
-const SEDER_DRIVER = "bina-seder";
-const sederFile = () => `${process.env.DSH_HOME || "/data/dsh"}/seder.json`;
-
-// ── the routine's own folder: «שגרת עזריה» (2026-10-14) ─────────────────────────────────────────
-// The owner, looking at the sidebar: «אני רוצה שכל השיחות של מחזור היום יופיעו תחת תקייה "שגרת עזריה"
-// … ואין להריץ את זה ישירות כמובן הכל צריך להיות מופעל בטבעיות לתוך התקייה הרצוייה». A folder in this
-// UI is a WORKSPACE, and a workspace is a directory — the harness groups a session under it only when
-// the session's own recorded cwd resolves to that directory (attach validates it, and a session
-// belongs to one workspace). So the routine gets a home of its own, and the door — not a human, not a
-// cleanup script — is what puts every cycle inside it: ensure the record, name it, create the session
-// with its id. The path is the day folders' own root: the day page, the instruction and the sessions
-// list all live there, so the folder the owner sees is also the folder the routine really works in.
-const SEDER_HOME = process.env.BINA_DS_SEDER_HOME || `${OFFICE}/data/bina-ds/sedarim`;
-const SEDER_WORKSPACE_TITLE = "שגרת עזריה";
-
-/** The routine workspace's id, creating and naming it when it is not there yet (idempotent). */
-async function sederWorkspaceId() {
-  const made = await rpc("workspace/create", { request: { path: SEDER_HOME } });
-  const ws = made && made.workspace;
-  if (!ws || !ws.workspaceId) return undefined;
-  if (ws.title !== SEDER_WORKSPACE_TITLE) {
-    await rpc("workspace/rename", { request: { workspaceId: ws.workspaceId, title: SEDER_WORKSPACE_TITLE } })
-      .catch(() => { /* the folder is there; its name is cosmetic and the next cycle retries */ });
-  }
-  return ws.workspaceId;
-}
-
-/**
- * What the door remembers: EVERY cycle it has opened — a list, not a slot.
- *
- * THERE IS NO SUCH THING AS A שחרית SLOT. The owner, 2026-10-14: «אין דבר כזה חריץ של שחרית, הפעלה
- * אוטומטית צריכה לעבוד כשלעצמה… יכול להיות ימים שאני אריץ גם 100 פעמים את מחזור היום כדי להעלות את
- * קצב הפיתוח, לכן זה צריך עדיין לרוץ ולהתחשב רק בתקציב היומי». So the once-per-cycle-per-day refusal is
- * gone: a call opens a cycle, always. The count that matters is the DAY'S BUDGET, which lives in
- * `data/bina-ds/sedarim/<day>/תקציב.json` and is handed to the cycle in its brief — the cycle reads
- * the day's spend itself (`ledger.mjs --line`) and works inside it.
- */
-function sederState() {
-  try {
-    const raw = JSON.parse(readFileSync(sederFile(), "utf8"));
-    if (Array.isArray(raw)) return { fires: raw };
-    return raw && Array.isArray(raw.fires) ? raw : { fires: [] };
-  } catch {
-    return { fires: [] };
-  }
-}
-
-/** The record written whole or not at all: a temporary file renamed over it. The watch writes it around
- *  restarts, and a write cut by one left broken JSON, which sederState reads as no fires at all. */
-function sederWrite(fires) {
-  const file = sederFile(), part = `${file}.${process.pid}.part`;
-  writeFileSync(part, JSON.stringify({ fires: fires.slice(-200) }, null, 1));
-  renameSync(part, file);
-}
-
-function sederKeep(state, entry) {
-  state.fires.push(entry);
-  const kept = { fires: state.fires.slice(-200) };
-  try { sederWrite(kept.fires); } catch { /* the cycle still opened */ }
-  return kept;
-}
-
-/** The day's grant, in shekels — what the owner put on the day, or the office default of ₪1. */
-function sederGrant(day) {
-  try {
-    const file = path.join(OFFICE, "data/bina-ds/sedarim", day, "תקציב.json");
-    const grant = Number(JSON.parse(readFileSync(file, "utf8")).grant);
-    if (Number.isFinite(grant) && grant > 0) return grant;
-  } catch { /* no grant written for this day */ }
-  return 1;
-}
-
-/** The notice centre, best effort — the same door this app already uses for its boot notice. Each
- *  notice carries its OWN source_id: the centre dedupes on (source, source_id) and a known row only
- *  resurfaces when meta.count grows, so the constant «seder-door» it used to send made every cycle's
- *  notice after the first fold silently into the first one (DGO-582: «ואיש לא ידע»). */
-function notifyOffice(title, body, link, { id, level } = {}) {
-  // an info notice («סדר … נפתח») is a record, nothing to act on: `state: log` writes it read (DGO-2111 — 34 of
-  // vps1's 188 unread rows were the clock's openings); a warning («לא נסגר», «נעצר») stays news
-  const lvl = level || "info";
-  const payload = JSON.stringify({ source: "bina-ds", source_id: `seder-door:${id || Date.now()}`, level: lvl,
-    title, body, ...(link ? { link } : {}), ...(lvl === "info" ? { meta: { state: "log" } } : {}) });
-  fetch(process.env.BINA_DS_NOTIFY_URL || "http://notifications:8977/api/notifications", {
-    method: "POST", headers: { "content-type": "application/json" }, body: payload, signal: AbortSignal.timeout(8000),
-  }).catch(() => {});
-}
-
-// THE DAY'S PAGE, WRITTEN BY THE DOOR (DGO-562). The owner asked the direct question — «זה בטוח יווצר
-// בתקייה חדשה?» — and "the session will do it if it follows the skill" is not an answer to "certain".
-// So the folder is created the moment a cycle opens, by the same call that opens it: one folder per
-// day, with the day's index, the machine-readable list, and the cycle's own page. The balance is added
-// later by the session (step תיעוד) — it is the only part that needs the cycle to have finished.
-function sederDayPage(entry) {
-  const dir = path.join(OFFICE, "data/bina-ds/sedarim", entry.day);
-  try {
-    mkdirSync(dir, { recursive: true });
-    const listFile = path.join(dir, "sessions.json");
-    let rows = [];
-    try { rows = JSON.parse(readFileSync(listFile, "utf8")); } catch { rows = []; }
-    rows = Array.isArray(rows) ? rows.filter((r) => r && r.session !== entry.session) : [];
-    rows.push(entry);
-    rows.sort((a, b) => String(a.at).localeCompare(String(b.at)));
-    writeFileSync(listFile, JSON.stringify(rows, null, 1));
-    const index = [
-      `# סדרים · ${entry.day}`, "",
-      "| שעה | סדר | שיחה | קישור |", "|---|---|---|---|",
-      ...rows.map((r) => `| ${r.at} | ${r.name} | \`${String(r.session).slice(0, 20)}…\` | [פתח](${r.link}) |`),
-      "", "## מאזן היום", "", "(נכתב בסדר ערבית — שלב תיעוד)",
-    ];
-    writeFileSync(path.join(dir, "index.md"), `${index.join("\n")}\n`);
-    writeFileSync(path.join(dir, `${entry.at.replace(":", "-")}-${entry.cycle}.md`),
-      `# סדר ${entry.name} · ${entry.day} · ${entry.at}\n\n- שיחה: \`${entry.session}\`\n- קישור: ${entry.link}\n- הבריף: ${entry.brief}\n\n## מאזן הסדר\n\n(נכתב בשלב תיעוד)\n`);
-    return dir;
-  } catch {
-    return ""; // the cycle opened; the page is best effort and the door never fails on it
-  }
-}
-
-/** The day and clock time a cycle is named by: THE CLOCK'S, when the clock says (2026-11-02). The
- *  office's clock sends `fired`, its Schedule Trigger's timestamp, written in the workflow's own zone
- *  with its offset (`2026-11-02T21:00:00.013+02:00`), and that wall clock names the brief, the session
- *  and the record. This container's zone is the host's (scripts/lib.sh, host_tz), and on vps1 that is
- *  Etc/UTC while the clock fires in Asia/Jerusalem: arvit's 21:00 was titled «19:00» and written to
- *  `19-00-arvit.md` (execution 1682286). Without a `fired` in that shape (a dry run, an older clock),
- *  the time is now, read in TZ, as before. */
-function sederClock(fired) {
-  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.exec(String(fired || ""));
-  if (m) return { day: m[1], at: m[2] };
-  const now = new Date();
-  return {
-    day: now.toLocaleDateString("sv-SE", { timeZone: TZ }),
-    at: now.toLocaleTimeString("he-IL", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }),
-  };
-}
-
-// ── NO SEDER ON A LOCAL MODEL (DGO-1741, 2026-11-10) ────────────────────────────────────────────────
-// A cycle starts on the office's DEFAULT model (settings.yaml `agent-default-model`), and a cycle is the
-// `seder` skill: eight steps, a budget, a balance, many tool calls. A local model (a `dgo-ollama-*` route,
-// tools/llm-routes.mjs — this office's Ollama or a linked machine's) cannot carry that. Measured on Exampleu (4 cores,
-// qwen3.5:4b, 32k window): the 07:00 fire held the server at 380% CPU for about 40 minutes and ended on
-// ONE output token, and the clock fires three times a day — 21:00 included, the hour a client meets. So
-// the door refuses, in words: the clock's workflow already turns `{started: false, reason}` into a notice,
-// and the cycles come back by themselves the day the default model is one that can run them.
-/** The provider of the office's default model as the settings document writes it, "" when it names none.
- *  The harness writes the block form; the flow form is read too. Pure: the text in, the name out. */
-function defaultProvider(settingsText) {
-  const lines = String(settingsText || "").split(/\r?\n/);
-  const at = lines.findIndex((l) => /^agent-default-model:/.test(l));
-  if (at < 0) return "";
-  const flow = /^agent-default-model:\s*\{([^}]*)\}/.exec(lines[at]);
-  if (flow) return (/(?:^|,)\s*provider:\s*["']?([^"',\s}]+)/.exec(flow[1]) || [])[1] || "";
-  for (let i = at + 1; i < lines.length && /^(\s|$)/.test(lines[i]); i++) {
-    const m = /^\s+provider:\s*["']?([^"'\s#]+)/.exec(lines[i]);
-    if (m) return m[1];
-  }
-  return "";
-}
-
 // ── A SESSION'S MODEL IS ITS OWN (DGO-1731, 2026-11-11) ─────────────────────────────────────────────
 // The harness's `session/selectModel` (what its web model picker sends) also rewrites the office's DEFAULT
-// model (`agent-default-model` above). That default decides three things for the whole office: the model every
-// new session starts on, the default preset (tools/llm-routes.mjs pairs the lean local one with a local
-// default), and whether the seder cycles run at all. Through this door a model is set for ONE session: an
-// errand, a test, `bbox agent model <id> --set`. Until now the office's default moved with it, unseen. Measured
+// model (`agent-default-model`). That default decides two things for the whole office: the model every
+// new session starts on, and the default preset (tools/llm-routes.mjs pairs the lean local one with a local
+// default). Through this door a model is set for ONE session: an
+// errand, a test, `dgo agent model <id> --set`. Until now the office's default moved with it, unseen. Measured
 // on the HP 2026-11-11: two such calls (03:5x and 07:2x UTC) moved it from qwen3:1.7b to DeepSeek and then to the
 // Dell's qwen3:4b, so every new session started on whatever the last caller tried. So the door puts the default
 // back after it selects, unless the request asks for the office's default too (`default: true`). The web picker
 // is untouched: a person who chooses there still chooses the default, as the harness means.
 
 /** The `agent-default-model` entry of a settings document: the index of its first line and of the line after
- *  it, and the provider, model and effort it names; null when the document has none. Block and flow form, like
- *  defaultProvider. The block is its key line and the indented lines under it (blank lines inside it
+ *  it, and the provider, model and effort it names; null when the document has none. Block and flow form.
+ *  The block is its key line and the indented lines under it (blank lines inside it
  *  included, blank lines after it not). Pure. */
 function defaultEntry(settingsText) {
   const lines = String(settingsText || "").split("\n");
@@ -736,182 +592,10 @@ async function selectOne(call, id, b) {
     office_default: e ? { provider: e.provider, model: e.model, effort: e.effort || null } : null };
 }
 
-/** Why a cycle may not open on this office now, or null. A settings document that cannot be read
- *  refuses nothing: the door then behaves as it always did. */
-function sederLocalRefusal() {
-  let text = "";
-  try { text = readFileSync(`${process.env.DSH_HOME || "/data/dsh"}/settings.yaml`, "utf8"); } catch { return null; }
-  const provider = defaultProvider(text);
-  if (!provider.startsWith("dgo-ollama-")) return null;
-  return `מודל ברירת המחדל של הלשכה הוא מודל מקומי (${provider}), וסדר צריך מיומנויות, תקציב וצעדים רבים שמודל `
-    + `מקומי לא נושא — בלשכה של לקוח הוא החזיק את השרת עמוס כ-40 דקות וענה באסימון אחד. הסדרים חוזרים לבד `
-    + `כשמודל ברירת המחדל יהיה מודל שמסוגל להם.`;
-}
-
-// The preset a cycle runs on, named rather than inherited: the `seder` skill lives in this one
-// (harness/profile/agent-presets/azaria/skills/), and the office's DEFAULT preset may be another —
-// tools/llm-routes.mjs makes the lean local one the default while the default model is local, and in the
-// minute after a switch back to DeepSeek, or with its record lost, a cycle that inherited it would be told
-// «load the skill `seder`» by a preset that has none (the second reader of DGO-1741).
-const SEDER_PRESET = "azaria";
-
-/** What a cycle WOULD be — the day, the clock time, the grant, which fire of the day it is, and the
- *  brief it would carry — with nothing opened and no money spent. `startSeder` builds its own answer
- *  from this, so the dry run cannot drift from the real call: one computation, two doors. */
-function sederPlan(cycle, fired) {
-  const { day, at } = sederClock(fired);
-  const state = sederState();
-  const name = SEDER_CYCLES[cycle];
-  const grant = sederGrant(day);
-  const openedToday = state.fires.filter((f) => f && f.day === day).length;
-  const title = `סדר ${name} · ${day} · ${at}`;
-  // The brief carries the DAY'S BUDGET, because that is the only thing a cycle is bounded by: there is
-  // no slot to run out of, and a day may hold a hundred cycles. The spend itself is read by the cycle
-  // (`ledger.mjs --line`) — the door does not keep a second copy of the price table.
-  const text = `${title} — טען את המיומנות \`seder\` ובצע את הסדר הזה עכשיו, במלואו, בלי לשאול שאלות ביניים. `
-    + `תקציב היום שהוקצה: ₪${grant.toFixed(2)} (זה הסדר ה-${openedToday + 1} היום). בדוק את המאזן בפתח הבירור, `
-    + `שמור על יחס הביצוע (90% לעבודה בפועל), וסיים בהקפצה אחת. `
-    + `השיחה הזו יושבת בסביבת העבודה «${SEDER_WORKSPACE_TITLE}» (${SEDER_HOME}) — הלשכה עצמה ב-${OFFICE}, `
-    + `ולכן כל נתיב שנכתב כאן הוא נתיב מלא.`;
-  return { cycle, name, day, at, title, brief: text, grant, opened_today: openedToday };
-}
-
-/** Open one cycle: a new session, the fixed brief, the record, and the owner's link. */
-async function startSeder(cycle, fired) {
-  const plan = sederPlan(cycle, fired);
-  const { day, at, name, grant, title, brief: text, opened_today: openedToday } = plan;
-  // INSIDE THE ROUTINE'S OWN WORKSPACE. `session/create` takes a workspaceId OR a cwd, never both, and
-  // a workspace is what the sidebar's folder is — so a cycle opened with the workspace id lands under
-  // «שגרת עזריה» by construction, and one opened with a cwd would land ungrouped, which is how the
-  // day's conversations came to be scattered. When the workspace cannot be had (an older harness, a
-  // storage fault) the cycle still opens, in the office directory — an unfiled cycle beats no cycle.
-  const workspaceId = await sederWorkspaceId().catch(() => undefined);
-  const created = await rpc("session/create",
-    { request: { ...(workspaceId ? { workspaceId } : { cwd: OFFICE }), agentPreset: SEDER_PRESET } });
-  const id = created.sessionId;
-  await rpc("session/rename", { request: { sessionId: id, title } }).catch(() => {});
-  await prompt(id, text, [], false);
-  live.refreshList(true);
-  const entry = { cycle, name, day, at, session: id, link: `/#/m/bina?s=${id}`, brief: text, grant, opened: Date.now() };
-  sederKeep(sederState(), entry);
-  const folder = sederDayPage(entry);
-  notifyOffice(`השעון: סדר ${name} נפתח`, `שיחה חדשה לסדר ${name} (${at}) — ה-${entry.at} היום, תקציב היום ₪${grant.toFixed(2)}.`,
-    entry.link, { id: `open:${id}` });
-  return [201, { started: true, opened_today: openedToday + 1, grant, folder, ...entry }];
-}
-
-// ── THE SEDER'S WATCH (DGO-582) ───────────────────────────────────────────────────────────────────
-// 2026-10-14: the clock fired, the door opened מנחה, the cycle worked four minutes and died with the
-// container restarted in place — and nobody was told, nothing resumed it, and its page never got a
-// balance. A cycle the clock opened is therefore watched by the door that opened it until it ends WITH
-// its balance — every minute, and 45 s after this door boots, the moment after a restart.
-//
-// TWO DEATHS, BOTH TOLD, NEITHER PUSHED. (1) KILLED WITH THE CONTAINER: this process started after the
-// cycle opened and its page has no balance. The harness restarted with it, so the turn — and every
-// sub-agent it had spawned — is certainly dead; nothing else can be true. That is DGO-582's death: the
-// owner is told (error), once, with the link. It is not pushed on: the owner's ruling of 2026-11-03
-// (DGO-1292) is that no session continues itself — a turn the door sends by itself is one nobody asked
-// for, and it costs money — so going on is his call, from the link. (A record that carries `resumed`
-// was pushed by the first cut of this watch; sederFate still reads it.) (2) STOPPED WITH THIS PROCESS
-// ALIVE and no balance: it may have been cancelled on purpose, closed a partial turn by its skill's
-// own rule, or be waiting for sub-agents — the owner is TOLD once (warning), with the link. It is read only
-// from a session list asked for after this pass began, of a session that is not stale, not running,
-// with no job or queued item, idle past SEDER_IDLE_MS. Only cycles carrying `opened` (since DGO-582)
-// are watched, so a deploy raises no old cycle; BINA_DS_SEDER_WATCH=0 turns the watch off where the
-// data is a copy (a probe, a drill, a restored office).
-const SEDER_GRACE_MS = Number(process.env.BINA_DS_SEDER_GRACE_MS || 3 * 60 * 1000);
-const SEDER_IDLE_MS = Number(process.env.BINA_DS_SEDER_IDLE_MS || 20 * 60 * 1000);
-const SEDER_PENDING = "(נכתב בשלב תיעוד)";
-const SEDER_BALANCE = "## מאזן הסדר";
-const SEDER_ZONE = process.env.BINA_DS_SEDER_TZ || "Asia/Jerusalem";       // the clock's zone, not the container's
-
-/** A cycle's page carries its balance: what follows «## מאזן הסדר» is written and is not the pending
- *  marker (the reading day-progress.py uses). A page that cannot be read is not balanced. */
-function sederBalanced(pageText) {
-  const at = String(pageText || "").indexOf(SEDER_BALANCE);
-  if (at < 0) return false;
-  const rest = pageText.slice(at + SEDER_BALANCE.length).split("\n## ")[0].trim();
-  return !!rest && !rest.startsWith(SEDER_PENDING);
-}
-
-/** What a watched cycle is now — PURE, so the selfcheck replays it: "balanced", "killed" (this process
- *  started after the cycle opened, or after its push), "stopped" (idle past the limit while this process
- *  lives), or "watching" (running, busy, unknown, or not long enough). */
-function sederFate({ opened, resumed, balanced, started, session, listFrom, passFrom, now,
-                     grace = SEDER_GRACE_MS, idle = SEDER_IDLE_MS }) {
-  if (balanced) return "balanced";
-  const since = resumed || opened || 0;
-  if (started > since && now - started >= grace) return "killed";
-  if (!listFrom || listFrom < passFrom || !session || session.stale || session.running) return "watching";
-  if ((session.jobs && session.jobs.length) || (session.queueItems && session.queueItems.length)) return "watching";
-  if (now - Math.max(since, new Date(session.updatedAt || 0).getTime() || 0) < idle) return "watching";
-  return "stopped";
-}
-
-function sederPage(f) {
-  return path.join(OFFICE, "data/bina-ds/sedarim", f.day, `${String(f.at).replace(":", "-")}-${f.cycle}.md`);
-}
-
-function sederPageNote(f, line) {
-  try { appendFileSync(sederPage(f), `\n- ${line}\n`); } catch { /* the notice still goes out */ }
-}
-
-/** Put marks on one fire in the record NOW (re-read, so a cycle the clock opened meanwhile is kept). */
-function sederMark(session, marks) {
-  const latest = sederState();
-  const fires = latest.fires.map((f) => (f && f.session === session ? { ...f, ...marks } : f));
-  try { sederWrite(fires); return true; } catch { return false; }
-}
-
-let sederWatching = false;
-async function sederWatch() {
-  if (sederWatching) return;                       // one pass at a time: a slow list must not run two
-  sederWatching = true;
-  try {
-    const passFrom = Date.now();
-    const open = sederState().fires.filter((f) => f && f.opened && !f.settled);
-    // a cycle watched for two days without an end it could read is not dropped in silence: told once, and left
-    for (const f of open.filter((x) => passFrom - x.opened >= 2 * 86400000)) {
-      if (!sederMark(f.session, { settled: "unknown", reported: passFrom })) continue;
-      notifyOffice(`סדר ${f.name} לא נסגר`, `סדר ${f.name} של ${f.day} ${f.at} לא נגמר במאזן, ובמשך יומיים לא נראה שנעצר או נקטע. `
-        + "הוא כבר לא נבדק; הקישור כאן.", f.link, { id: `unknown:${f.session}`, level: "warning" });
-    }
-    const recent = open.filter((f) => passFrom - f.opened < 2 * 86400000);
-    if (!recent.length) return;
-    // the list is asked for, but a death by restart does not depend on it; a stopped cycle needs a fresh one
-    await live.sessions(true).catch(() => {});
-    for (const f of recent) {
-      let pageText = "";
-      try { pageText = readFileSync(sederPage(f), "utf8"); } catch { /* no page: not balanced */ }
-      const now = Date.now();
-      const fate = sederFate({ opened: f.opened, resumed: f.resumed, balanced: sederBalanced(pageText), started: STARTED,
-        session: live.items.get(f.session), listFrom: live.listFrom, passFrom, now });
-      const when = new Date(now).toLocaleTimeString("he-IL", { timeZone: SEDER_ZONE, hour: "2-digit", minute: "2-digit" });
-      if (fate === "balanced") { sederMark(f.session, { settled: "balanced" }); continue; }
-      if (fate === "killed" || fate === "stopped") {
-        const killed = fate === "killed";                         // no turn is sent either way (DGO-1292)
-        if (!sederMark(f.session, { settled: killed ? "killed" : "stopped", reported: now })) continue;  // told once, on record
-        sederPageNote(f, killed ? `${when} — נקטע בהפעלה מחדש של הלשכה, לפני שנכתב לו מאזן; לא נשלח לו תור.`
-          : `${when} — עומד בלי מאזן (לא רץ, בלי עבודה ברקע); לא נשלח לו תור.`);
-        notifyOffice(killed ? `סדר ${f.name} נקטע בדרך` : `סדר ${f.name} נעצר בלי מאזן`,
-          killed ? `סדר ${f.name} של ${f.day} ${f.at} נקטע כשהלשכה הופעלה מחדש, לפני שנכתב לו מאזן. `
-            + "הלשכה לא ממשיכה שיחה מעצמה; כדי להמשיך אותו, פתחו את הקישור."
-            : `סדר ${f.name} של ${f.day} ${f.at} עומד בלי מאזן ואינו רץ. ייתכן שנעצר בכוונה או סיים מצב חלקי — לא נשלח לו תור; הקישור כאן.`,
-          f.link, { id: `${fate}:${f.session}`, level: killed ? "error" : "warning" });
-      }
-    }
-  } finally {
-    sederWatching = false;
-  }
-}
-
-if (process.env.BINA_DS_SEDER_WATCH !== "0") {
-  setTimeout(() => { sederWatch().catch(() => {}); setInterval(() => sederWatch().catch(() => {}), 60000); }, 45000);
-}
-
 // ── routes ──────────────────────────────────────────────────────────────────────
 async function health(deep) {
   const t0 = Date.now();
+  const turns = engines.turns();     // on «claude», the default engine's cap of running turns, asked beside the harness
   let harness = "down", ms = null;
   try {
     const r = await fetch(`${HARNESS}/`, { redirect: "manual", signal: AbortSignal.timeout(4000) });
@@ -921,7 +605,7 @@ async function health(deep) {
   // cannot see the agent on כל מקביל should be able to ask this container why, in one GET.
   const timeline = await ledger().then((m) => m.ledgerStatus())
     .catch((e) => ({ available: false, reason: String(e?.code ?? e?.message ?? e) }));
-  const out = { ok: harness === "up", provider: "bina-ds", version: VERSION, harness, harness_ms: ms, uptime_s: Math.round((Date.now() - STARTED) / 1000), stream: !!WS, timeline };
+  const out = { ok: harness === "up", provider: "bina-ds", version: VERSION, harness, harness_ms: ms, uptime_s: Math.round((Date.now() - STARTED) / 1000), stream: !!WS, timeline, ...((await turns) || {}) };
   if (deep && harness === "up") {
     const t1 = Date.now();
     try { const items = await live.sessions(true); out.sessions = items.filter((x) => !x.stale).length; out.list_ms = Date.now() - t1; out.live_model = live.ready; } catch (e) { out.ok = false; out.list_error = e.message; }
@@ -950,67 +634,20 @@ async function route(req, res) {
     const store = await ledger();
     return [200, await store.readSpans({ dir: store.ledgerDir(), ...(since > 0 ? { since } : hours > 0 ? { hours } : {}), limit })];
   }
-  // ── the seder door (DGO-562) — deliberately outside the token gate, and ONE verb wide ──────────
-  // The office's clock is an n8n workflow declared in apps/bina-ds/blueprint/n8n/; n8n holds no
-  // credential. What an in-network caller can do here is exactly one thing: start a cycle. Listing,
-  // reading and driving conversations still answer 401 without the Bearer token. What a cycle costs is
-  // why the two shapes below exist — a dry run answers for free, and a real call must name the clock.
-  if (req.method === "POST" && p.startsWith("/v1/seder/")) {
-    const cycle = p.slice("/v1/seder/".length).replace(/[^a-z]/g, "");
-    if (!SEDER_CYCLES[cycle]) throw new Fail(404, "cycle", `no seder named ${cycle} — one of ${Object.keys(SEDER_CYCLES).join(", ")}`);
-    // ── ONE CALL, TWO ANSWERS, AND NEITHER OF THEM COSTS MONEY ────────────────────────────────────
-    // A cycle is a FULL AUTONOMOUS SESSION: it reads the day's ledger, works real items, and spends
-    // the day's budget. On 2026-10-14 two ordinary `curl -X POST` probes — the way every other door in
-    // this office is tested — opened exactly that, twice, and had to be cancelled by hand minutes
-    // later. The door therefore has to be deliberate:
-    //   · `{"dry_run": true}` answers with EVERYTHING a real call would do — the cycle, the day, the
-    //     grant, which fire of the day it would be — and opens nothing. This is what any test or
-    //     monitor sends, and it is the only way to exercise this door for free.
-    //   · anything else must name the clock it comes from (`{"by": "bina-seder"}`), the value the
-    //     declared n8n workflow sends. A caller that does not name it is refused with the reason, so
-    //     an accidental POST reads as a refusal instead of as a 25-minute session.
-    const b = await jsonBody(req);
-    const refused = sederLocalRefusal();
-    if (b.dry_run === true) {
-      // `would_refuse`, never `started`: a dry run starts nothing and says only that (seder-door-selfcheck.py)
-      return [200, { ...(await sederPlan(cycle, b.fired)), dry_run: true, ...(refused ? { would_refuse: refused } : {}) }];
-    }
-    if (String(b.by || "") !== SEDER_DRIVER) {
-      throw new Fail(403, "caller",
-        `a POST to /v1/seder/${cycle} starts a full autonomous session and spends the day's budget — `
-        + `it is for the office's own clock (${SEDER_DRIVER}). A real call names it: {"by": "${SEDER_DRIVER}"}. `
-        + `To see what it would do without starting anything: {"dry_run": true}.`);
-    }
-    // the clock is who it says it is, and the office's model cannot run a cycle: nothing opens, and the
-    // workflow tells the notice centre the door's own reason (binaSeder00001, «הדלת סירבה»)
-    if (refused) return [200, { started: false, cycle, reason: refused }];
-    // ── THE DAY'S BUDGET IS A CEILING, NOT A LABEL (owner, 2026-11-03) ─────────────────────────
-    // Until today this door read `grant` only to write it into the brief and told the session to
-    // "keep to the day's budget" — nothing compared the grant to what the office had actually spent,
-    // so "₪1 a day" bounded nothing at all. On 2026-11-01 a session that continued itself spent ₪19.10
-    // in one evening and no component in the office was counting money (DGO-1292).
-    // The owner's ruling: **₪1 a day is the ceiling for anything that activates ITSELF**, and a
-    // self-activated session is refused — in words — while that ceiling cannot be proven. A cycle's
-    // spend is measurable only through a meter this app does not have; so with none configured the
-    // door opens nothing. This is a decision, not an omission: turning the office clock back on means
-    // IMPLEMENTING THE METER, not deleting this block.
-    const meter = String(process.env.BINA_DS_SEDER_BUDGET_METER || "").trim();
-    if (meter === "") {
-      throw new Fail(409, "seder-budget",
-        `the day's spend cannot be measured here, so no cycle is opened: a סדר is a full autonomous `
-        + `session and the office's ceiling for anything that activates itself is ₪1/day (the owner, `
-        + `2026-11-03). Wire a meter (BINA_DS_SEDER_BUDGET_METER) that proves today is under the `
-        + `grant, or drive the work yourself from the command forward. Inspection is still free: `
-        + `{"dry_run": true}.`);
-    }
-    const [status, body] = await startSeder(cycle, b.fired);
-    return [status, body];
-  }
+  // (The seder door, POST /v1/seder/<cycle>, the n8n clock's one verb, was removed with the whole feature: the owner,
+  // msgs 1954–1955, 2026-11-26 — «תמחק את כל העניין הזה של הסדרים … תנקה ותמחק מכל מקום». Its records are archived on
+  // the Dell, data/archive/sedarim-20261126.)
   if (!authorized(req)) throw new Fail(401, "auth", "missing or wrong Bearer token");
+  if (await engines.handle(req, res, p)) return null;                      // GET / PUT /v1/engine
   // ── collections
-  if (req.method === "GET" && p === "/v1/sessions") return [200, { sessions: await listSessions(q.get("fresh") === "1"), partial: live.partial }];
+  if (req.method === "GET" && p === "/v1/sessions") {
+    const own = await listSessions(q.get("fresh") === "1"), claudes = await engines.list(url.search);
+    return [200, { sessions: [...own, ...claudes.sessions], partial: live.partial || !claudes.ok }];
+  }
   if (req.method === "POST" && p === "/v1/sessions") {
     const b = await jsonBody(req);
+    const claudeApp = engines.claudeFor(b);                                 // the office's default engine is its Claude app
+    if (claudeApp) return await engines.create(claudeApp, b);
     const created = await rpc("session/create", { request: { cwd: b.cwd || OFFICE, ...(b.preset ? { agentPreset: b.preset } : {}) } });
     const id = created.sessionId;
     if (b.title) await rpc("session/rename", { request: { sessionId: id, title: String(b.title) } }).catch(() => {});
@@ -1018,7 +655,11 @@ async function route(req, res) {
     live.refreshList(true);
     return [201, { id, preset: created.agentPreset || null }];
   }
-  if (req.method === "GET" && p === "/v1/models") return [200, await rpc("session/modelCatalog", {})];
+  if (req.method === "GET" && p === "/v1/models") {
+    // on «claude» the default engine's own catalog rides beside the harness's groups as `models` (engine.mjs)
+    const [catalog, models] = await Promise.all([rpc("session/modelCatalog", {}), engines.models()]);
+    return [200, models ? { ...catalog, models } : catalog];
+  }
   if (req.method === "GET" && p === "/v1/presets") return [200, await rpc("agentPresets/list", {})];
   if (req.method === "GET" && p === "/v1/permissions") return [200, await rpc("permissionPresets/catalog", {})];
   if (req.method === "GET" && p === "/v1/search") {
@@ -1031,6 +672,7 @@ async function route(req, res) {
   // ── one session
   const m = p.match(/^\/v1\/sessions\/([A-Za-z0-9_.-]+)(?:\/([a-z]+))?(?:\/([a-z]+))?$/);
   if (!m) throw new Fail(404, "route", `no route ${req.method} ${p}`);
+  if (engines.isClaudeId(m[1])) { await engines.forward(req, res, p, url.search, m[1]); return null; }   // the Claude app's
   const id = await resolveId(m[1]);
   const sub = m[2] || "", act = m[3] || "";
 
@@ -1124,7 +766,7 @@ async function route(req, res) {
 
 // The follow request the harness takes. `maxMessages` must be a positive integer: the harness refuses 0
 // («maxMessages must be a positive safe integer» — measured on Exampleu's office 2026-11-10, where every
-// `bbox agent new -F` and `follow` without --history died on it). A caller that asked for NO history still gets
+// `dgo agent new -F` and `follow` without --history died on it). A caller that asked for NO history still gets
 // none: the snapshot of the one message the harness sends is dropped (snapshotRecords).
 function followRequest(address, history, assistantStream) {
   const asked = Math.max(0, Math.min(500, Math.floor(Number(history) || 0)));
@@ -1238,7 +880,7 @@ createServer(async (req, res) => {
 
 // ── the conversations written by an older harness: migrated when they are next written to ─────────
 // DeepSeek Harness 0.2.x keeps a session in a newer log format. An older one is migrated when it is
-// resumed: a message, a rename, an edit, a retry. Reading it (the screen's follow, `bbox agent messages`)
+// resumed: a message, a rename, an edit, a retry. Reading it (the screen's follow, `dgo agent messages`)
 // decodes it in memory, writes nothing and keeps nothing loaded. Until it is resumed, the list knows only
 // its cached title (no preset, model, permissions or turns). Until DGO-2126 this adapter resumed every
 // `migration-required` session at each start (a rename to its own title, EXU-64), so that the list said

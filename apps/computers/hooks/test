@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `bbox test computers` — this app's own tests, the one way this platform runs them.
+# `dgo test computers` — this app's own tests, the one way this platform runs them.
 #
 # Three suites, and each holds a different promise the office depends on (DGO-553):
 #   · tests/test_link_identity.py  — who may ask: a door's signature, its window, and the address a
@@ -9,8 +9,8 @@
 #   · tests/test_shell.py          — the terminal's session manager: a pty, a cursor, the caps.
 # …plus the screen's own self-check when node is here (the actions a row offers).
 #
-#   bbox test computers          the three suites
-#   bbox test computers --live   also asks THIS office: is the fleet answering, is the gate refusing a
+#   dgo test computers          the three suites
+#   dgo test computers --live   also asks THIS office: is the fleet answering, is the gate refusing a
 #                                forged office by name, does the terminal advertise `shell`?
 #
 # Exit 0 only when everything that ran said yes. A suite that cannot run says so and fails — a test
@@ -21,7 +21,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP="$(dirname "${HERE}")"
 LIVE=0
 #: forwarded to tests/cross_office_acceptance.py under `--live`, e.g.
-#:   bbox test computers --live --cross=--office=vps1
+#:   dgo test computers --live --cross=--office=vps1
 CROSS_ARGS=()
 for a in "$@"; do
   [ "${a}" = "--live" ] && LIVE=1
@@ -49,7 +49,7 @@ if [ "${LIVE}" = "1" ]; then
   echo "── live: ${base}"
   # 1. it answers at all
   if curl -fsS -m 20 "${base}/manifest" >/dev/null 2>&1; then echo "   manifest ok"
-  else echo "   manifest FAILED (is the app up? bbox status)"; fails=$((fails + 1)); fi
+  else echo "   manifest FAILED (is the app up? dgo status)"; fails=$((fails + 1)); fi
   # 2. a request that only CLAIMS an office is refused BY NAME — the whole gate in one line.
   #    ONE request, the code appended after a newline: a temp file here is a host path handed to a
   #    native binary (G10), and `/tmp` is not the same place on Windows.

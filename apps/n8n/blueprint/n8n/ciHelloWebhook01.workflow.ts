@@ -21,7 +21,7 @@ import { workflow, node, links } from '@n8n-as-code/transformer';
 // =====================================================================
 
 @workflow({
-    /*__n8n__*/ description: "Self-contained webhook CI pokes to prove >=1 workflow is REALLY active (trigger registered + responding). Secured with HTTP Basic auth via the env-managed 'CICD AUTH' credential (blueprint credential_overrides re-seeds it from $N8N_WEBHOOK_USER/PASS and re-encrypts under the current key, so it decrypts even under key drift). GET /webhook/ci-hello with the cicd basic-auth -> 'hello-from-n8n-ci'. See ai/context/archive/indox-pre-2026-09/workflow-state-sync.md.",
+    /*__n8n__*/ description: "Self-contained webhook CI pokes to prove >=1 workflow is REALLY active (trigger registered + responding). Secured with HTTP Basic auth via the env-managed 'CICD AUTH' credential (blueprint credential_overrides re-seeds it from $N8N_WEBHOOK_USER/PASS and re-encrypts under the current key, so it decrypts even under key drift). GET /webhook/ci-hello with the cicd basic-auth -> 'hello-from-n8n-ci'. See context/private/docs/archive/indox-pre-2026-09/workflow-state-sync.md.",
     /*__n8n__*/ isArchived: false,
     /*__n8n__*/ connections: {"Webhook":{"main":[[{"node":"Respond","type":"main","index":0}]]}},
     /*__n8n__*/ tags: [{"updatedAt":"2026-07-30T23:42:19.465Z","createdAt":"2026-07-30T23:42:19.465Z","id":"9a0c3d07-81ee-4b76-a2ca-04112b1e1573","name":"ci/cd"},{"updatedAt":"2026-08-05T22:56:59.007Z","createdAt":"2026-08-05T22:56:59.007Z","id":"dcb770a3-465f-4ed5-b5d4-ca1ff6dcd994","name":"lifecycle:test"},{"updatedAt":"2026-08-05T22:56:59.007Z","createdAt":"2026-08-05T22:56:59.007Z","id":"536fb995-3c38-4ed4-9683-ae8d07edb41e","name":"n8n-app"},{"updatedAt":"2026-08-05T22:56:59.007Z","createdAt":"2026-08-05T22:56:59.007Z","id":"de8accc1-f4e8-4a42-887e-4545f489893f","name":"role:infra"},{"updatedAt":"2026-08-16T14:20:49.737Z","createdAt":"2026-08-16T14:20:49.737Z","id":"7e527add-9b38-577f-82e2-2d04f0c4d9db","name":"app:n8n"}],
@@ -41,7 +41,7 @@ import { workflow, node, links } from '@n8n-as-code/transformer';
     // office that never asked for it.
     active: false,
     description:
-        "Self-contained webhook CI pokes to prove >=1 workflow is REALLY active (trigger registered + responding). Secured with HTTP Basic auth via the env-managed 'CICD AUTH' credential (blueprint credential_overrides re-seeds it from $N8N_WEBHOOK_USER/PASS and re-encrypts under the current key, so it decrypts even under key drift). GET /webhook/ci-hello with the cicd basic-auth -> 'hello-from-n8n-ci'. See ai/context/archive/indox-pre-2026-09/workflow-state-sync.md.",
+        "Self-contained webhook CI pokes to prove >=1 workflow is REALLY active (trigger registered + responding). Secured with HTTP Basic auth via the env-managed 'CICD AUTH' credential (blueprint credential_overrides re-seeds it from $N8N_WEBHOOK_USER/PASS and re-encrypts under the current key, so it decrypts even under key drift). GET /webhook/ci-hello with the cicd basic-auth -> 'hello-from-n8n-ci'. See context/private/docs/archive/indox-pre-2026-09/workflow-state-sync.md.",
     isArchived: false,
     tags: ['ci/cd', 'lifecycle:test', 'n8n-app', 'role:infra', 'app:n8n'],
     settings: { executionOrder: 'v1', callerPolicy: 'workflowsFromSameOwner', availableInMCP: false },

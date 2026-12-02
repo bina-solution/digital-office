@@ -1,4 +1,4 @@
-# Operating «דפדפן הלשכה» (the `browser42` app, `bbox b42`)
+# Operating «דפדפן הלשכה» (the `browser42` app, `dgo b42`)
 
 The office's one shared Chromium: one profile and one cookie jar, signed in to the sites the owner
 signed in to once. Use it for a site with no API, to read a page as a person sees it, and to hand a
@@ -8,24 +8,24 @@ tab you open is in front of him.
 ## From the server's shell
 
 ```bash
-./bbox b42 page https://example.co.il 4000      # open, take the page's text, close (prints the text)
-./bbox b42 shot https://example.co.il full      # open, screenshot, close (prints the image's path)
-./bbox b42 session                              # this task's stable slug (--fresh for a clean one)
-./bbox b42 task start <slug> <url>              # a task: its own tab group, budget and watchdog
-./bbox b42 task inspect|read|screenshot <slug>  # what the task's page shows now
-./bbox b42 task goto|click|extract <slug> <arg> # act on the page
-./bbox b42 task fill|press <slug> <handle> <value>
-./bbox b42 task finish <slug>                   # close it; `bbox b42 groups` lists the live ones
-./bbox b42 tab list                             # ANY tab by its id: text|snapshot|shot|navigate|click|type|eval|close <id>
+./dgo b42 page https://example.co.il 4000      # open, take the page's text, close (prints the text)
+./dgo b42 shot https://example.co.il full      # open, screenshot, close (prints the image's path)
+./dgo b42 session                              # this task's stable slug (--fresh for a clean one)
+./dgo b42 task start <slug> <url>              # a task: its own tab group, budget and watchdog
+./dgo b42 task inspect|read|screenshot <slug>  # what the task's page shows now
+./dgo b42 task goto|click|extract <slug> <arg> # act on the page
+./dgo b42 task fill|press <slug> <handle> <value>
+./dgo b42 task finish <slug>                   # close it; `dgo b42 groups` lists the live ones
+./dgo b42 tab list                             # ANY tab by its id: text|snapshot|shot|navigate|click|type|eval|close <id>
                                                 # (a task's or hand-off's tab is only read; DGO-1251)
-./bbox b42 tab copy <id> [selector]             # what a copy takes, never the clipboard; secret fields refused
-./bbox b42 handoff <slug>                       # the one link for a person: that tab in front, awake
-./bbox b42 open <app> <url|-> --slug <slug>     # an app needs a person here: every console brings him (DGO-1336)
-./bbox b42 handoff <slug> --done | --failed "<sentence>"   # …and that errand ended; `--list` shows the open ones
-./bbox b42 await <slug> "<conditions>" 280      # block until the PAGE says the person finished
-./bbox b42 logins sessions                      # which sites the browser is signed in to
-./bbox b42 logins list                          # the saved passwords it holds (not sign-ins)
-./bbox b42 sleep status|wake                    # the browser sleeps when idle
+./dgo b42 tab copy <id> [selector]             # what a copy takes, never the clipboard; secret fields refused
+./dgo b42 handoff <slug>                       # the one link for a person: that tab in front, awake
+./dgo b42 open <app> <url|-> --slug <slug>     # an app needs a person here: every console brings him (DGO-1336)
+./dgo b42 handoff <slug> --done | --failed "<sentence>"   # …and that errand ended; `--list` shows the open ones
+./dgo b42 await <slug> "<conditions>" 280      # block until the PAGE says the person finished
+./dgo b42 logins sessions                      # which sites the browser is signed in to
+./dgo b42 logins list                          # the saved passwords it holds (not sign-ins)
+./dgo b42 sleep status|wake                    # the browser sleeps when idle
 ```
 
 An unknown verb falls through to `state` (app.json `cli.fallback`).
@@ -33,7 +33,7 @@ An unknown verb falls through to `state` (app.json `cli.fallback`).
 ## From another office or a container
 
 The agent door is `POST http://browser42:8766/v1/task` with `{"argv": ["start", "<slug>", "<url>"]}`,
-the same words as `bbox b42 task …`. Over a link: `./bbox b42 task --office <office> …`. The live view is
+the same words as `dgo b42 task …`. Over a link: `./dgo b42 task --office <office> …`. The live view is
 `/a/browser42/` on the console host. `page` and `shot` are `link: false` operatives: they drive THIS
 office's browser only.
 
@@ -45,8 +45,8 @@ console is admitted by the link proxy's address, everyone else by this office's 
 
 ## Rules
 
-- **It acts as the owner.** A click on a signed-in site is his click. Read freely; anything that
-  submits, buys, sends or deletes on a site needs his go-ahead in his own words.
+- **It acts as the owner.** A click on a signed-in site is his click. Read freely; submit, buy, send or
+  delete on a site only what the request you work on names, said in a line first.
 - **Never type a secret.** `fill` puts its value on a command line, in the task's journal and in
   its answer. `task login <slug> facebook` is the one automated sign-in: it leases the credential
   from the connections vault so it never appears. Any other site is signed in by a person, through

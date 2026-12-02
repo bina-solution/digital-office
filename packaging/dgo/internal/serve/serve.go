@@ -1,6 +1,6 @@
 // Package serve is the office's control plane — platform-base/app-management/app.py, the service the
 // apps screen, the install wizard and every linked office talk to — as a process of the one binary:
-// `dgo be-child control`. Step 3 of ai/context/core-native-plan.md, its first slice.
+// `dgo be-child control`. Step 3 of context/dgo/core-native-plan.md, its first slice.
 //
 // THE CONTRACT IS app.py's. Every route it declares — the 23 that gate G85 enumerates — is in the table
 // below under the same method and rule. A route that needs no docker engine and no network is answered
@@ -89,9 +89,17 @@ var routes = []route{
 	{method: "POST", rule: "/api/apps/<aid>/move", fn: "api_move", linked: "a move is never handed on from a request that itself arrived over a link"},
 	{method: "POST", rule: "/api/apps/<aid>/disable", fn: "api_disable", linked: "a linked office does not switch this office's apps off", answer: (*server).disableInMachine},
 	{method: "POST", rule: "/api/apps/<aid>/uninstall", fn: "api_uninstall", linked: "a linked office does not uninstall this office's apps"},
+	// an app's instances (DGO-1920): which apps may run twice reads every eligible app's files and hooks
+	{method: "GET", rule: "/api/instances", fn: "api_instances"},
+	{method: "POST", rule: "/api/apps/<aid>/instances", fn: "api_add_instance", linked: "a linked office does not add apps to this office"},
 	{method: "GET", rule: "/api/catalog", fn: "api_catalog_index"},                                                                                // the office's own signed index (`?ref=` not read since DGO-604)
 	{method: "POST", rule: "/api/catalog/preview", fn: "api_catalog_preview", linked: "a linked office does not preview installs in this office"}, // it fetches and stages (DGO-604)
 	{method: "POST", rule: "/api/catalog/install", fn: "api_catalog_install", linked: "a linked office does not install into this office"},
+	// the office's templates (DGO-1920): read from the container's templates/, an install is a bring-up job there
+	{method: "GET", rule: "/api/templates", fn: "api_templates"},
+	{method: "GET", rule: "/api/templates/<tid>", fn: "api_template"},
+	{method: "GET", rule: "/api/templates/<tid>/job", fn: "api_template_job"},
+	{method: "POST", rule: "/api/templates/<tid>/install", fn: "api_template_install", linked: "a linked office does not install into this office"},
 	{method: "GET", rule: "/api/office", fn: "api_office_get", answer: (*server).office},
 	{method: "PUT", rule: "/api/office", fn: "api_office_put", linked: "a linked office does not write this office's identity", answer: (*server).officePut},
 	{method: "GET", rule: "/healthz", fn: "healthz", answer: (*server).healthz},
@@ -146,7 +154,8 @@ func (rt *route) matches(path string) bool {
 		return false
 	}
 	for i, seg := range want {
-		if seg != got[i] && (seg != "<aid>" || got[i] == "") {
+		// `<aid>`, `<tid>`: Werkzeug's default converter, one non-empty segment
+		if seg != got[i] && (!strings.HasPrefix(seg, "<") || got[i] == "") {
 			return false
 		}
 	}

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+#: office <name> — let an office the herd runs answer its own DNS-01 challenge here; prints its wildcard's settings once
+# DGO-2614. An office whose apps each ordered a certificate by HTTP-01 loses every one of them when it closes itself
+# to abroad (Exampleu, 2026-11-26) and spends the 50-a-week bucket all of digital-office.co.il shares. Granted here, it
+# orders ONE `<domain>` + `*.<domain>` by DNS-01 instead: its `_acme-challenge.<domain>` becomes a CNAME into this
+# zone, and its edge's `wild` resolver posts the value to this front. The secret is shown ONCE (kept as a hash);
+# granting the same name again rotates it. Audited.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "${HERE}/../../.." && pwd)"
+[ -n "${1:-}" ] || { echo "usage: dgo dgo-cloud office <name>   (one DNS label: the office's own, e.g. exampleu)" >&2; exit 2; }
+exec bash "${REPO}/scripts/dc" exec -T -e DGC_OFFICE="$1" dgo-cloud python3 -c '
+import os, sys
+sys.path.insert(0, "/app")
+from provision import grant_office
+from store import Refused, Store
+try:
+    g = grant_office(Store("/data/dgo-cloud.db"), os.environ["DGC_OFFICE"], "operator")
+except Refused as e:
+    sys.exit(str(e))
+front = os.environ.get("DGOCLOUD_PUBLIC_URL", "").rstrip("/")
+print("granted: %s may answer %s" % (g["name"], g["target"]))
+print("\nthe office DNS (once, e.g. dgo domain-internic add-record <its zone> CNAME _acme-challenge.<office label> %s):" % g["target"])
+print("  _acme-challenge.<office domain>  CNAME  %s" % g["target"])
+print("\nthe office .env (then: dgo run traefik):")
+print("  TRAEFIK_WILDCARD_ENDPOINT=%s/api/acme" % front)
+print("  TRAEFIK_WILDCARD_USER=%s" % g["name"])
+print("  TRAEFIK_WILDCARD_SECRET=%s" % g["secret"])
+'

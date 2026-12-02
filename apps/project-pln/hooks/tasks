@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 #: tasks — read and move work items in the office's Plane (read/write counterpart of `plan`)
 #
-# The verb the owner's own `bbox agent tasks` and this agent's skill call. Same shape as hooks/plan:
+# The verb the owner's own `dgo agent tasks` and this agent's skill call. Same shape as hooks/plan:
 # the applier is piped into the CONTAINER over stdin and talks to Plane from inside, with the token
 # coming from the credential plane — no secret is ever an argument, and nothing needs to be installed
 # on the host.
 #
-#   ./bbox project-pln tasks list --project DGO --mine
-#   ./bbox project-pln tasks list --project DGO --state unstarted --json
-#   ./bbox project-pln tasks show DGO-12
-#   ./bbox project-pln tasks start|done|take|comment DGO-12 [--comment "…" | --comment @<file>]
-#   ./bbox project-pln tasks attach DGO-12 <file> [<file>…]     # a request's files, on its item
-#   ./bbox project-pln tasks new DGO "name" [--comment "description"|@<file>] [--priority high]
-#   ./bbox project-pln tasks edit DGO-12 [--name "…"] [--priority p] [--comment "new description"|@<file>]
-#   ./bbox project-pln tasks rm DGO-12 --comment "why"         # cancelled with its reason, never deleted
+#   ./dgo project-pln tasks list --project DGO --mine
+#   ./dgo project-pln tasks list --project DGO --state unstarted --json
+#   ./dgo project-pln tasks show DGO-12
+#   ./dgo project-pln tasks start|done|take|comment DGO-12 [--comment "…" | --comment @<file>]
+#   ./dgo project-pln tasks attach DGO-12 <file> [<file>…]     # a request's files, on its item
+#   ./dgo project-pln tasks new DGO "name" [--comment "description"|@<file>] [--priority high]
+#   ./dgo project-pln tasks edit DGO-12 [--name "…"] [--priority p] [--comment "new description"|@<file>]
+#   ./dgo project-pln tasks rm DGO-12 --comment "why"         # cancelled with its reason, never deleted
 #   …add `--as azaria` to act as that office agent (its own vault account).
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -101,7 +101,7 @@ if [ "${PASSTHRU[0]:-}" = batch ] && [ "${#PASSTHRU[@]}" -gt 1 ] && [ "${PASSTHR
   fi
   PASSTHRU[1]="$(cat "${PASSTHRU[1]:1}")"
 fi
-# `attach`: every file named must be one THIS bbox can read. On a Mac, bbox runs inside its engine, which
+# `attach`: every file named must be one THIS dgo can read. On a Mac, dgo runs inside its engine, which
 # sees only the checkout: a file under /private/tmp was skipped here without a word and failed at the
 # applier (FileNotFoundError), through the hub as well (the Obsidian session, 2026-11-01).
 if [ "${ARGS[0]:-}" = attach ]; then
@@ -109,7 +109,7 @@ if [ "${ARGS[0]:-}" = attach ]; then
   for a in "${ARGS[@]:2}"; do
     if [ -n "${skip}" ]; then skip=""; continue; fi
     case "${a}" in --as) skip=1; continue ;; --*) continue ;; esac
-    [ -f "${a}" ] || { say "${cr}[project-pln] attach: ${a} is not a file bbox can read here — on a Mac it runs in its engine, which sees only the checkout: put the file under it (ci-artifacts/ is ignored by git)${c0}"; exit 2; }
+    [ -f "${a}" ] || { say "${cr}[project-pln] attach: ${a} is not a file dgo can read here — on a Mac it runs in its engine, which sees only the checkout: put the file under it (ci-artifacts/ is ignored by git)${c0}"; exit 2; }
   done
 fi
 WORKSPACE="${PLANE_LOCAL_WORKSPACE:-$(read_env PLANE_LOCAL_WORKSPACE)}"
@@ -165,10 +165,26 @@ fi
 # A path IS here: send what was kept while there was none, BEFORE this run's own work — so the order
 # the person asked in is the order Plane sees. Never inside a replay: that run IS the send.
 if [ -z "${PLN_OUTBOX_REPLAY:-}" ]; then
-  obx flush --quiet || true
+  # On stderr: a read's own answer (its --json) stays alone on stdout. BUSY (5): another run is sending the queue
+  # right now — a WRITE is kept behind it, in its place, and one flush more sends it if that run has just ended (it
+  # reads the queue again after each entry, so it usually takes it along); a read goes on (DGO-2578).
+  FLUSH_RC=0; obx flush --quiet >&2 || FLUSH_RC=$?
+  if [ "${FLUSH_RC}" = 5 ] && [ "${WRITES}" = 1 ]; then
+    obx queue --verb "${VERB}" ${COPY_FILES[@]+"${COPY_FILES[@]}"} -- "${PASSTHRU[@]}" >/dev/null || exit 1
+    obx flush --quiet >&2 || true
+    N="$(obx count)"
+    if [ "${N}" = 0 ]; then
+      say "${cy}[project-pln] התור נשלח בריצה אחרת — הכתיבה נכנסה אחריו, ונשלחה${c0}"
+    else
+      say "${cy}[project-pln] התור נשלח עכשיו בריצה אחרת — הכתיבה נכנסה אחריו, במקומה בסדר: בתור, ${N} ממתין${c0}"
+    fi
+    printf '%s\n' "${PASSTHRU[@]}" | grep -qx -- '--json' \
+      && printf '{"ok":true,"queued":true,"waiting":%s}\n' "${N}"
+    exit 0
+  fi
 fi
 if [ -n "${PLN_HUB:-}" ]; then   # away from home: the same verb, run on the herd's hub (where.sh, DGO-1092)
-  # This machine's files travel with it (bbox via --put): `attach`'s, and a `--comment @<file>`'s — sent
+  # This machine's files travel with it (dgo via --put): `attach`'s, and a `--comment @<file>`'s — sent
   # as typed, so the hub reads the file itself and a comment that only starts with `@` stays a comment.
   PUT=(); prev=""
   for a in "${ARGS[@]}"; do
@@ -184,8 +200,8 @@ if [ -n "${PLN_HUB:-}" ]; then   # away from home: the same verb, run on the her
   [ -z "${COMMENT_FILE}" ] || PUT+=(--put "${COMMENT_FILE}")
   VIA_T=(); [ "${ARGS[0]:-}" = batch ] && VIA_T=(--timeout 600)   # a batch runs past via's default 300 s
   # not `exec` while a resolved batch copy is ours to remove (its EXIT trap)
-  [ -n "${BATCH_READ:-}" ] || exec "${REPO_ROOT}/bbox" via "${PLN_HUB}" ${VIA_T[@]+"${VIA_T[@]}"} ${PUT[@]+"${PUT[@]}"} project-pln tasks "${ARGS[@]}"
-  "${REPO_ROOT}/bbox" via "${PLN_HUB}" ${VIA_T[@]+"${VIA_T[@]}"} ${PUT[@]+"${PUT[@]}"} project-pln tasks "${ARGS[@]}"
+  [ -n "${BATCH_READ:-}" ] || exec "${REPO_ROOT}/dgo" via "${PLN_HUB}" ${VIA_T[@]+"${VIA_T[@]}"} ${PUT[@]+"${PUT[@]}"} project-pln tasks "${ARGS[@]}"
+  "${REPO_ROOT}/dgo" via "${PLN_HUB}" ${VIA_T[@]+"${VIA_T[@]}"} ${PUT[@]+"${PUT[@]}"} project-pln tasks "${ARGS[@]}"
   exit $?
 fi
 # `attach`: its files are THIS machine's and the applier runs in the container. Each is streamed in
@@ -245,7 +261,7 @@ dcx exec -T \
   -e PLANE_READ_DEADLINE="${PLANE_READ_DEADLINE:-}" \
   -e PLANE_PROGRESS_AFTER="${PLANE_PROGRESS_AFTER:-}" \
   -e PLANE_PER_PAGE="${PLANE_PER_PAGE:-}" \
-  "${PLN_IN}" python3 - "${PASSTHRU[@]}" <"${APPLIER}" 2>&1 \
+  "${PLN_IN}" timeout "${PLANE_EXEC_DEADLINE:-600}" python3 - "${PASSTHRU[@]}" <"${APPLIER}" 2>&1 \
   | tee "${OUT}" \
   | python3 -u -c 'import sys
 for line in sys.stdin:
@@ -277,6 +293,29 @@ fi
 # Reaching Plane is what "offline since …" is measured against: this run is the last time it answered.
 # (4 is an answer too: Plane refused part of an attach — tasks.py ANSWERED_REFUSED.)
 { [ "${RC}" -eq 0 ] || [ "${RC}" -eq 4 ]; } && obx seen >/dev/null 2>&1
+# The office's event stream (flow.v1, DGO-1885): a write Plane took is told on `dgo:flow:project-pln`, so «כל מקביל»
+# draws the work moving and an agent listens instead of polling — a replayed write too, since it happened now.
+# flow_event.py says which event (four lines, or none); it is sent by the redis plane's emit hook under THIS bash
+# (from Windows Python, `bash` is WSL's launcher), after the answer and in the background: it never fails or
+# holds the verb.
+EV=""
+if [ "${RC}" -eq 0 ] && [ "${WRITES}" = 1 ]; then
+  EV="$(python3 "$(npath "${APP_DIR}/flow_event.py")" --out "$(npath "${OUT}")" --link-base "${LINK_BASE}" \
+    --as "${AS_SLUG:-local}" -- "${ARGS[@]}" 2>/dev/null)" || EV=""
+fi
 cat "${OUT}.json"
 rm -f "${OUT}" "${OUT}.json"
+if [ -n "${EV}" ]; then
+  { IFS= read -r EV_TYPE; IFS= read -r EV_TITLE; IFS= read -r EV_DATA; IFS= read -r EV_LINK; } <<<"${EV}"
+  EMIT=("${REPO_ROOT}/platform-base/redis/hooks/emit" project-pln "${EV_TYPE}" "${EV_TITLE}" --data "${EV_DATA}")
+  [ -z "${EV_LINK:-}" ] || EMIT+=(--link "${EV_LINK}")
+  # detached, as apps/browser42/hooks/logins starts its guardian: not this verb's child (a double fork), its own
+  # session, and INT/TERM/HUP ignored — a caller that ends the verb's session or kills its tree once it returns
+  # must not take the event with it (the second reader, DGO-1885)
+  if command -v setsid >/dev/null 2>&1; then
+    ( setsid bash -c "trap '' INT TERM HUP; exec bash \"\$@\"" _ "${EMIT[@]}" </dev/null >/dev/null 2>&1 & )
+  else                                               # no setsid: signals are ignored, a KILL of the group is not
+    ( ( trap '' INT TERM HUP; bash "${EMIT[@]}" ) </dev/null >/dev/null 2>&1 & )
+  fi
+fi
 exit "${RC}"

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+#: await <slot-id> [seconds] — block until a person FILLS a slot in «סודות» (default 280 s, at most 3600):
+#:   ./dgo connections await browser-login-www-priority-co-il 280
+#: A row whose PICKUP link waits (`slot new secret --id deepseek-key`, DGO-2757) is awaited until that link is saved.
+#: Prints `filled <id>` and exits 0 within seconds of the save in the screen; at the timeout prints `waiting <id>` and
+#: exits 3; an id that is no slot exits 4. Never a value: it reads the slot's state (`GET /api/slots?id=`), as the
+#: agent that declared it may.
+#
+# Why (v04b-304, DGO-2415): an agent declares a slot (`slot new`), gives the person its link, and must know when the
+# person has saved it — the same hand-off as `dgo b42 await` for the office browser. The truth is the slot's own
+# state, asked every two seconds from inside the app's container; `slot.filled` on `./dgo connections flow` is the
+# same moment, for a reader that listens instead.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+case "${1:-}" in ""|-h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${REPO_ROOT}/scripts/lib.sh"   # dcx
+
+dcx exec -T connections python - "$@" <<'PY'
+import json, os, sys, time, urllib.error, urllib.parse, urllib.request
+
+BASE = f"http://localhost:{os.environ.get('PORT', '8990')}"
+sid = sys.argv[1]
+try:
+    seconds = max(1, min(int(sys.argv[2]), 3600)) if len(sys.argv) > 2 else 280
+except ValueError:
+    print(f"seconds is a number, not {sys.argv[2]!r}", file=sys.stderr)
+    sys.exit(64)
+
+
+def state():
+    url = BASE + "/api/slots?" + urllib.parse.urlencode({"id": sid})
+    try:
+        with urllib.request.urlopen(url, timeout=15) as r:
+            slots = json.load(r).get("slots") or []
+    except urllib.error.HTTPError as e:      # the app's refusal is the answer: its words
+        print(f"connections refused ({e.code}): {e.read().decode('utf-8', 'replace')[:200]}", file=sys.stderr)
+        sys.exit(1)
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        return None, f"{type(e).__name__}"          # not up this moment (a restart): asked again
+    return (slots[0] if slots else {}), ""
+
+
+deadline = time.monotonic() + seconds
+last_err = ""
+picking = None              # a row with a live PICKUP (DGO-2757) is awaited until its link is spent
+while True:
+    slot, last_err = state()
+    if slot and picking is None:
+        picking = bool(slot.get("pickup"))
+    if slot == {} or (slot and slot.get("kind") != "slot" and not picking):
+        # a catalog row or a card is no slot: nothing fills it from a link, and "waiting" would be a lie
+        print(f"no slot {sid} — declare it first: ./dgo connections slot new …", file=sys.stderr)
+        sys.exit(4)
+    if slot and slot.get("filled") and not (picking and slot.get("pickup")):
+        print(f"filled {sid}", flush=True)
+        sys.exit(0)
+    if time.monotonic() >= deadline:
+        print(f"waiting {sid}" + (f" (connections did not answer: {last_err})" if last_err and slot is None else ""))
+        sys.exit(3)
+    time.sleep(2)
+PY

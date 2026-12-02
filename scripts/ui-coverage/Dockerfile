@@ -6,7 +6,7 @@
 # stack network in parallel (each --shard i/N, its own Chromium) for cores-wide parallelism,
 # and they reach the console DIRECTLY by service DNS on :8000 — no Traefik hop, which is what
 # made browser42's captures render near-empty. Identical image is used locally and in CI.
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
 
 # Chromium + the fonts the Hebrew RTL UI needs to render legibly, plus the shared libs a
 # headless Chromium links against. chromium's apt deps pull most of them; the explicit list is

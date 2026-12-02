@@ -3,7 +3,7 @@
   "diagram_type": "sequence",
   "meta": {
     "title": "An app's bring-up",
-    "subtitle": "What 'enable' does in app-management - the order bbox run gives every app, as a job",
+    "subtitle": "What 'enable' does in app-management - the order dgo run gives every app, as a job",
     "output": "app-bring-up.html",
     "viewBox": [1080, 860],
     "column_fit": "spread",
@@ -47,7 +47,7 @@
     { "participant": "signin", "from": 590, "to": 620, "type": "security" }
   ],
   "cards": [
-    { "dot": "emerald", "title": "One implementation", "items": ["The hooks are the same files bbox run runs", "Containers come from scripts/dc, the one compose call", "Sign-in is the sign-in app's own verb, reached by capability"] },
+    { "dot": "emerald", "title": "One implementation", "items": ["The hooks are the same files dgo run runs", "Containers come from scripts/dc, the one compose call", "Sign-in is the sign-in app's own verb, reached by capability"] },
     { "dot": "cyan", "title": "A job, not a request", "items": ["Answers within 20 s, or 202 with the step it is at", "/job then answers exactly what the call would have", "A second enable joins the one in flight"] },
     { "dot": "rose", "title": "What it refuses", "items": ["Core platform apps (403)", "Another change while this one runs (409)", "Arriving with data onto an office that already holds some (409)"] }
   ]

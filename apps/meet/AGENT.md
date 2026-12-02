@@ -44,15 +44,18 @@ is off: all media goes through this bridge. Names and chat but no video = the me
 ## «קדימה» after a meeting
 The meeting's page stays «עיבוד ראשון» until `tools/flow/` writes its flow folder; tasks live only in
 Plane, questions only what blocks work. The six steps: README «קדימה after a meeting».
-`./bbox meet kadima <word> [--live]` first: the word is a meeting (room, prefix, title). A product the
+`./dgo meet kadima <word> [--live]` first: the word is a meeting (room, prefix, title). A product the
 meeting decided is built in the same run to its `apps/<app>/product.json`; this door lists what is missing
-(ai/context/kadima-meeting-to-product.md).
+(context/private/docs/kadima-meeting-to-product.md).
 
 ## Doors
-- `./bbox meet new` — a room, the host's link (a signed-in person opening it is the host) and the
-  guests' link; give the owner both. `./bbox meet recordings [N]`, `./bbox meet meetings [N]` — the
+- `./dgo meet new` — a room, the host's link (a signed-in person opening it is the host) and the
+  guests' link; give the owner both. `./dgo meet recordings [N]`, `./dgo meet meetings [N]` — the
   newest recordings and meet-flow meetings, read from the volume.
-- `./bbox meet verify` — health, the recorder's CPU cap and weight, its watchdog, jicofo's recorder,
+- `./dgo meet import <file> --room <name> --when <YYYY-MM-DDTHH:MM> [--source zoom --source-id <id>]` — a
+  recording made elsewhere becomes a meeting here; the same one twice is «already»; never beside a live
+  recording. A `meet-<service>` provider app (Zoom) is pulled by the recorder by itself (README).
+- `./dgo meet verify` — health, the recorder's CPU cap and weight, its watchdog, jicofo's recorder,
   the bridge's address, conferences now.
 - `docker logs meet-jibri-<name> | grep meet-watch` — the watchdog's trail.
 - `GET http://notifications:8977/api/notifications?source=meet-recorder` — what it had to say.
@@ -67,7 +70,7 @@ meeting decided is built in the same run to its `apps/<app>/product.json`; this 
 - `web/custom-config.js` is read when `meet` (web) STARTS (appended into its config.js): restart `meet` after
   editing it (conferences == 0 — its nginx carries every meeting's websockets). plugin.head.html is live.
 - After a prosody restart, restart jicofo too (it may never register a Jibri that joins later), then
-  `./bbox meet verify` (issues/meet-jicofo-loses-the-recorder-after-prosody-and-jibri-restart-in-a-row.yaml).
+  `./dgo meet verify` (issues/meet-jicofo-loses-the-recorder-after-prosody-and-jibri-restart-in-a-row.yaml).
 - Changing `MEET_JWT_SECRET` invalidates the tokens already handed out (4 h at most).
 - Host-door room names: what Jitsi accepts (Hebrew too), ≤200 characters, none of `/?&:"'%#`.
 - This file is injected into every agent session: the render refuses it over 6000 bytes.

@@ -25,7 +25,7 @@ of plpgsql bodies will defeat any pattern short of a parser.
 So it does the real thing: creates a scratch database, applies `schema.sql` to it, reads
 `information_schema` from BOTH, drops the scratch. That is exact by construction, and it is also
 the question that actually matters -- not "what does the file appear to say" but "what do you get
-when you run it", which is what `bbox run` does on a new machine.
+when you run it", which is what `dgo run` does on a new machine.
 
 Both directions are reported; only one fails:
   MISSING FROM FRESH   live has it, a fresh database would not  -> BREAKS new deployments

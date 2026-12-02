@@ -1,7 +1,7 @@
 // browser42-clipboard.js — ONE clipboard between the owner's computer and the shared Chromium.
 //
 // Injected into noVNC's viewer by start-browser.sh (section 4b). Design notes, and the traps this
-// file exists for, are in ai/context/browser42-cli.md. Two rules govern everything here:
+// file exists for, are in context/dgo/browser42-cli.md. Two rules govern everything here:
 //
 //   1. noVNC maps Cmd to Alt for a Linux remote (core/input/keyboard.js: XK_Super_L -> XK_Alt_L), so
 //      a Cmd chord arrives at the remote as Alt+<key> unless it is undone first and restored after.

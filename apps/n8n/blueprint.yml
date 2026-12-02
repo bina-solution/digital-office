@@ -1,4 +1,4 @@
-# n8n declarative blueprint — './bbox n8n push all' restores the instance from the files below.
+# n8n declarative blueprint — './dgo n8n push all' restores the instance from the files below.
 # Fully human-readable. The OWNER account is NOT stored here — it is created from .env (N8N_OWNER_*).
 schema: n8n-blueprint/v2
 n8n_version: "2.17.0"

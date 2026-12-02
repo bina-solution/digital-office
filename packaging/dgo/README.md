@@ -1,4 +1,4 @@
-# dgo — the office's one binary (step 1 of [the core-native plan](../../ai/context/core-native-plan.md))
+# dgo — the office's one binary (step 1 of [the core-native plan](../../context/dgo/core-native-plan.md))
 
 ```bash
 cd packaging/dgo && go test ./... && go build -trimpath -ldflags "-s -w" .   # stdlib only, CGO_ENABLED=0

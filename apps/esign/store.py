@@ -4,7 +4,7 @@ Two tables on the app's own volume: `envelopes` (one document, one signer, one l
 audit trail, hash-chained). Nothing here knows about HTTP, PDFs or the drive — the server composes them.
 
 Why the hash chain: the law puts the burden of proving that the other side signed on the party that
-designed the way of signing (חוק חתימה אלקטרונית §3א — see ai/context/research/dgo-1631-esign.md), and
+designed the way of signing (חוק חתימה אלקטרונית §3א — see context/private/docs/research/dgo-1631-esign.md), and
 the office designs the link. One altered event breaks every later link, so the trail on the paper is
 worth something in an argument.
 """

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""call_inside.py — the meeting half of `./bbox meet verify --call` (apps/meet/qa/verify_call.py, EXF-87).
+"""call_inside.py — the meeting half of `./dgo meet verify --call` (apps/meet/qa/verify_call.py, EXF-87).
 
 Runs INSIDE the throwaway container verify_call.py starts from the recorder's own image (Chrome, Xorg's dummy
 driver, ffmpeg with flite, python3), as root. One synthetic meeting on the live office, its pages driven through

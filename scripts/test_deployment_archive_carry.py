@@ -6,7 +6,7 @@ says it left.
 
 Beside the archiver it tests (scripts/deployment-archive.py), which names the files it carries.
 
-DGO-1510 (ob-3 of ai/context/office-backup.md), measured 2026-11-09:
+DGO-1510 (ob-3 of context/private/docs/office-backup.md), measured 2026-11-09:
   - platform.state.yaml (the apps the owner chose) is gitignored on the public copy, so a client's
     office's archive did not hold it; .state/outbox (Plane writes not yet sent) was in no archive;
   - on a packaged office .env is a link to /etc/binaos/binaos.env; inside data-management that target
@@ -282,7 +282,7 @@ def _():
 @case("an old volume of a store now in data/<app>/ is restored too, whole or for the app alone (DGO-2019)")
 def _():
     # a backup of an office that still ran a store from its volume (the HP's drvfs: every store waits) carries that
-    # volume; a restore that refused it brought forward-auth up with no account — the next `bbox run` moves it instead
+    # volume; a restore that refused it brought forward-auth up with no account — the next `dgo run` moves it instead
     checkout()
     saved = (A.installed_apps, A.app_manifest)
     try:

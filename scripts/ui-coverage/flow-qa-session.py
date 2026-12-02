@@ -8,7 +8,7 @@ need no sign-in pass (3/62, measured). The suite had no way to be signed in — 
 `--url`, `--tiles`, `--mobile`, `--accent`, `--ink`, `--surface` — so a live baseline was unreachable
 by declaration and the only alternative was a hand-driven browser. This is the missing producer: it
 turns an approval the office ALREADY HOLDS into a Playwright `storage_state` file, and the suite takes
-it with `--auth <file>`. `bbox flow-qa-session` is the verb.
+it with `--auth <file>`. `dgo flow-qa-session` is the verb.
 
 WHO SIGNS IN, AND WHERE. Not authentik: this office's identity service is `platform-base/forward-auth`
 (the Go drop-in that replaced it in layers 1–2), and it publishes no `/api/v3/flows/executor/…` — that
@@ -34,7 +34,7 @@ a password is ever posted — a live session in `git add -A` is the office's coo
 touches no check and no threshold: it supplies cookies and nothing else, and the suite's own verdict
 is still the run's verdict.
 
-EXIT CODES (the shell's `bbox flow-qa` prints them; 3 is deliberately not one of the suite's 0/1/2).
+EXIT CODES (the shell's `dgo flow-qa` prints them; 3 is deliberately not one of the suite's 0/1/2).
 Each is the NUMBER below — the `EXIT_*` constants, with the human line on stderr and its `(exit N)`
 hint kept in it — so a gate reading `$?` and a person reading the terminal are told the same thing.
 Before 2026-11-10 every one of these left as `sys.exit("<text> … (exit 3)")`, and a string exit is **1**:
@@ -47,10 +47,10 @@ carries the same 3 and 4 for the same facts.
   4  signed in but the TARGET is still not reachable signed-in (it answered 302 to /login, or a non-200)
 
 USAGE
-  bbox flow-qa-session                                   # target https://$CONSOLE_BASE_URL from .env
-  bbox flow-qa-session --url https://console.example.com  # another address, same office sign-in
-  bbox flow-qa-session --identity https://auth.example.com --out ci-artifacts/flow-qa/state.json
-  ./bbox flow-qa console --live=https://console.staging.digital-office.co.il \
+  dgo flow-qa-session                                   # target https://$CONSOLE_BASE_URL from .env
+  dgo flow-qa-session --url https://console.example.com  # another address, same office sign-in
+  dgo flow-qa-session --identity https://auth.example.com --out ci-artifacts/flow-qa/state.json
+  ./dgo flow-qa console --live=https://console.staging.digital-office.co.il \
       --auth ci-artifacts/flow-qa/storage-state.json
 """
 import argparse
@@ -119,7 +119,7 @@ def guarded_out(raw):
 
 
 def read_env(path=REPO_ROOT / '.env'):
-    """The office's own `.env`, read the way bbox reads it: `KEY=value`, one per line."""
+    """The office's own `.env`, read the way dgo reads it: `KEY=value`, one per line."""
     env = {}
     try:
         lines = path.read_text(encoding='utf-8').splitlines()
@@ -248,7 +248,7 @@ def main():
     rel = out.relative_to(REPO_ROOT) if REPO_ROOT in out.parents else out
     print(f'flow-qa-session: wrote {len(cookies)} cookie(s) {[c["name"] for c in cookies]} '
           f'for {sorted({c["domain"] for c in cookies})} → {rel}')
-    print(f'flow-qa-session: next — ./bbox flow-qa console --live={target} --auth {rel}')
+    print(f'flow-qa-session: next — ./dgo flow-qa console --live={target} --auth {rel}')
     return EXIT_OK
 
 

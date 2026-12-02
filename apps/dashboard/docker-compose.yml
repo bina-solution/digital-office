@@ -4,7 +4,7 @@
 # nothing (the owner, 2026-10-31: no builds on the Mac's engine).
 services:
   dashboard:
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     container_name: dashboard-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: dashboard
     restart: unless-stopped
@@ -36,7 +36,7 @@ services:
         max-file: '2'
 
   dashboard-feed:
-    image: python:3.12-alpine
+    image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
     container_name: dashboard-feed-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     command: ["python3", "/app/feed.py"]
@@ -84,7 +84,7 @@ services:
   # The relay to the owner's Telegram group (DGO-1329, DGO-1326): follows the office's event stream and posts
   # what group-events.json calls important, as the bot. The same stock image and read-only mount as the feed.
   dashboard-group:
-    image: python:3.12-alpine
+    image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
     container_name: dashboard-group-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     command: ["python3", "/app/group.py"]

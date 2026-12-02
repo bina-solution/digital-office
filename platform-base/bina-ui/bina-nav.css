@@ -245,7 +245,7 @@
 .bnv-item[aria-disabled="true"],.bnv-item:disabled{opacity:.5;cursor:default}
 
 /* a REMOTE app — one that runs on a LINKED office, not on this machine
-   (ai/context/dgo-remote-apps.md §4). The row is a row like any other: same height, same hover,
+   (context/private/docs/dgo-remote-apps.md §4). The row is a row like any other: same height, same hover,
    same active tint. What says "not this machine" is one corner bracket in the logo's apps-line
    colour, mirrored at the row's inline-start corner in BOTH directions (logical properties only —
    this component has no physical direction anywhere, and the mark is not going to be the first).

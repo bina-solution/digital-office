@@ -57,7 +57,7 @@ def make_env(**env):
         shutil.copy(os.path.join(REPO, f), d)
     shutil.copy(os.path.join(REPO, "platform-base", "postgres", "hooks", "keygen.py"),
                 os.path.join(d, "platform-base", "postgres", "hooks"))
-    open(os.path.join(d, "bbox"), "w").close()        # keygen.py finds the root by this file
+    open(os.path.join(d, "dgo"), "w").close()         # keygen.py finds the root by this file
     # the case's own environment only: a CI step exports N8N_ENCRYPTION_KEY_SECRET (the blueprint's key, which
     # the template carries too) and may export the others, and each would be read by ci-env.sh as an answer
     base = {k: v for k, v in os.environ.items()

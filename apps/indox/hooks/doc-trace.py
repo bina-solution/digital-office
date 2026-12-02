@@ -14,9 +14,9 @@ instead of passively polling status counts. Spot: stale-lock 'Process Blocked Er
 re-processing churn (same action repeating), slow per-action latency, and which node a doc dies on.
 
 Usage:
-  ./bbox app indox doc-trace <doc_id> [doc_id2 ...]
-  ./bbox app indox doc-trace --status IN_PROGRESS [--limit 10]   # trace N docs in a status
-  ./bbox app indox doc-trace --source BALANCE_SHEET --limit 5
+  ./dgo app indox doc-trace <doc_id> [doc_id2 ...]
+  ./dgo app indox doc-trace --status IN_PROGRESS [--limit 10]   # trace N docs in a status
+  ./dgo app indox doc-trace --source BALANCE_SHEET --limit 5
 """
 import sys, json, subprocess
 

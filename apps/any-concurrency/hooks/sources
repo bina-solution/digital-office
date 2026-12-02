@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: sources — each lane of the timeline: enabled, answering, its last event:  ./bbox any-concurrency sources
+#: sources — each lane of the timeline: enabled, answering, its last event:  ./dgo any-concurrency sources
 # Pipes the app's own CLI (apps/any-concurrency/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

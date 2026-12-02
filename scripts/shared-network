@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+#: shared-network [<checkout>] — the docker NAME of this office's shared network, for a shell (DGO-2368).
+# `traefik-network` is the network's KEY in every compose file and, by default, its docker NAME. An office installed
+# BESIDE another stack on the same engine gives it another name (.env BBOX_SHARED_NETWORK); the compiler checks it and
+# writes it into .generated/shared-network.override.yml — the one place it is written — and this reads it from there,
+# never from .env (two readers of one key have disagreed before; half an office on each network says nothing).
+#
+#   no overlay                          → traefik-network (an office that names nothing)
+#   the overlay with the compiler's line → that name
+#   an overlay that gives no name       → nothing on stdout, a sentence on stderr, exit 1: falling back from it would
+#                                         be joining the network the office was told to avoid
+#
+# scripts/lib.sh `shared_network` calls this; a script that does not load lib.sh calls it directly:
+#   NET="$(bash "${REPO}/scripts/shared-network" "${REPO}")" || exit 1
+# Python on the host: scripts/shared_network.py, the same rule.
+set -uo pipefail
+root="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+f="${root}/.generated/shared-network.override.yml"
+if [ ! -e "${f}" ]; then printf 'traefik-network'; exit 0; fi
+n="$({ sed -n 's/^    name: "\([A-Za-z0-9][A-Za-z0-9_.-]*\)"[[:space:]]*$/\1/p' "${f}" 2>/dev/null || true; } | head -1)"
+if [ -z "${n}" ]; then
+  echo "[bbox] ${f} is there and gives the shared network no name — render again (python3 platform/manager/reconcile.py render); not falling back to traefik-network" >&2
+  exit 1
+fi
+printf '%s' "${n}"

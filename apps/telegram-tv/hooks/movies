@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: movies [query] [N] — the films it knows, matching a query (default 50):  ./bbox telegram-tv movies "" 20
+#: movies [query] [N] — the films it knows, matching a query (default 50):  ./dgo telegram-tv movies "" 20
 # Pipes the app's own CLI (apps/telegram-tv/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

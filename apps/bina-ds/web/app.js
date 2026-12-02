@@ -83,6 +83,16 @@
   // sign-in (platform-base/console/links.py, gate G95)
   const claudeId = (app) => (/^bina-claude(-[A-Za-z0-9_.-]{1,60})?$/.test(app || "") ? app : "bina-claude");
   const officialClaude = (app) => `${sibling("console")}/go/${claudeId(app)}`;
+  // Claude's sign-in INSIDE Azaria (DGO-2610; the owner, msg 1934: «אני לא אמור להכנס ליישום קלוד בכלל אפילו החיבור
+  // לשם קורה דרך עזריה»): the official app's OWN screen, framed from the console's origin — its stream admits 'self'
+  // and the consoles (BINA_CLAUDE_FRAME_ANCESTORS). He types his e-mail and the code into Anthropic's screen; Azaria has
+  // no field of its own and never sees, keeps or passes the e-mail, the code or the token. Outside the console
+  // (azaria.<domain>) that frame is refused, so there the button opens the console's Azaria, never the Claude tile.
+  const inConsole = location.pathname.startsWith("/a/");
+  const claudeScreen = (app) => `${location.origin}/a/${claudeId(app)}/`;
+  const signinBtn = (c, cls = "btn", label = "התחברות ל-Claude") => (inConsole
+    ? `<button type="button" class="${cls}" data-act="signin" data-app="${esc(claudeId(c.id))}">${ic("login", "sm")}${label}</button>`
+    : `<a class="${cls}" href="${esc(`${sibling("console")}/go/bina`)}" target="${window.top !== window ? "_top" : "_blank"}" rel="noopener">${ic("login", "sm")}${label}</a>`);
   // the office's apps screen, opened on a Claude app's card (DGO-2126): where the office does not run one, its
   // own «התקן» installs it (the one place an app is installed, with its room check); where it runs one that does
   // not answer, the card says what it is (stopped, off) and offers what fits
@@ -216,43 +226,53 @@
   //   u      the person's message              a      a text of an answer
   //   work   the thinking and the tool calls between two texts — ONE folded row, as Claude Code shows its work
   //   sum    the summary a carried-over conversation opens with
-  //   err / warn   how a turn ended badly
+  //   err / warn   how a turn ended badly — an err the turn then went on from (the door continues a turn that
+  //                failed on a passing fault, DGO-2758) is a quiet line, not a failure
+  // A work row knows how long it took: from the event before its first step to its last one, as the chat apps
+  // say «חשב 4 שנ׳».
   function toBlocks(events) {
     const out = [];
-    let work = null;
+    let work = null, lastAt = NaN, failed = null;
     // The office's Stop hook sent Claude back after its answer (the Claude door says so with a `hook` event): what
     // Claude writes next is the same turn going on, not a reply to anything new (DGO-2037, the HP: every answer came
     // twice, the second one unexplained). Said once, quietly, where it goes on — and only after that event: a slash
     // command or an image-only message also leaves no message of the person's, and they are not this (second reader).
     let hooked = false;
     const goesOn = (seq) => { if (hooked) { hooked = false; work = null; out.push({ k: "cont", key: `c${seq}` }); } };
-    const workAt = (seq) => { goesOn(seq); if (!work) { work = { k: "work", key: `w${seq}`, steps: [] }; out.push(work); } return work; };
+    const workAt = (seq, at) => {
+      goesOn(seq);
+      if (!work) { work = { k: "work", key: `w${seq}`, steps: [], from: Number.isFinite(lastAt) ? lastAt : at }; out.push(work); }
+      work.to = at;
+      return work;
+    };
     for (const e of events || []) {
       const seq = e.seq ?? out.length;
+      const at = Date.parse(e.at || "");
       if (e.type === "hook") { hooked = true; continue; }
-      if (e.type === "turn.start") hooked = false;
+      if (e.type === "turn.start") { hooked = false; if (failed) failed.goneOn = true; failed = null; }
+      if (Number.isFinite(at) && e.type !== "retry" && e.type !== "retry.start") lastAt = at;
       if (e.type === "user") {
         if (e.source && e.source !== "user") continue;
         if (!e.text || SYSTEM_MSG.test(e.text)) continue;
-        work = null; hooked = false;
+        work = null; hooked = false; failed = null;
         // a conversation carried over from one that ran out of room opens with its summary: a note, not a bubble
         out.push(CONTINUED.test(e.text) ? { k: "sum", key: `s${seq}`, text: e.text } : { k: "u", key: `u${seq}`, seq: Number(seq), text: e.text });
       } else if (e.type === "assistant") {
         if (e.text && e.text.trim()) { goesOn(seq); work = null; out.push({ k: "a", key: `a${seq}`, text: e.text }); }
       } else if (e.type === "reasoning") {
-        if (e.text && e.text.trim()) workAt(seq).steps.push({ kind: "think", text: e.text });
+        if (e.text && e.text.trim()) workAt(seq, at).steps.push({ kind: "think", text: e.text });
       } else if (e.type === "tool.call") {
-        workAt(seq).steps.push({ kind: "tool", id: e.id, name: e.name || e.tool || "", arg: argOf(e), ok: null });
+        workAt(seq, at).steps.push({ kind: "tool", id: e.id, name: e.name || e.tool || "", arg: argOf(e), ok: null });
       } else if (e.type === "tool.result") {
         for (let i = out.length - 1; i >= 0; i--) {
           const t = out[i].k === "work" && out[i].steps.find((x) => x.kind === "tool" && x.id === e.id);
-          if (t) { t.ok = e.ok !== false; break; }
+          if (t) { t.ok = e.ok !== false; if (out[i] === work) work.to = at; break; }
         }
       } else if (e.type === "turn.end") {
         work = null;
         const msg = errOf(e);
         const kind = typeof e.reason === "string" ? e.reason : e.reason && e.reason.kind;
-        if (msg) out.push({ k: "err", key: `n${seq}`, text: msg });
+        if (msg) out.push(failed = { k: "err", key: `n${seq}`, text: msg, at });
         else if (kind === "max-tokens") out.push({ k: "warn", key: `n${seq}`, text: "התשובה נקטעה: המודל הגיע למגבלת האורך שלו." });
         else if (/cancel|interrupt|abort/i.test(kind || "")) out.push({ k: "warn", key: `n${seq}`, text: "נעצר." });
       }
@@ -267,13 +287,20 @@
     "האציל לסוכן": (n) => (n === 1 ? "האציל לסוכן" : `האציל ל-${n} סוכנים`),
     "השתמש בכלי": (n) => (n === 1 ? "השתמש בכלי" : `השתמש ב-${n} כלים`),
   };
-  function workLabel(steps) {
+  function workLabel(b) {
     const counts = new Map();
-    for (const s of steps) if (s.kind === "tool") { const l = toolHe(s.name); counts.set(l, (counts.get(l) || 0) + 1); }
+    for (const s of b.steps) if (s.kind === "tool") { const l = toolHe(s.name); counts.set(l, (counts.get(l) || 0) + 1); }
     const parts = [...counts].map(([l, n]) => (COUNTED[l] ? COUNTED[l](n) : l));
-    if (steps.some((s) => s.kind === "think")) parts.unshift("חשב");
+    if (b.steps.some((s) => s.kind === "think")) parts.unshift("חשב");
     const shown = parts.slice(0, 3), extra = parts.length - shown.length;
-    return { text: shown.join(" · ") || "עבד", extra };
+    const took = secsHe(b.to - b.from);
+    return { text: (shown.join(" · ") || "עבד") + (took ? ` · ${took}` : ""), extra };
+  }
+  // a span as the chat apps say it: «4 שנ׳», «2 דק׳ 5 שנ׳»; under a second says nothing
+  function secsHe(ms) {
+    const s = Math.round(ms / 1000);
+    if (!(s >= 1)) return "";
+    return s < 60 ? `${s} שנ׳` : `${Math.floor(s / 60)} דק׳${s % 60 ? ` ${s % 60} שנ׳` : ""}`;
   }
 
   // ── state ────────────────────────────────────────────────────────────────────────────────────
@@ -287,7 +314,7 @@
     draft: "", drafts: {}, openTools: new Set(), busy: { list: false, thread: false },
     more: false, full: new Set(), loadingOld: false, outbox: null, popId: null,
     stream: { id: null, text: "", think: "" }, answers: {}, answering: null, editing: null, files: [],
-    pins: new Set(store.get("azaria.pins", [])), seen: store.get("azaria.seen", null), providers: null, binding: null,
+    pins: new Set(store.get("azaria.pins", [])), seen: store.get("azaria.seen", null), providers: null, binding: null, keying: null, savingKey: false,
     // Claude's door takes a message at once and hands it to the app in the background (DGO-2044): the
     // conversations whose message is still being handed over, and the ones whose message was not sent (why, and its words)
     handing: new Set(), unsent: {},
@@ -349,6 +376,50 @@
   const claudeOk = (id) => { const c = claudeApp(id); return !!(c && c.installed && c.signed_in); };
   // its name on the screen: «Claude» for the first; an instance's own title («קלוד דסקטופ 2»), else «Claude 2»
   const claudeName = (id) => { const c = claudeApp(id); return !c || !c.key ? "Claude" : (c.title && (c.title.he || c.title.en)) || `Claude ${c.key}`; };
+  // the composer's line for a Claude app that cannot take a message (DGO-2610): the sign-in inside Azaria ONLY when the
+  // app is installed and signed out — never a frame of a signed-in app, of a stopped one, or before the screen has heard
+  // (second reader); a stopped or absent app gets its own fix
+  const claudeLine = (app) => {
+    if (!st.models) return "בודק את Claude…";
+    const c = claudeApp(app) || { id: claudeId(app) };
+    const s = claudeState(c);
+    if (s === "out") return `Claude לא מחובר — ${signinBtn(c, "btn sm", "התחברות כאן")}`;
+    return `Claude ${CLAUDE_WORD[s] || "לא זמין כרגע"} ${claudeFix(c)}`;
+  };
+  // What the official app's composer offers (DGO-2575, apps/bina-claude/COMPOSER-MAP.md): its models — the app's own
+  // live catalog, as its Claude door reads it — each one's effort levels, and its five run modes. Until the door has
+  // answered, the list measured on the app (2026-11-25) stands in, so the menus are never empty.
+  const EFFORT_HE = { low: "נמוכה", medium: "בינונית", high: "גבוהה", xhigh: "אקסטרה", max: "מקס" };
+  const MODES = [
+    { id: "auto", he: "אוטומטי", en: "Auto", ds: "Claude מחליט לבד מה דורש אישור" },
+    { id: "default", he: "ידני", en: "Manual", ds: "שואל לפני כל שינוי" },
+    { id: "acceptEdits", he: "אישור עריכות", en: "Accept edits", ds: "עריכות בקבצים מאושרות לבד" },
+    { id: "plan", he: "תכנון", en: "Plan", ds: "קודם תוכנית, ורק אחריה שינויים" },
+    { id: "bypassPermissions", he: "בלי הרשאות", en: "Bypass permissions", ds: "מאשר הכל בלי לשאול — רק כשבטוחים" },
+  ];
+  const FIVE = ["low", "medium", "high", "xhigh", "max"].map((id) => ({ id, name: EFFORT_HE[id] }));
+  const MEASURED = {
+    models: [["claude-opus-5-5", "Opus 5.5", "medium"], ["claude-fable-5-2", "Fable 5.2", "high"], ["claude-sonnet-5-5", "Sonnet 5.5", "medium"],
+             ["claude-haiku-5-5", "Haiku 5.5", "medium"]].map(([id, name, rec]) => ({ id, name, section: "main", efforts: FIVE, recommended: rec }))
+      .concat([["claude-fable-5-1", "Fable 5.1"], ["claude-haiku-4-5-20251001", "Haiku 4.5"], ["claude-sonnet-5", "Sonnet 5"], ["claude-opus-5", "Opus 5"],
+               ["claude-fable-5", "Fable 5"], ["claude-opus-4-8", "Opus 4.8"], ["claude-opus-4-7", "Opus 4.7"], ["claude-opus-4-6", "Opus 4.6"], ["claude-sonnet-4-6", "Sonnet 4.6"]]
+        .map(([id, name]) => ({ id, name, section: "overflow", efforts: /haiku-4/.test(id) ? [] : FIVE }))),
+  };
+  const claudeCatalog = (app) => { const c = claudeApp(app); return (c && c.catalog && Array.isArray(c.catalog.models) && c.catalog.models.length) ? c.catalog : MEASURED; };
+  const claudeModel = (app, id) => claudeCatalog(app).models.find((m) => m.id === id) || null;
+  const modeOf = (id) => MODES.find((m) => m.id === id) || null;
+  // the settings a NEW Claude conversation starts with: what the person chose on this device, else the app's own
+  const CPICK_KEY = "azaria.claude";
+  const cpickSaved = (() => { try { const v = JSON.parse(localStorage.getItem(CPICK_KEY) || "null"); return v && typeof v === "object" ? v : {}; } catch { return {}; } })();
+  st.cpick = cpickSaved;   // {model, effort, mode} for the next new conversation
+  st.csetting = {};        // conversation id → {model, effort, mode} on its way to the app (shown at once)
+  // a Claude conversation's model, effort and mode as its row says (the app's record), or a choice on its way
+  function claudeSettings(s, app) {
+    if (!s) { const d = (claudeApp(app) || {}).composer || {}; return { model: st.cpick.model || d.model || null, effort: st.cpick.effort || d.effort || null, mode: st.cpick.mode || d.mode || null }; }
+    const w = st.csetting[s.id] || {};
+    return { model: w.model || (s.model && s.model.model) || null, effort: w.effort || s.effort || null, mode: w.mode || s.permissions || null };
+  }
+  const shortModel = (app, id) => (claudeModel(app, id) || {}).name || (/claude-(opus|sonnet|haiku|fable)-(\d+)-(\d+)/i.exec(id || "") || []).slice(1).join(" ").replace(/^(\w)(\w*) (\d+) (\d+)$/, (_, a, b, x, y) => `${a.toUpperCase()}${b} ${x}.${y}`) || "Claude";
 
   // ── the frame, built once ────────────────────────────────────────────────────────────────────
   app.innerHTML = `
@@ -398,6 +469,7 @@
       <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol>
       <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
       <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2"/><path d="m16 7 3 3"/><path d="m19 4 2 2"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
     </svg>`;
   const el = { side: document.getElementById("side"), chips: document.getElementById("chips"), rows: document.getElementById("rows"), foot: document.getElementById("foot"),
                top: document.getElementById("top"), body: document.getElementById("body"), cwrap: document.getElementById("cwrap"), pop: document.getElementById("pop"), q: document.getElementById("q"),
@@ -430,7 +502,15 @@
       <span class="m">${tag}${state}<span><bdi>${esc(modelOf(s))}</bdi></span></span></button>
       <button type="button" class="icbtn rmenu" data-act="rowmenu" data-id="${esc(s.id)}" title="פעולות על השיחה" aria-label="פעולות על השיחה">${ic("more", "sm")}</button></div>`;
   }
+  // The list is drawn when it can be seen. On a phone it lives in the drawer (app.css: the app 760 px wide or less),
+  // and drawing its hundreds of rows behind a closed drawer held the main thread after every send and every turn's
+  // start and end (DGO-2758: long tasks of 1.6 s and 2.1 s between the tap and the first words). A closed drawer
+  // leaves it stale and opening the drawer draws it (render); the same rows are never written twice.
+  let listStale = false, listHTML = "";
+  const listHidden = () => !st.drawer && app.clientWidth > 0 && app.clientWidth <= 760;
   function renderList() {
+    if (listHidden()) { listStale = true; return; }
+    listStale = false;
     // archived conversations leave the list and wait in their own chip, from which they come back
     const every = st.sessions || [];
     const all = every.filter((s) => !s.archived), shelf = every.filter((s) => s.archived);
@@ -438,7 +518,7 @@
     const n = { all: all.length, azaria: all.filter((s) => s.engine === "azaria").length, claude: all.filter((s) => s.engine === "claude").length, archived: shelf.length };
     const chip = (k, t) => `<button type="button" class="chip" data-f="${k}" aria-pressed="${st.filter === k}">${t}<span class="n">${n[k]}</span></button>`;
     el.chips.innerHTML = chip("all", "הכל") + chip("azaria", "עזריה") + chip("claude", "Claude") + (shelf.length ? chip("archived", "ארכיון") : "");
-    if (st.sessions === null) { el.rows.innerHTML = `<div class="skel"></div><div class="skel"></div><div class="skel"></div>`; return; }
+    if (st.sessions === null) { el.rows.innerHTML = `<div class="skel"></div><div class="skel"></div><div class="skel"></div>`; listHTML = ""; return; }
     const q = st.q.toLowerCase();
     const pool = st.filter === "archived" ? shelf : all;
     const vis = pool.filter((s) => (st.filter === "all" || st.filter === "archived" || s.engine === st.filter) && (!q || (s.title || "").toLowerCase().includes(q)));
@@ -453,7 +533,8 @@
     if (eng.claudes) { for (const [id, v] of Object.entries(eng.claudes)) if (v && !v.ok && (claudeApp(id) || {}).installed !== false) down.push(claudeName(id)); }
     else if (eng.claude && !eng.claude.ok) down.push("Claude");
     if (down.length) h += `<div class="empty">${esc(down.join(" ו-"))}: השיחות לא נטענו כרגע</div>`;
-    el.rows.innerHTML = h || `<div class="empty">${st.q ? "אין שיחה שמתאימה לחיפוש" : "עדיין אין שיחות. התחילו שיחה חדשה."}</div>`;
+    const rows = h || `<div class="empty">${st.q ? "אין שיחה שמתאימה לחיפוש" : "עדיין אין שיחות. התחילו שיחה חדשה."}</div>`;
+    if (rows !== listHTML) el.rows.innerHTML = listHTML = rows;
   }
   function renderFoot() {
     const all = claudes(), on = all.filter((x) => x.installed && x.signed_in).length, any = all.some((x) => x.installed);
@@ -475,6 +556,10 @@
     // the last choice on this device, while it can still be used (Claude signed in, the provider reachable)
     const p = st.pick;
     if (p && (p.engine === "claude" ? !st.models || claudeOk(p.app) : !p.provider || routable(p.provider))) return p;
+    // no choice on this device: the office's default engine (PUT /v1/engine; the owner, msg 1895: «עזריה … משתמש במה
+    // שמוגדר ברירת מחדל (כרגע זה קלוד דסקטופ דרך יישום עזריה)»), while that Claude app is signed in
+    const o = st.models && st.models.office_engine;
+    if (o && o.engine === "claude" && claudeOk(o.app)) return { engine: "claude", app: o.app };
     const d = st.models && st.models.azaria && st.models.azaria.default;
     // a default whose provider cannot be reached (no key) gives way to the first model that can
     if (d && !routable(d.provider)) {
@@ -557,13 +642,13 @@
       sub = `${s.engine === "claude" ? `<span class="eng">${esc(s.app_key ? `Claude ${s.app_key}` : "Claude")}</span>` : `<span class="eng az">עזריה</span>`}<bdi>${esc(modelOf(s))}</bdi>`;
     }
     const running = working(s);
-    const outLink = s ? (s.engine === "claude" ? officialClaude(s.app) : fullUi(s.id)) : fullUi(null);
+    // ONE line: the title, then what it runs on (the owner, DGO-2575: two narrow lines were one too many). Opening
+    // the conversation elsewhere is in its menu (☰ → the row's actions), not an icon here.
     el.top.innerHTML = `
       <button type="button" class="icbtn only-phone" data-act="drawer" title="כל השיחות" aria-label="כל השיחות">${ic("menu")}</button>
-      <div class="ttl"><b dir="auto">${esc(ttl)}</b><small>${sub}</small></div>
+      <div class="ttl"><b dir="auto">${esc(ttl)}</b>${sub ? `<small>${sub}</small>` : ""}</div>
       ${!running ? "" : s && st.queued[s.id] ? `<span class="runpill only-desk"><span class="dot wait"></span>בתור</span>`
         : `<span class="runpill only-desk"><span class="dot run"></span>עובד</span>`}
-      <a class="icbtn" href="${esc(outLink)}" target="${outTarget}" rel="noopener" title="${s && s.engine === "claude" ? "פתיחה באפליקציית Claude הרשמית" : "פתיחה בממשק המלא"}" aria-label="פתיחה מחוץ למסך">${ic("ext", "sm")}</a>
       <button type="button" class="icbtn only-phone" data-act="new" title="שיחה חדשה" aria-label="שיחה חדשה">${ic("new")}</button>`;
   }
   // the message on its way: the person's bubble, and what is happening to it
@@ -571,7 +656,8 @@
   // (it has no delete — an archived conversation waits in «ארכיון» and comes back from there); a Claude
   // conversation is renamed and archived in the official app itself
   const ROW_ACTIONS = (s) => s.engine === "azaria"
-    ? `<button type="button" class="opt" data-act="rename" data-id="${esc(s.id)}">${ic("edit")}<span class="nm">שינוי שם</span><span class="ds">השם שמופיע ברשימה ובראש השיחה</span></button>
+    ? `<a class="opt" href="${esc(fullUi(s.id))}" target="${outTarget}" rel="noopener">${ic("ext")}<span class="nm">פתיחה בממשק המלא</span><span class="ds">השיחה הזאת בממשק המלא של עזריה</span></a>
+       <button type="button" class="opt" data-act="rename" data-id="${esc(s.id)}">${ic("edit")}<span class="nm">שינוי שם</span><span class="ds">השם שמופיע ברשימה ובראש השיחה</span></button>
        <button type="button" class="opt" data-act="${s.archived ? "unarchive" : "archive"}" data-id="${esc(s.id)}">${ic("trash")}<span class="nm">${s.archived ? "החזרה מהארכיון" : "העברה לארכיון"}</span><span class="ds">${s.archived ? "השיחה תחזור לרשימה" : "השיחה יוצאת מהרשימה ונשמרת בארכיון; אפשר להחזיר אותה בכל רגע"}</span></button>`
     : `<a class="opt" href="${esc(officialClaude(s.app))}" target="${outTarget}" rel="noopener">${ic("ext")}<span class="nm">פתיחה באפליקציה הרשמית</span><span class="ds">שינוי שם, ארכיון והרשאות של שיחת Claude נעשים שם</span></a>`;
   const outboxHTML = (o) => `<div class="msg-u" dir="auto">${esc(o.text)}</div>
@@ -634,10 +720,10 @@
     switch (b.k) {
       case "u": return `u|${b.editable ? 1 : 0}|${b.text}`;
       case "a": return `a|${b.acts || ""}|${b.last ? 1 : 0}|${b.text}`;
-      case "work": return `w|${b.live ? 1 : 0}|${opened(b.key) ? 1 : 0}|${b.steps.length}|${b.steps.map((s) => (s.ok === null ? "-" : s.ok ? "+" : "x")).join("")}`;
+      case "work": return `w|${b.live ? 1 : 0}|${opened(b.key) ? 1 : 0}|${workLabel(b).text}|${b.steps.length}|${b.steps.map((s) => (s.ok === null ? "-" : s.ok ? "+" : "x")).join("")}`;
       case "sum": return `s|${opened(b.key) ? 1 : 0}|${b.text.length}`;
-      case "err": case "warn": return `${b.k}|${b.retry ? 1 : 0}|${b.text}`;
-      case "live": return `l|${b.think.length}|${b.text}`;
+      case "err": case "warn": return `${b.k}|${b.retry ? 1 : 0}|${b.goneOn ? 1 : 0}|${b.soon ? 1 : 0}|${b.text}`;
+      case "live": return `l|${b.secs}|${b.think.length}|${b.text}`;
       // the free answer's words are left out: typing in it must never redraw the card under the cursor
       case "q": return `q|${b.busy ? 1 : 0}|${JSON.stringify(b.call)}|${Object.values(st.answers[b.call.call_id] || {}).map((a) => a.selected.join("\u0001")).join("\u0002")}`;
       case "todo": return `t|${JSON.stringify(b.items)}`;
@@ -645,13 +731,17 @@
     }
   }
   // why a turn failed, in words; the engine's own sentence stays one tap away
+  // the failures that pass by themselves (the harness's own retry policy): the door continues such a turn once
+  const PASSING = /^(TRANSPORT|SERVER|TIMEOUT|RATE_LIMIT|EMPTY_RESPONSE)\b/;
   function reasonHe(raw) {
     const t = String(raw || "");
+    if (/vault:|broker\/lease|connections:8990/i.test(t)) return "המפתח של המודל לא נקרא מהכספת של הלשכה.";
     if (/401|unauthori[sz]ed|api[ _-]?key|credential|authentication/i.test(t)) return "ספק המודל לא קיבל את המפתח.";
     if (/429|rate.?limit|quota|too many requests|overloaded|529/i.test(t)) return "ספק המודל עמוס או שהמכסה נגמרה.";
     if (/timed? ?out|timeout|deadline/i.test(t)) return "ספק המודל לא ענה בזמן.";
     if (/context|too long|maximum.*tokens|prompt is too long/i.test(t)) return "השיחה ארוכה מדי למודל הזה.";
     if (/ECONNREFUSED|ENOTFOUND|unreachable|fetch failed|network|socket/i.test(t)) return "אין חיבור לספק המודל.";
+    if (/transport failed|ECONNRESET/i.test(t)) return "החיבור לספק המודל נפל באמצע.";
     return "המודל החזיר שגיאה.";
   }
   const STEP_IC = (name) => (/bash|shell|exec|command/i.test(name) ? "term" : /edit|write|patch|replace/i.test(name) ? "pen" : /read|view/i.test(name) ? "file" : "tool");
@@ -664,7 +754,7 @@
         return `<div class="msg-a${b.last ? " last" : ""}"><div class="md" dir="auto">${markdown(b.text)}</div>${b.acts ? `<div class="acts">
           <button type="button" class="icbtn" data-copy="${b.acts}" title="העתקת התשובה" aria-label="העתקת התשובה">${ic("copy", "sm")}</button></div>` : ""}</div>`;
       case "work": {
-        const lb = workLabel(b.steps), open = opened(b.key);
+        const lb = workLabel(b), open = opened(b.key);
         return `<div class="tools work${open ? " open" : ""}${b.live ? " live" : ""}"><button type="button" data-act="tools" data-key="${esc(`${st.cur}:${b.key}`)}" aria-expanded="${open}" title="מה נעשה בדרך">${b.live ? `<span class="dot run"></span>` : ic("tool", "sm")}<span class="wl">${esc(lb.text)}</span>${lb.extra ? `<span class="plus">+${lb.extra}</span>` : ""}${ic("left", "sm chev")}</button>
           <ol>${b.steps.map((s) => s.kind === "think"
             ? `<li class="think">${ic("zap", "sm")}<div class="md" dir="auto">${markdown(s.text)}</div></li>`
@@ -676,11 +766,16 @@
           <div class="sumbody md" dir="auto">${markdown(b.text.replace(CONTINUED, "").replace(/^[^\n]*\n/, ""))}</div></div>`;
       }
       case "err":
-        return `<div class="note err"><b>התור נכשל</b><span>${esc(reasonHe(b.text))} <button type="button" class="linkish" data-act="raw" title="${esc(b.text)}">פרטים</button></span>${b.retry ? `<button type="button" class="btn sm" data-act="retry">${ic("up", "sm")}המשך מאיפה שנעצר</button>` : ""}</div>`;
+        // one plain line; the engine's own sentence is one tap away (copied by «פרטים»)
+        if (b.goneOn) return `<div class="note quiet" role="note"><span>${esc(reasonHe(b.text))} עזריה ניסה שוב לבד.</span></div>`;
+        if (b.soon) return `<div class="note quiet" role="status"><span class="dot run"></span><span>${esc(reasonHe(b.text))} עזריה מנסה שוב לבד…</span></div>`;
+        return `<div class="note err" role="alert"><span><b>לא הצלחתי לענות:</b> ${esc(reasonHe(b.text))} <button type="button" class="linkish" data-act="raw" title="${esc(b.text)}">פרטים</button></span>${b.retry ? `<button type="button" class="btn sm" data-act="retry">${ic("up", "sm")}נסה שוב</button>` : ""}</div>`;
       case "warn":
         return `<div class="note warn"><span>${esc(b.text)}</span>${b.retry ? `<button type="button" class="btn sm ghost" data-act="retry">המשך מאיפה שנעצר</button>` : ""}</div>`;
       case "live":
-        return `<div class="msg-a streaming">${b.think && !b.text ? `<div class="tools work live"><button type="button" tabindex="-1"><span class="dot run"></span><span class="wl">חושב…</span></button></div>` : ""}${b.text ? `<div class="md" dir="auto">${markdownLive(b.text)}</div>` : ""}</div>`;
+        // the model's own words from its first one: its thinking as it is written (the newest lines, faded above),
+        // then the answer as it grows — as Claude and ChatGPT show a turn that is still thinking
+        return `<div class="msg-a streaming">${b.think && !b.text ? `<div class="thinking" role="status"><span class="wl"><span class="dot run"></span>חושב${b.secs ? ` · ${b.secs}` : "…"}</span><div class="tail" dir="auto">${esc(b.think.slice(-360))}</div></div>` : ""}${b.text ? `<div class="md" dir="auto">${markdownLive(b.text)}</div>` : ""}</div>`;
       case "q": return questionHTML(b);
       case "todo": return todoHTML(b.items);
       case "cont": return `<div class="cont" role="note">המשיך בלי הודעה חדשה ממך</div>`;
@@ -731,10 +826,15 @@
     if (azaria && !live) for (const b of blocks) if (b.k === "u" && b.seq > 0) b.editable = true;
     // the work still being done, and a failed turn that can go on
     const tail = blocks[blocks.length - 1];
-    if (live && tail && tail.k === "work") tail.live = true;
+    // one running mark at a time: the work row runs only while nothing is streaming below it
+    const streaming = st.stream.id === st.cur && !!(st.stream.text || st.stream.think);
+    if (live && tail && tail.k === "work" && !streaming) tail.live = true;
     if (!live && azaria && s.can_retry && tail && (tail.k === "err" || tail.k === "warn")) tail.retry = true;
+    // a turn that died on a passing fault is continued by the door a few seconds later (server.mjs
+    // goOnAfterFailure): until then the line says so, and offers no second continuation of its own
+    if (tail && tail.retry && tail.k === "err" && PASSING.test(tail.text) && Date.now() - tail.at < 25000) { tail.retry = false; tail.soon = true; }
     out.push(...blocks);
-    if (st.stream.id === st.cur && (st.stream.text || st.stream.think)) out.push({ k: "live", key: "live", text: st.stream.text, think: st.stream.think });
+    if (streaming) out.push({ k: "live", key: "live", text: st.stream.text, think: st.stream.think, secs: secsHe(Date.now() - st.stream.since) });
     if (st.pending && st.pending.id === st.cur && !arrived(st.events, st.pending)) out.push(info(`p${st.pending.at}`, `<div class="uwrap"><div class="msg-u" dir="auto">${esc(st.pending.text)}</div></div>`));
     // A message the Claude app did not take: why, in the door's words (its words back in the composer). Or one it is
     // not known to have taken: the words quoted, not offered again — and no note once the conversation shows them.
@@ -761,14 +861,90 @@
       out.push(info(`queued${q}`, `<div class="typing" role="status"><span class="dot wait"></span>בתור ל-Claude${q > 1 ? ` · מקום ${q}` : ""} — ההודעה תיכנס לבד כשאחת השיחות שרצות עכשיו תסתיים</div>`));
     } else if (st.handing.has(st.cur)) {
       out.push(info("status", `<div class="typing" role="status"><span class="dot run"></span>מעבירים ל-Claude דרך האפליקציה הרשמית…</div>`));
-    } else if (live &&!(st.stream.id === st.cur && (st.stream.text || st.stream.think)) && !(tail && tail.live) && !(s && s.waiting)) {
-      out.push(info("status", `<div class="typing" role="status"><span class="dot run"></span>${s && s.engine === "claude" ? "Claude עובד" : "עזריה עובד"}…</div>`));
+    } else if (live && !streaming && !(tail && tail.live) && !(s && s.waiting)) {
+      out.push(info("status", `<div class="typing" role="status"><span class="dot run"></span>${esc(azaria ? nowHe() : "Claude עובד…")}</div>`));
     }
     if (!blocks.length && !st.pending && !live && !st.outbox && !unsent) out.push(info("empty", `<div class="empty">אין עדיין הודעות בשיחה הזאת.</div>`));
     return out;
   }
+  // What Azaria is doing right now, in words, from the newest event of the open turn, with the seconds since the
+  // message went — the owner saw «עזריה עובד…» for 24 s and could not tell a slow start from a stuck one, and a
+  // provider failing five times in a row said nothing at all (DGO-2758)
+  function nowHe() {
+    let i = st.events.length - 1;
+    while (i >= 0 && !["turn.start", "turn.end", "user"].includes(st.events[i].type)) i--;
+    const head = st.events[i], last = st.events[st.events.length - 1];
+    const started = head && head.type === "turn.start";
+    const p = st.pending && st.pending.id === st.cur ? st.pending : null;
+    const since = p ? p.at : started ? Date.parse(head.at || "") : NaN;
+    let text = "עזריה מתחיל";
+    if (started && last && (last.type === "retry" || last.type === "retry.start")) {
+      const why = [...st.events.slice(i)].reverse().find((e) => e.type === "retry");
+      const n = Number(last.attempt) || Number(why && why.attempt) || 0;
+      text = `הניסיון לא הצליח${why && why.reason ? ` (${reasonHe(why.reason).replace(/\.$/, "")})` : ""} — מנסה שוב${n ? `, ניסיון ${n + 1}${why && why.of ? ` מתוך ${why.of + 1}` : ""}` : ""}`;
+    } else if (started) text = last && last.type !== "turn.start" ? "עזריה חושב" : "עזריה מכין את ההקשר";
+    const took = secsHe(Date.now() - since);
+    return `${text}…${took ? ` · ${took}` : ""}`;
+  }
+  // a turn on screen counts its seconds as they pass: one redraw of the thread a second, only while it is live or
+  // a failed turn is about to go on (only changed rows are redrawn: patchThread)
+  setInterval(() => {
+    const s = cur();
+    if (document.hidden || !s || s.engine !== "azaria" || st.loadedFor !== st.cur) return;
+    const last = st.events[st.events.length - 1];
+    if (working(s) || (last && last.type === "turn.end" && Date.now() - Date.parse(last.at || "") < 26000)) render(["body"]);
+  }, 1000);
   // what the composer shows depends on: which conversation, its engine and model, and whether Claude can be used
-  const composerKey = () => { const s = cur(); return [st.cur, s && s.engine, modelOf(s), JSON.stringify(engineChoice()), claudeOk(s ? s.app : engineChoice().app)].join("|"); };
+  const composerKey = () => {
+    const s = cur(), app = s ? s.app : engineChoice().app;
+    return [st.cur, s && s.engine, modelOf(s), JSON.stringify(engineChoice()), claudeOk(app), JSON.stringify(claudeSettings(s, app)), s && st.csetting[s.id] ? 1 : 0].join("|");
+  };
+  // a Claude conversation's two controls, as the official app's composer has them: the model with its effort, and the run mode
+  function claudeControls(s, app) {
+    const c = claudeSettings(s, app), m = c.model && claudeModel(app, c.model), md = modeOf(c.mode);
+    const busy = s && st.csetting[s.id] ? " busy" : "";
+    const eff = c.effort ? EFFORT_HE[c.effort] || c.effort : "";
+    // a going conversation also has the app's ring beside its run mode: its place is drawn here, empty, and paintContext
+    // fills it in place. The mode and its ring are ONE unit (.cmodex) that wraps whole: as two items of the bar, a line
+    // that just held the mode without its shield (a phone gives the shield's room to the ring) would drop the ring alone
+    // onto the next line, under the model, and the bar's height would jump each time the ring came or went.
+    return `<button type="button" class="pill cl${busy}" data-act="cmodel" title="המודל והרמה" aria-label="המודל והרמה">
+        <span><bdi>${esc(c.model ? (m ? m.name : shortModel(app, c.model)) : "המודל של האפליקציה")}</bdi></span>${eff ? `<small>${esc(eff)}</small>` : ""}${ic("down", "sm")}</button>
+      <span class="cmodex"><button type="button" class="pill cl${busy}" data-act="cmode" title="מצב הריצה" aria-label="מצב הריצה">${ic("shield", "sm")}<span>${esc(md ? md.he : "מצב")}</span>${ic("down", "sm")}</button>${s ? `<span class="cctx" id="cctx" role="img" hidden></span>` : ""}</span>`;
+  }
+  // The ring beside the run mode, as the official app's composer has it (DGO-2575, COMPOSER-MAP.md «Context used»): how
+  // much of its model's context window a Claude conversation uses — its last answer's input over the model's window, as
+  // its app's door measured it (`context` {used, window} on its row and on every read of it). A door that does not know
+  // (no answer since a compaction or a «Prompt is too long», a model the catalog does not hold, a conversation nobody
+  // reads) says null, and there is no ring — never a guess, exactly as the app. The ring is full at 100%; its words say
+  // the share as it is (a model switched to a smaller window can be past it). From 80% it takes the warning colour.
+  const kTokens = (n) => (n >= 999500 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(Math.round(n)));
+  function ctxRing(c) {
+    const share = c.used / c.window, pct = Math.min(100, Math.round(share * 100));
+    return { pct, words: `חלון ההקשר: ${kTokens(c.used)} מתוך ${kTokens(c.window)} (${Math.round(share * 100)}%)`,
+             svg: `<svg viewBox="0 0 20 20" aria-hidden="true"><circle class="trk" cx="10" cy="10" r="8"/>` +
+                  `<circle class="fil" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="${pct} 100"/></svg>` };
+  }
+  // Filled or hidden IN PLACE from the open conversation's row — never through composerKey, so a new number never
+  // rebuilds the composer (and its box) under the person's fingers. Nothing for Azaria's conversations, a new one, or null.
+  function paintContext() {
+    const box = document.getElementById("cctx");
+    if (!box) return;
+    const s = cur(), c = s && s.engine === "claude" ? s.context : null;
+    const ok = !!(c && Number.isFinite(c.used) && c.used >= 0 && Number.isFinite(c.window) && c.window > 0);
+    const key = ok ? `${c.used}/${c.window}` : "";
+    if (box.dataset.k === key) return;                               // the same number: the page is left alone
+    box.dataset.k = key;
+    box.hidden = !ok;
+    // the run mode beside it: on a phone its shield gives the ring its room (app.css), so the bar keeps its one line
+    if (box.previousElementSibling) box.previousElementSibling.classList.toggle("withctx", ok);
+    if (!ok) { box.innerHTML = ""; box.removeAttribute("title"); box.removeAttribute("aria-label"); box.classList.remove("hi"); return; }
+    const r = ctxRing(c);
+    box.innerHTML = r.svg;
+    box.title = r.words;
+    box.setAttribute("aria-label", r.words);
+    box.classList.toggle("hi", r.pct >= 80);
+  }
   function renderComposer() {
     st.ckey = composerKey();
     const s = cur();
@@ -776,26 +952,26 @@
     const choice = isNew ? engineChoice() : null;
     const claudeSide = isNew ? choice.engine === "claude" : s && s.engine === "claude";
     const blocked = claudeSide && !claudeOk(isNew ? choice.app : s && s.app);
-    const pill = isNew
-      ? `<button type="button" class="pill" data-act="models" title="בחירת המודל לשיחה">${ic(choice.engine === "claude" ? "msg" : isLocal(choice.provider) ? "cpu" : "zap", "sm")}<span><bdi>${esc(placeName(choice))}</bdi></span>${ic("down", "sm")}</button>`
-      : claudeSide
-        // a Claude conversation's model is chosen in the official app (no door changes it from here)
-        ? `<span class="pill static" title="המודל של שיחת Claude נבחר באפליקציה הרשמית">${ic("msg", "sm")}<span><bdi>${esc(`Claude ${modelOf(s)}`.replace("Claude האפליקציה הרשמית", "Claude"))}</bdi></span></span>`
-        // Azaria's: switched right here, mid-conversation, as in the Claude apps
+    // a Claude conversation — new or going — has the official app's two controls (model + effort, run mode, DGO-2575);
+    // a new conversation of Azaria's picks where it runs; a going one of Azaria's switches its model here
+    const pill = claudeSide ? claudeControls(isNew ? null : s, isNew ? choice.app : s && s.app)
+      : isNew
+        ? `<button type="button" class="pill" data-act="models" title="בחירת המודל לשיחה">${ic(isLocal(choice.provider) ? "cpu" : "zap", "sm")}<span><bdi>${esc(placeName(choice))}</bdi></span>${ic("down", "sm")}</button>`
         : `<button type="button" class="pill" data-act="switch-model" title="החלפת המודל של השיחה הזאת">${ic(/ollama|local/.test((s && s.model && s.model.provider) || (st.models && st.models.azaria && st.models.azaria.default && st.models.azaria.default.provider) || "") ? "cpu" : "zap", "sm")}<span><bdi>${esc(modelOf(s) || "עזריה")}</bdi></span>${ic("down", "sm")}</button>`;
-    // Azaria takes files and images with a message (the paperclip, a paste, a drop); Claude's are attached in its app
-    const files = !claudeSide && st.files.length ? `<div class="fchips">${st.files.map((f, i) => `<span class="fchip">${ic(/^image\//.test(f.type) ? "image" : "file", "sm")}<bdi>${esc(f.name)}</bdi><button type="button" class="icbtn" data-unfile="${i}" title="הסרת הקובץ" aria-label="הסרת הקובץ">${ic("x", "sm")}</button></span>`).join("")}</div>` : "";
+    // files and images go with a message to either engine: the paperclip beside send, a paste, a drop
+    const files = st.files.length ? `<div class="fchips">${st.files.map((f, i) => `<span class="fchip">${ic(/^image\//.test(f.type) ? "image" : "file", "sm")}<bdi>${esc(f.name)}</bdi><button type="button" class="icbtn" data-unfile="${i}" title="הסרת הקובץ" aria-label="הסרת הקובץ">${ic("x", "sm")}</button></span>`).join("")}</div>` : "";
     const editing = st.editing && st.editing.id === st.cur ? `<div class="editing">${ic("edit", "sm")}<span>עריכת הודעה — תיפתח גרסה חדשה של השיחה מהנקודה הזאת, והמקורית תישאר</span><button type="button" class="linkish" data-act="cancel-edit">ביטול</button></div>` : "";
     el.cwrap.innerHTML = `<div class="col">
-      ${blocked ? `<span class="limit">Claude לא מחובר — ההתחברות נעשית באפליקציה הרשמית</span>` : ""}${editing}
+      ${blocked ? `<span class="limit">${claudeLine(isNew ? choice.app : s && s.app)}</span>` : ""}${editing}
       <div class="composer">${files}<textarea id="box" rows="1" placeholder="${esc(isNew ? (claudeSide ? `כתבו ל-${claudeName(choice.app)}…` : "כתבו לעזריה…") : claudeSide ? "השיבו ל-Claude…" : "השיבו לעזריה…")}" aria-label="ההודעה" ${blocked ? "disabled" : ""}></textarea>
-        <div class="cbar">${claudeSide ? "" : `<button type="button" class="icbtn clip" data-act="attach" title="צירוף קובץ או תמונה" aria-label="צירוף קובץ או תמונה">${ic("clip")}</button><input type="file" id="files" multiple hidden>`}${pill}<span class="sp"></span>
-          <button type="button" class="send" id="send" title="שליחה" aria-label="שליחה" disabled>${ic("up")}</button></div></div>
-      <p class="cnote">${claudeSide ? "רץ באפליקציית Claude הרשמית, על מנוי Claude שלך" : "עזריה יכול לטעות. כדאי לבדוק תשובות חשובות."}</p></div>`;
+        <div class="cbar"><span class="ctl">${pill}</span><span class="cgo">
+          <button type="button" class="icbtn clip" data-act="attach" title="צירוף קבצים או תמונות" aria-label="צירוף קבצים או תמונות" ${blocked ? "disabled" : ""}>${ic("clip")}</button><input type="file" id="files" multiple hidden>
+          <button type="button" class="send" id="send" title="שליחה" aria-label="שליחה" disabled>${ic("up")}</button></span></div></div>
+      ${claudeSide ? "" : `<p class="cnote">עזריה יכול לטעות. כדאי לבדוק תשובות חשובות.</p>`}</div>`;
     const box = document.getElementById("box");
     box.value = st.draft || "";
     box.addEventListener("input", () => { st.draft = box.value; autosize(box); updateSend(); });
-    if (!claudeSide) {
+    if (!blocked) {
       const picker = document.getElementById("files");
       picker.addEventListener("change", () => { addFiles(picker.files); picker.value = ""; });
       // an image pasted into the message is attached, as in the Claude apps
@@ -817,6 +993,7 @@
     });
     autosize(box);
     updateSend();
+    paintContext();
   }
   // up to ten files of up to 25MB each go with one message
   function addFiles(list) {
@@ -838,19 +1015,42 @@
     // while Azaria works, a written message goes to his queue (the harness reads it after the current step);
     // with nothing written the button stops him — as in the Claude apps. Claude's app refuses a busy session.
     const queue = running && !st.sending && s && s.engine === "azaria" && !!(st.draft || "").trim();
-    if (queue) { btn.className = "send queue"; btn.disabled = false; btn.title = "לתור — עזריה יקרא את זה אחרי הצעד הנוכחי"; btn.setAttribute("aria-label", "שליחה לתור"); btn.innerHTML = ic("up"); btn.dataset.act = "send"; }
+    if (queue) setSend(btn, "send queue", false, "לתור — עזריה יקרא את זה אחרי הצעד הנוכחי", "שליחה לתור", "up", "send");
     // a message still being handed to the Claude app: nothing to stop yet (the app has not started the turn), and the
     // next message waits until this one is in
-    else if (s && st.handing.has(s.id)) { btn.className = "send"; btn.disabled = true; btn.title = st.queued[s.id] ? "ההודעה בתור ל-Claude — אפשר לשלוח כשהיא נכנסת" : "ההודעה נמסרת ל-Claude — אפשר לשלוח כשהיא נכנסת"; btn.setAttribute("aria-label", "שליחה"); btn.innerHTML = ic("up"); btn.dataset.act = "send"; }
+    else if (s && st.handing.has(s.id)) setSend(btn, "send", true, st.queued[s.id] ? "ההודעה בתור ל-Claude — אפשר לשלוח כשהיא נכנסת" : "ההודעה נמסרת ל-Claude — אפשר לשלוח כשהיא נכנסת", "שליחה", "up", "send");
     // in the conversation already, but the hand-over is finishing (a second or two): stopping comes right after
-    else if (s && st.landed.has(s.id)) { btn.className = "send stop"; btn.disabled = true; btn.title = "עוד רגע אפשר לעצור"; btn.setAttribute("aria-label", "עצירה"); btn.innerHTML = ic("stop"); btn.dataset.act = "stop"; }
-    else if (running) { btn.className = "send stop"; btn.disabled = false; btn.title = "עצירה"; btn.setAttribute("aria-label", "עצירה"); btn.innerHTML = ic("stop"); btn.dataset.act = "stop"; }
-    else { btn.className = "send"; btn.title = "שליחה"; btn.setAttribute("aria-label", "שליחה"); btn.innerHTML = ic("up"); btn.dataset.act = "send"; btn.disabled = !(st.draft || "").trim() && !st.files.length; }
+    else if (s && st.landed.has(s.id)) setSend(btn, "send stop", true, "עוד רגע אפשר לעצור", "עצירה", "stop", "stop");
+    else if (running) setSend(btn, "send stop", false, "עצירה", "עצירה", "stop", "stop");
+    else setSend(btn, "send", !(st.draft || "").trim() && !st.files.length, "שליחה", "שליחה", "up", "send");
+  }
+  // The button in one of its states, written only where it changes: every render ends in updateSend, and rewriting
+  // the icon under a finger that was tapping it detached the touched icon — the tap was lost and the message stayed
+  // in the composer (DGO-2758, measured on the phone profile)
+  function setSend(btn, cls, disabled, title, label, icon, act) {
+    if (btn.className !== cls) btn.className = cls;
+    if (btn.disabled !== disabled) btn.disabled = disabled;
+    if (btn.title !== title) btn.title = title;
+    if (btn.getAttribute("aria-label") !== label) btn.setAttribute("aria-label", label);
+    if (btn.dataset.icon !== icon) { btn.innerHTML = ic(icon); btn.dataset.icon = icon; }
+    if (btn.dataset.act !== act) btn.dataset.act = act;
   }
 
   // ── sheets ───────────────────────────────────────────────────────────────────────────────────
   function renderPop() {
     if (!st.pop) { el.pop.innerHTML = ""; return; }
+    if (st.pop === "signin") {
+      // the official app's own sign-in screen, framed (DGO-2610). Drawn once per opening: a render of the rest of the
+      // screen must not reload the stream under his fingers while he types the code.
+      const id = claudeId(st.popId), frame = el.pop.querySelector("iframe.claude-signin");
+      if (frame && frame.dataset.app === id) return;
+      el.pop.innerHTML = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="התחברות ל-Claude">
+        <h3>${ic("login", "sm")}התחברות ל-${esc(claudeName(id))}<span class="sp"></span><button type="button" class="icbtn" data-act="close" title="סגירה" aria-label="סגירה">${ic("x")}</button></h3>
+        <p class="why">המסך של אפליקציית Claude הרשמית: «Continue with email», המייל, ואת הקוד מהקישור שבמייל מקלידים כאן. עזריה לא רואה ולא שומר אף אחד מהם, והמסך נסגר לבד כשהחיבור מצליח.</p>
+        <iframe class="claude-signin" data-app="${esc(id)}" src="${esc(claudeScreen(id))}" title="המסך של אפליקציית Claude הרשמית" style="display:block;width:100%;height:min(56vh,600px);border:0;border-radius:12px" allow="clipboard-read; clipboard-write; autoplay; fullscreen"></iframe>
+      </div></div>`;
+      return;
+    }
     if (st.pop === "rename") {
       const s = sessionOf(st.popId);
       if (!s) { st.pop = null; el.pop.innerHTML = ""; return; }
@@ -905,15 +1105,54 @@
       if (!conv && cs.length) h += `<div class="ogrp">Claude · באפליקציה הרשמית</div>`;
       if (!conv) for (const c of cs) h += `<button type="button" class="opt" role="radio" aria-checked="${chosen === c.id}" data-pick='${esc(JSON.stringify({ engine: "claude", app: c.id }))}' ${c.installed && c.signed_in ? "" : "disabled"}>
           ${ic("msg")}<span class="nm" dir="auto">${esc(claudeName(c.id))}</span>${ic("check", "ck")}
-          <span class="ds">${!c.installed ? "האפליקציה הזאת לא פועלת בלשכה" : !c.signed_in ? "לא מחובר — ההתחברות באפליקציה הרשמית" : c.key ? "חשבון Claude נוסף, באפליקציה הרשמית שלו" : "רץ באפליקציית Claude הרשמית, על מנוי Claude שלך"}</span></button>`;
+          <span class="ds">${!c.installed ? "האפליקציה הזאת לא פועלת בלשכה" : !c.signed_in ? "לא מחובר — ההתחברות כאן, במסך של Claude עצמה" : c.key ? "חשבון Claude נוסף, באפליקציה הרשמית שלו" : "רץ באפליקציית Claude הרשמית, על המנוי שלך"}</span></button>`;
       h += `</div><p class="why">${conv ? "מהתשובה הבאה, השיחה הזאת עונה מהמודל שנבחר. מה שכבר נכתב נשאר." : "הבחירה נשמרת במכשיר הזה לשיחות הבאות."}</p></div></div>`;
       el.pop.innerHTML = h;
       (el.pop.querySelector('[aria-checked="true"]:not([disabled])') || el.pop.querySelector(".opt:not([disabled])"))?.focus();
       return;
     }
+    if (st.pop === "cmodel" || st.pop === "cmode") {
+      // the official app's model menu and mode menu, for one Claude conversation or the next new one (DGO-2575)
+      const s = st.popId ? sessionOf(st.popId) : null, app = s ? s.app : engineChoice().app;
+      const c = claudeSettings(s, app), cat = claudeCatalog(app), when = s ? "מהתשובה הבאה של השיחה הזאת. מה שכבר נכתב נשאר." : "הבחירה נשמרת במכשיר הזה לשיחות Claude הבאות.";
+      const set = (patch) => esc(JSON.stringify(patch));
+      const x = `<button type="button" class="icbtn" data-act="close" title="סגירה" aria-label="סגירה">${ic("x")}</button>`;
+      let h;
+      if (st.pop === "cmode") {
+        h = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="מצב הריצה">
+          <h3>${ic("shield", "sm")}מצב הריצה${s ? "" : " · שיחה חדשה"}<span class="sp"></span>${x}</h3><div role="radiogroup" aria-label="מצבי הריצה" style="display:contents">`;
+        for (const md of MODES) h += `<button type="button" class="opt${md.id === "bypassPermissions" ? " warn" : ""}" role="radio" aria-checked="${c.mode === md.id}" data-cset='${set({ mode: md.id })}'>
+            ${ic(md.id === "plan" ? "pen" : md.id === "acceptEdits" ? "edit" : "shield")}<span class="nm">${esc(md.he)} <small dir="ltr">${esc(md.en)}</small></span>${ic("check", "ck")}<span class="ds">${esc(md.ds)}</span></button>`;
+        h += `</div><p class="why">${s ? "חל מיד על השיחה הזאת, כמו באפליקציה." : when}</p></div></div>`;
+      } else {
+        const m = c.model && claudeModel(app, c.model), efforts = (m && m.efforts && m.efforts.length ? m.efforts : FIVE);
+        // one compact row a model, as the app's menu has them; the effort right under them; the older models folded
+        // a NEW conversation starts on the app's own model and effort (its New page is not driven for them yet): shown,
+        // and switched from its first message on — its run mode is set before that message
+        const off = s ? "" : " disabled";
+        const row = (mm) => `<button type="button" class="opt c" role="radio" aria-checked="${c.model === mm.id}" data-cset='${set({ model: mm.id })}'${off}>
+            ${ic("msg")}<span class="nm" dir="ltr">${esc(mm.name)}</span>${ic("check", "ck")}</button>`;
+        const main = cat.models.filter((mm) => mm.section !== "overflow"), more = cat.models.filter((mm) => mm.section === "overflow");
+        h = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="המודל והרמה">
+          <h3>${ic("zap", "sm")}המודל והרמה${s ? "" : " · שיחה חדשה"}<span class="sp"></span>${x}</h3>
+          <div role="radiogroup" aria-label="המודל" style="display:contents">${main.map(row).join("")}</div>
+          <div class="ogrp">רמה${m && m.recommended ? ` · מומלצת ל־${esc(m.name)}: ${esc(EFFORT_HE[m.recommended] || m.recommended)}` : ""}</div>
+          <div class="seg" role="radiogroup" aria-label="הרמה">${efforts.map((e) => `<button type="button" role="radio" aria-checked="${c.effort === e.id}" data-cset='${set({ effort: e.id })}'${m && m.recommended === e.id ? ` class="rec" title="מומלץ"` : ""}${off}>${esc(EFFORT_HE[e.id] || e.name || e.id)}</button>`).join("")}</div>
+          ${s ? "" : `<p class="why">שיחה חדשה מתחילה על המודל והרמה של האפליקציה; מההודעה הראשונה אפשר להחליף אותם כאן.</p>`}
+          <p class="why">רמה גבוהה יותר: תשובה יסודית יותר, אבל איטית יותר ומנצלת את המכסה מהר יותר. «מקס» — פי 3.5 ויותר.</p>
+          ${more.length ? `<details class="more"${more.some((mm) => mm.id === c.model) ? " open" : ""}><summary>עוד מודלים<span class="sp"></span>${ic("down", "sm")}</summary><div role="radiogroup" aria-label="עוד מודלים">${more.map(row).join("")}</div></details>` : ""}
+          <div class="ogrp">באפליקציה עצמה</div>
+          <div class="opt c info">${ic("zap")}<span class="nm">מצב מהיר</span><span class="ds">דורש קרדיט שימוש בחשבון Claude — מופעל בתפריט המודל של האפליקציה</span></div>
+          <div class="opt c info">${ic("tool")}<span class="nm" dir="ltr">Ultracode</span><span class="ds">משימה גדולה בין כמה סוכנים — מופעל בתפריט הרמה של האפליקציה</span></div>
+          <p class="why">${when}</p></div></div>`;
+      }
+      el.pop.innerHTML = h;
+      (el.pop.querySelector('[aria-checked="true"]') || el.pop.querySelector(".opt"))?.focus();
+      return;
+    }
     if (st.pop === "providers") {
       // every place a conversation can run, what each one is doing now, and the one thing it needs (DGO-2036)
-      const p = st.providers, secrets = `${sibling("console")}/go/connections`;
+      const p = st.providers;
       let h = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="איפה שיחה יכולה לרוץ">
         <h3>${ic("sliders", "sm")}איפה שיחה יכולה לרוץ<span class="sp"></span><button type="button" class="icbtn" data-act="close" title="סגירה" aria-label="סגירה">${ic("x")}</button></h3>`;
       if (!p) h += `<div class="typing" role="status"><span class="dot run"></span>בודק ספקים, מחשבים ואפליקציות…</div>`;
@@ -927,10 +1166,18 @@
           const state = !known ? "לא ידוע כרגע"
             : c.configured ? (c.vault ? "מחובר · המפתח מהסודות של הלשכה" : "מחובר · מפתח שהוגדר בממשק המלא")
             : c.vault ? "מחובר לסודות, אבל אין בהם מפתח" : "לא מחובר";
-          const act = !known || c.configured ? ""
-            : c.vault ? `<a class="btn sm ghost" href="${esc(secrets)}" target="${outTarget}" rel="noopener">${ic("key", "sm")}הוספת המפתח</a>`
-            : `<button type="button" class="btn sm" data-act="bind-key" data-id="${esc(c.id)}" ${st.binding === c.id ? "disabled" : ""}>${ic("key", "sm")}${st.binding === c.id ? "מחבר…" : "חיבור מהסודות"}</button>`;
-          h += `<div class="prow"><span class="pic">${ic("zap")}</span><span class="pt"><b>${esc(c.name)}</b><small><span class="dot ${known && c.configured ? "ok" : known && c.vault ? "wait" : ""}"></span>${esc(state)}${c.routable && c.models ? ` · ${c.models} מודלים` : ""}</small></span>${act}</div>`;
+          // EVERY row can take a new key, here, from a phone through the hub (msg 2577, DGO-2753): «עדכון המפתח» opens a
+          // field under the row, and the key goes from it straight into the office's secrets (saveKey). «חיבור מהסודות»
+          // stays for a provider with no key whose secrets may already hold one; the secrets' own screen is not linked
+          // any more — the hub does not open it on a phone.
+          const bind = known && !c.configured && !c.vault
+            ? `<button type="button" class="btn sm ghost" data-act="bind-key" data-id="${esc(c.id)}" ${st.binding === c.id ? "disabled" : ""}>${ic("key", "sm")}${st.binding === c.id ? "מחבר…" : "חיבור מהסודות"}</button>` : "";
+          const keyBtn = st.keying === c.id ? ""
+            : `<button type="button" class="btn sm" data-act="key-open" data-id="${esc(c.id)}">${ic("key", "sm")}${known && !c.configured ? "הוספת מפתח" : "עדכון המפתח"}</button>`;
+          h += `<div class="prow"><span class="pic">${ic("zap")}</span><span class="pt"><b>${esc(c.name)}</b><small><span class="dot ${known && c.configured ? "ok" : known && c.vault ? "wait" : ""}"></span>${esc(state)}${c.routable && c.models ? ` · ${c.models} מודלים` : ""}</small></span>${bind}${keyBtn}</div>`;
+          if (st.keying === c.id) h += `<div class="keyrow"><input id="key-box" class="field" type="password" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="512" aria-label="המפתח החדש של ${esc(c.name)}" placeholder="מדביקים כאן את המפתח של ${esc(c.name)}">
+            <div class="btns"><button type="button" class="btn sm" data-act="key-save" data-id="${esc(c.id)}" ${st.savingKey ? "disabled" : ""}>${st.savingKey ? "שומר…" : "שמירה"}</button><button type="button" class="btn sm ghost" data-act="key-cancel">ביטול</button></div>
+            <p class="why">המפתח נשמר ישר בסודות של הלשכה, ו-${esc(c.name)} עובד איתו מעכשיו. הוא לא מוצג שוב.</p></div>`;
         }
         h += `<div class="ogrp">על המחשבים של הלשכה · מודל מקומי, פרטי ובלי עלות</div>`;
         if (p.failed) h += `<p class="why">לא ידוע כרגע.</p>`;
@@ -946,15 +1193,17 @@
           // the app's state and the one action that fits it (claudeState above, DGO-2126)
           const state = c.installed ? (c.signed_in ? `מחובר · מנוי Claude${c.active ? ` · ${Number(c.active) === 1 ? "שיחה אחת עובדת עכשיו" : `${Number(c.active)} שיחות עובדות עכשיו`}` : ""}` : "מותקן, לא מחובר")
             : CLAUDE_WORD[claudeState(c)];
-          const act = c.installed ? `<a class="btn sm ghost" href="${esc(officialClaude(c.id))}" target="${outTarget}" rel="noopener">${ic(c.signed_in ? "ext" : "login", "sm")}${c.signed_in ? "פתיחה" : "התחברות"}</a>`
-            : claudeFix(c);
+          const act = c.installed ? (c.signed_in ? `<a class="btn sm ghost" href="${esc(officialClaude(c.id))}" target="${outTarget}" rel="noopener">${ic("ext", "sm")}פתיחה</a>`
+            : signinBtn(c, "btn sm ghost", "התחברות")) : claudeFix(c);
           h += `<div class="prow"><span class="pic">${ic("msg")}</span><span class="pt"><b dir="auto">${esc(c.key ? ((c.title && (c.title.he || c.title.en)) || `Claude ${c.key}`) : "Claude")}</b><small><span class="dot ${c.installed ? (c.signed_in ? "ok" : "wait") : ""}"></span>${state}</small></span>
           ${act}</div>`;
         }
-        h += `<p class="why">מפתח לא עובר במסך הזה: הוא נשמר ב«חיבורים ומפתחות» של הלשכה, ועזריה קורא אותו משם בכל בקשה. כל הגדרות המודלים — ב<a href="${esc(fullUi(null))}" target="${outTarget}" rel="noopener">ממשק המלא</a>.</p>`;
+        h += `<p class="why">מפתח לא עובר במסך הזה: הוא נשמר ב«סודות» של הלשכה, ועזריה קורא אותו משם בכל בקשה. כל הגדרות המודלים — ב<a href="${esc(fullUi(null))}" target="${outTarget}" rel="noopener">ממשק המלא</a>.</p>`;
       }
       el.pop.innerHTML = h + `</div></div>`;
-      el.pop.querySelector(".btn,.icbtn")?.focus();
+      const kb = document.getElementById("key-box");
+      if (kb) { kb.focus(); kb.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); saveKey(st.keying); } }); }
+      else el.pop.querySelector(".btn,.icbtn")?.focus();
       return;
     }
     if (st.pop === "account") {
@@ -968,7 +1217,7 @@
           <div><small>שיחות</small><span>${n}</span></div>
           <div><small>עובדות עכשיו</small><span>${esc(Number(c.active) || 0)}</span></div>
         </div>
-        <div class="btns">${c.installed ? `<a class="btn${c.signed_in ? " ghost" : ""}" href="${esc(officialClaude(c.id))}" target="${outTarget}" rel="noopener">${ic(c.signed_in ? "ext" : "login", "sm")}${c.signed_in ? "פתיחת האפליקציה הרשמית" : "התחברות ל-Claude"}</a>` : claudeFix(c)}</div>`;
+        <div class="btns">${c.installed ? (c.signed_in ? `<a class="btn ghost" href="${esc(officialClaude(c.id))}" target="${outTarget}" rel="noopener">${ic("ext", "sm")}פתיחת האפליקציה הרשמית</a>` : signinBtn(c)) : claudeFix(c)}</div>`;
       }).join("");
       el.pop.innerHTML = `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="Claude בתוך עזריה">
         <h3>${ic("msg", "sm")}Claude בתוך עזריה<span class="sp"></span><button type="button" class="icbtn" data-act="close" title="סגירה" aria-label="סגירה">${ic("x")}</button></h3>
@@ -981,7 +1230,7 @@
   // ── render all, keep what the person is doing ────────────────────────────────────────────────
   function render(parts = "all") {
     app.classList.toggle("drawer", st.drawer);
-    if (parts === "all" || parts.includes("list")) { renderList(); renderFoot(); }
+    if (parts === "all" || parts.includes("list") || (st.drawer && listStale)) { renderList(); renderFoot(); }
     if (parts === "all" || parts.includes("top")) renderTop();
     if (parts === "all" || parts.includes("body")) renderBody();
     if (parts === "all" || parts.includes("composer")) renderComposer();
@@ -1005,12 +1254,17 @@
     // each conversation keeps its own unsent text
     st.drafts[st.cur || "new"] = st.draft;
     closeStream();
-    // a Claude conversation not started yet (`pending-…`) has nothing to load: it shows at once
-    st.cur = id; st.drawer = false; st.events = []; st.loadedFor = id.startsWith("pending-") ? id : null; st.sig = ""; st.scrollDown = true; st.more = false;
+    // a Claude conversation not started yet (`pending-…`) has nothing to load: it shows at once. So does one this
+    // screen has just started: its message stays where it is and it streams from its first event, while its history
+    // is read beside it (DGO-2758: the message gave way to «טוען את השיחה…», and the first words waited for that read)
+    const fresh = !!(st.pending && st.pending.id === id);
+    st.cur = id; st.drawer = false; st.events = []; st.loadedFor = id.startsWith("pending-") || fresh ? id : null; st.sig = ""; st.scrollDown = true; st.more = false;
     st.stream = { id: null, text: "", think: "" }; st.editing = null;
     if (id !== "new") markSeen(id);
     st.draft = st.drafts[id] || "";
-    setUrl(); render(); if (id !== "new") loadThread(id);
+    setUrl(); render();
+    if (fresh) openStream(id);
+    if (id !== "new") loadThread(id);
     if (!coarse) document.getElementById("box")?.focus();
   }
 
@@ -1025,6 +1279,12 @@
       st.sessions = (r.sessions || []).filter((s) => !st.adopted.has(s.id)); st.engines = r.engines || {};
       // a conversation started from a promise of this screen (`from`) takes over its pin, draft and place, open or not
       for (const s of [...st.sessions]) if (s.from && !st.adopted.has(s.from)) adopt(s.from, s.id);
+      // the ring (DGO-2575): the list's `context` is current only while the door's parser is — someone follows the
+      // conversation (its stream) or has just read it. While this screen's own stream is down, its reads keep the
+      // number (paintContext, in loadThread): a list that says nothing then is a parser gone quiet between two reads,
+      // and it does not take the ring away. A read that says null (a compaction) does.
+      const ctx = opened && opened.engine === "claude" ? opened.context : null;
+      if (ctx && !(live.id === opened.id && live.ok)) { const row = sessionOf(opened.id); if (row && row.engine === "claude" && !row.context) row.context = ctx; }
       // The open conversation stays on the list while the Claude app starts it: its promise (`pending-…`) leaves the
       // list once the app has started it, and its own read then says the id it goes on under — asked now. The row of
       // one just started stays too while the app's list is slow to name it (else the screen loses the conversation).
@@ -1046,10 +1306,29 @@
       const typing = document.activeElement && document.activeElement.id === "box";
       render(!typing && composerKey() !== st.ckey ? ["list", "top", "composer"] : ["list", "top"]);
       if (cur()) updateSend();
+      paintContext();                                               // the ring follows the list in place, typing or not
     } catch (e) {
       if (st.sessions === null) { st.sessions = []; st.engines = { azaria: { ok: false, error: e.message } }; render(["list"]); }
     } finally { st.busy.list = false; }
   }
+  // while the sign-in sheet is open, the app's own state is read every 3 s (its /v1/health login, through the models
+  // answer); the moment it says signed in, the sheet closes and the composer opens. Nothing of the sign-in passes here.
+  let signinWatch = null;
+  function watchSignin() {
+    clearInterval(signinWatch);
+    let busy = false;                   // one read at a time; none while the tab is hidden (he is reading his e-mail)
+    signinWatch = setInterval(async () => {
+      if (st.pop !== "signin") { clearInterval(signinWatch); signinWatch = null; return; }
+      if (busy || document.hidden) return;
+      busy = true;
+      try { await loadModels(); } finally { busy = false; }
+      if (st.pop === "signin" && claudeOk(st.popId)) {
+        clearInterval(signinWatch); signinWatch = null;
+        st.pop = null; render(["pop", "top", "composer"]); toast("Claude מחובר");
+      }
+    }, 3000);
+  }
+
   async function loadModels() {
     try {
       st.models = await api("models");
@@ -1068,6 +1347,22 @@
     if (st.pop === "providers") render(["pop"]);
   }
   // a provider's key, from the office's secrets: the harness reads it there from the next request on
+  // A new key for a provider (msg 2577, DGO-2753): read from its field once, the field emptied at once, and sent only
+  // in a POST body to Azaria's own door, which writes it into the office's secrets — never kept here, in an address,
+  // or in the page again. The row then says where the key lives.
+  async function saveKey(id) {
+    const kb = document.getElementById("key-box");
+    const key = kb ? kb.value.trim() : "";
+    if (!id || !key || st.savingKey) return;
+    kb.value = "";
+    st.savingKey = true; render(["pop"]);
+    try {
+      await api(`providers/${encodeURIComponent(id)}/key`, { method: "POST", body: JSON.stringify({ key }) });
+      st.keying = null; toast("המפתח נשמר בסודות של הלשכה");
+    } catch (e) { toast(e.message); }
+    st.savingKey = false;
+    await Promise.all([loadProviders(), loadModels()]);
+  }
   async function bindKey(id) {
     st.binding = id; render(["pop"]);
     try { await api(`providers/${encodeURIComponent(id)}/vault`, { method: "POST", body: "{}" }); toast("המפתח נלקח מהסודות של הלשכה"); }
@@ -1148,6 +1443,8 @@
       if (st.cur !== id) return;                                      // the person moved on
       if (typeof r.resolved === "string" && r.resolved && r.resolved !== id) { st.busy.thread = false; return adopt(id, r.resolved); }
       const news = told(id, r);
+      // the context its door measured as it read it (DGO-2575): on its row, and the ring painted in place
+      if ("context" in r) { const row = sessionOf(id); if (row) row.context = r.context; paintContext(); }
       // the app could not be read, but the door said what happened to the message: what is shown stays
       if (!Array.isArray(r.events)) { if (st.loadedFor !== id) st.loadedFor = id; render(["body"]); updateSend(); return; }
       let events = r.events || [];
@@ -1156,13 +1453,15 @@
         if (!events.length) events = st.events;
         else if (Number.isFinite(first) && first <= lastSeq(st.events)) events = st.events.filter((e) => Number(e.seq) < first).concat(events);
         else { st.busy.thread = false; return loadThread(id, true); }   // more happened than a tail holds
-      } else if (st.loadedFor === id && st.events.length && events.length) {
+      } else if (st.loadedFor === id && st.events.length) {
         // A read asked before the stream brought newer events must not take them away (the person's own message
         // would vanish until the next read — the second reader): what the screen holds past the read stays. Only
         // when both count alike: the screen holds the read's last event under the same number (a parser rebuilt
-        // after a quiet while numbers anew — then the read is taken whole).
+        // after a quiet while numbers anew — then the read is taken whole) — or the conversation is the one this
+        // screen just started, which streamed from its first event while it was read (open): one log, merged by number.
+        const ours = !!(st.pending && st.pending.id === id);
         const top = lastSeq(events), last = events[events.length - 1], same = st.events.find((e) => Number(e.seq) === top);
-        if (same && same.type === last.type && (same.at || "") === (last.at || "")) events = events.concat(st.events.filter((e) => Number(e.seq) > top));
+        if (ours || (same && last && same.type === last.type && (same.at || "") === (last.at || ""))) events = events.concat(st.events.filter((e) => Number(e.seq) > top));
       }
       if (whole) st.full.add(id);
       st.more = !whole && !!r.more;
@@ -1193,7 +1492,7 @@
   // ── live: the open conversation streams (no re-reading every few seconds) ────────────────────
   // Azaria's door sends its durable events and, while an answer is written, its text as it comes (`delta`);
   // Claude's door sends each event as the app writes it. Reconnects from the last event it holds.
-  const DURABLE = ["user", "assistant", "reasoning", "tool.call", "tool.result", "turn.start", "turn.end", "step.start", "step.end", "title", "inbox", "hook"];
+  const DURABLE = ["user", "assistant", "reasoning", "tool.call", "tool.result", "turn.start", "turn.end", "step.start", "step.end", "title", "inbox", "hook", "retry", "retry.start"];
   const live = { es: null, id: null, ok: false, tries: 0, timer: null };
   let painting = 0;
   function paint() {
@@ -1221,12 +1520,22 @@
     Object.assign(live, { es, id });
     const mine = () => live.es === es && st.cur === id && st.loadedFor === id;
     const parse = (ev) => { try { return JSON.parse(ev.data); } catch { return null; } };
-    // events past the last one held, each once, in order
+    // events past the last one held, each once, in order. One harness event can come as several (an answer's
+    // thinking, its text and its tool calls share one number), so the last number is taken again for a kind not yet
+    // held under it: taking only higher numbers dropped the answer that followed its thinking, and the turn ended on
+    // «חשב ›» alone — the owner's screenshot (DGO-2758)
+    const heldAt = (e, n) => {
+      for (let i = st.events.length - 1; i >= 0 && Number(st.events[i].seq) === n; i--) {
+        const x = st.events[i];
+        if (x.type === e.type && (x.id || "") === (e.id || "")) return true;
+      }
+      return false;
+    };
     const take = (list) => {
       let added = false;
       for (const e of list) {
-        const n = Number(e && e.seq);
-        if (!e || !Number.isFinite(n) || n <= lastSeq(st.events)) continue;
+        const n = Number(e && e.seq), top = lastSeq(st.events);
+        if (!e || !Number.isFinite(n) || n < top || (n === top && heldAt(e, n))) continue;
         st.events.push(e); added = true;
       }
       return added;
@@ -1244,11 +1553,11 @@
       if (e.type === "turn.start" || e.type === "turn.end") setTimeout(loadList, 300);
       paint();
     });
-    es.addEventListener("attempt.start", () => { if (mine()) st.stream = { id, text: "", think: "" }; });
+    es.addEventListener("attempt.start", () => { if (mine()) st.stream = { id, text: "", think: "", since: Date.now() }; });
     es.addEventListener("delta", (ev) => {
       const d = parse(ev);
       if (!mine() || !d) return;
-      if (st.stream.id !== id) st.stream = { id, text: "", think: "" };
+      if (st.stream.id !== id) st.stream = { id, text: "", think: "", since: Date.now() };
       if (d.kind === "text") st.stream.text += d.text || "";
       else if (d.kind === "reasoning") st.stream.think += d.text || "";
       paint();
@@ -1313,11 +1622,12 @@
     const s = cur(), isNew = st.cur === "new" || !st.cur;
     return (isNew ? engineChoice().engine === "claude" : !!(s && s.engine === "claude")) && !claudeOk(isNew ? engineChoice().app : s && s.app);
   }
-  // the files attached in the composer, uploaded to a conversation of Azaria's → their receipts
-  async function uploadAll(id, files) {
-    const receipts = [];
+  // the files attached in the composer, uploaded to the conversation (Azaria's, or Claude's: its door hands them to the
+  // official app's own «add files») → their receipts
+  async function uploadAll(id, files, app) {
+    const receipts = [], via = app || rowApp(id);
     for (const f of files) {
-      const r = await api(`sessions/${encodeURIComponent(id)}/upload?${new URLSearchParams({ name: f.name || "file", type: f.type || "" })}`,
+      const r = await api(`sessions/${encodeURIComponent(id)}/upload?${new URLSearchParams({ name: f.name || "file", type: f.type || "", ...(via ? { app: via } : {}) })}`,
         { method: "POST", body: f, headers: { "content-type": "application/octet-stream" } });
       if (r && r.receipt) receipts.push(r.receipt);
     }
@@ -1328,7 +1638,7 @@
     text = (text ?? st.draft ?? "").trim();
     const files = st.files.slice();
     if ((!text && !files.length) || st.sending) return;
-    if (composerBlocked()) return toast("Claude לא מחובר — ההתחברות נעשית באפליקציה הרשמית");
+    if (composerBlocked()) return toast("Claude לא זמין לשיחה הזאת כרגע — הסיבה, ומה עושים, מעל שורת הכתיבה");
     // the conversation this message belongs to, fixed now: the person may open another one while it goes
     const id = st.cur && st.cur !== "new" ? st.cur : "new";
     const seq = id !== "new" && st.loadedFor === id ? lastSeq(st.events) : -1;
@@ -1338,8 +1648,10 @@
     // Shown at once: the message, and what is happening to it (the owner, EXU-64 07:41: «אני שולח ולא קורה כלום
     // לכמה דקות»; 19.11: «זה אמור להיות מילי שניות»). Claude's door takes it in milliseconds and hands it to the
     // app's own screen in the background, which takes seconds; the conversation then says how that went.
+    // a NEW conversation's engine is the office's default once the screen knows it: a first message sent before the
+    // models answer came would open on Azaria's own model (second reader, msg 1895), so that answer is asked for first
+    if (id === "new" && !st.models) await loadModels();
     const toClaude = id === "new" ? engineChoice().engine === "claude" : (sessionOf(id) || {}).engine === "claude";
-    if (files.length && toClaude) return toast("אי אפשר לצרף קבצים לשיחת Claude מכאן — צרפו אותם באפליקציה הרשמית.");
     // the app takes one message of a conversation at a time: the next waits in the composer, not lost
     if (toClaude && id !== "new" && st.handing.has(id)) return toast("ההודעה הקודמת עוד נמסרת ל-Claude. אפשר לשלוח כשהיא נכנסת.");
     // a conversation the app can no longer start: the words go from a new one
@@ -1369,8 +1681,16 @@
         const own = ch.provider && !(d && d.provider === ch.provider && d.model === ch.model);
         const model = own ? { model: { provider: ch.provider, model: ch.model } } : {};
         let r;
-        if (ch.engine === "claude") r = await api("sessions", { method: "POST", body: JSON.stringify({ engine: "claude", text, ...(ch.app ? { app: ch.app } : {}) }) });
-        else if (!files.length) r = await api("sessions", { method: "POST", body: JSON.stringify({ engine: "azaria", text, tz: TZ, ...model }) });
+        // a new Claude conversation carries the model, effort and mode chosen for it (none: the app's own composer settings)
+        const cset = Object.fromEntries(Object.entries(st.cpick).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+        if (ch.engine === "claude" && !files.length) r = await api("sessions", { method: "POST", body: JSON.stringify({ engine: "claude", text, ...cset, ...(ch.app ? { app: ch.app } : {}) }) });
+        else if (ch.engine === "claude") {
+          // files first, as for Azaria: the door opens the conversation's promise, takes the files, then the message
+          r = await api("sessions", { method: "POST", body: JSON.stringify({ engine: "claude", hold: true, ...cset, ...(ch.app ? { app: ch.app } : {}) }) });
+          const receipts = await uploadAll(r.id, files, ch.app);
+          await api(`sessions/${encodeURIComponent(r.id)}/messages`, { method: "POST", body: JSON.stringify({ text, receipts, tz: TZ, ...(ch.app ? { app: ch.app } : {}) }) });
+          r = { ...r, pending: true };
+        } else if (!files.length) r = await api("sessions", { method: "POST", body: JSON.stringify({ engine: "azaria", text, tz: TZ, ...model }) });
         else {
           // files first: the conversation is opened without a message, they are uploaded to it, then they go
           r = await api("sessions", { method: "POST", body: JSON.stringify({ engine: "azaria", hold: true, ...model }) });
@@ -1382,9 +1702,11 @@
         if (r && r.id) {
           st.pending = { id: r.id, text: text || files.map((f) => f.name).join(", "), seq: -1, at: Date.now() };
           // the row carries the model it was started on, so the bar and the composer agree from the first moment
-          // …and, for Claude, the app it runs in (its tag, its tile, its sign-in state)
+          // …and, for Claude, the app it runs in (its tag, its tile, its sign-in state). `adoptedAt`: the list keeps it
+          // while the door's list is slow to name it (loadList) — without it the bar said «טוען…» and the screen took
+          // the conversation for no engine's (DGO-2758)
           const app = ch.engine === "claude" ? claudeApp(r.app || ch.app) || claudeApp() : null;
-          st.sessions = [{ id: r.id, engine: ch.engine, title: (text || files[0].name).slice(0, 60), running: true, updated_at: new Date().toISOString(),
+          st.sessions = [{ id: r.id, engine: ch.engine, title: (text || files[0].name).slice(0, 60), running: true, updated_at: new Date().toISOString(), adoptedAt: Date.now(),
                            ...(app ? { app: app.id, app_key: app.key || null } : {}),
                            model: ch.provider ? { provider: ch.provider, model: ch.model } : null, model_label: modelName(ch) }, ...(st.sessions || [])];
           if (r.pending) { st.handing.add(r.id); st.sentSeq[r.id] = -1; } // Claude: opened at once, its message on its way
@@ -1413,6 +1735,36 @@
     }
     st.outbox = null; st.sending = false; updateSend();
   }
+  // A choice in the model or mode menu (DGO-2575). For the next new conversation it is kept on this device and goes with
+  // its first message; for a going one, Claude's door makes it in the official app — the same menus, the owner's own
+  // gestures — and answers with what the app's record now says, which is what the composer then shows.
+  async function claudeSet(patch, close) {
+    const id = st.popId;
+    if (close) st.pop = null;
+    if (!id) {
+      st.cpick = { ...st.cpick, ...patch };
+      try { localStorage.setItem(CPICK_KEY, JSON.stringify(st.cpick)); } catch { /* a private window */ }
+      return render(["pop", "composer"]);
+    }
+    const s = sessionOf(id);
+    if (!s) return render(["pop"]);
+    if (id.startsWith("pending-")) { toast("אפשר לשנות ברגע שהשיחה נפתחת באפליקציה"); return render(["pop"]); }
+    if (st.csetting[id]) { toast("השינוי הקודם עוד נעשה באפליקציה — רגע"); return render(["pop"]); }
+    if (working(s)) { toast("Claude עובד עכשיו — אפשר לשנות כשהוא מסיים, או לעצור אותו"); return render(["pop"]); }
+    st.csetting[id] = { ...patch };
+    render(["pop", "composer"]);
+    try {
+      const route = "mode" in patch ? "mode" : "model";
+      const r = await api(`sessions/${encodeURIComponent(id)}/${route}`, { method: "POST", body: JSON.stringify({ ...patch, ...appOfRow(id) }) });
+      if (r && r.model) s.model = { provider: "anthropic", model: r.model };
+      if (r && r.effort) s.effort = r.effort;
+      if (r && r.mode) s.permissions = r.mode;
+      const md = r && r.mode && modeOf(r.mode);
+      toast(md ? `מצב הריצה: ${md.he}` : `מהתשובה הבאה: ${shortModel(s.app, s.model && s.model.model)}${s.effort ? ` · ${EFFORT_HE[s.effort] || s.effort}` : ""}`);
+    } catch (e) { toast(e.message); }
+    delete st.csetting[id];
+    render(["pop", "composer", "top", "list"]);
+  }
   async function stop() {
     const id = st.cur; if (!id || id === "new") return;
     if (st.handing.has(id)) return toast("ההודעה עוד נמסרת ל-Claude — אפשר לעצור כשהיא נכנסת.");
@@ -1422,8 +1774,13 @@
 
   // ── what the person does ─────────────────────────────────────────────────────────────────────
   document.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-act],[data-s],[data-f],[data-pick],[data-say],[data-copy],[data-codecopy],[data-pin],[data-edit],[data-unfile],[data-qopt]");
+    const b = e.target.closest("[data-act],[data-s],[data-f],[data-pick],[data-say],[data-copy],[data-codecopy],[data-pin],[data-edit],[data-unfile],[data-qopt],[data-cset]");
     if (!b) return;
+    if (b.dataset.cset) {
+      let patch = null; try { patch = JSON.parse(b.dataset.cset); } catch { /* a button this page wrote */ }
+      if (patch) return claudeSet(patch, !("effort" in patch));   // the effort row keeps the sheet open, as the app's submenu
+      return;
+    }
     if (b.dataset.s) return open(b.dataset.s);
     if (b.dataset.f) { st.filter = b.dataset.f; return render(["list"]); }
     if (b.dataset.say) return send(b.dataset.say);
@@ -1508,13 +1865,18 @@
     if (a === "new") return open("new");
     if (a === "models") { st.pop = "models"; st.popId = null; return render(["pop"]); }
     if (a === "account") { st.pop = "account"; st.drawer = false; return render(["pop"]); }
+    if (a === "signin") { st.pop = "signin"; st.popId = claudeId(b.dataset.app); st.drawer = false; render(["pop"]); return watchSignin(); }
     if (a === "providers") { st.pop = "providers"; st.popId = null; st.drawer = false; render(["pop"]); return loadProviders(); }
     if (a === "bind-key") return bindKey(b.dataset.id);
+    if (a === "key-open") { st.keying = b.dataset.id; return render(["pop"]); }
+    if (a === "key-cancel") { st.keying = null; return render(["pop"]); }
+    if (a === "key-save") return saveKey(b.dataset.id);
     if (a === "rowmenu") { st.pop = "row"; st.popId = b.dataset.id; return render(["pop"]); }
     if (a === "rename") { st.pop = "rename"; st.popId = b.dataset.id; return render(["pop"]); }
     if (a === "rename-save") return renameSave();
     if (a === "archive" || a === "unarchive") return shelve(b.dataset.id, a === "archive");
     if (a === "switch-model") { st.pop = "models"; st.popId = st.cur; return render(["pop"]); }
+    if (a === "cmodel" || a === "cmode") { st.pop = a; st.popId = st.cur && st.cur !== "new" ? st.cur : null; return render(["pop"]); }
     if (a === "bottom") { el.body.scrollTo({ top: el.body.scrollHeight, behavior: "smooth" }); return; }
     if (a === "send") return send();
     if (a === "stop") return stop();

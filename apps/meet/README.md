@@ -118,7 +118,7 @@ The owner, 2026-10-21: «every time something it saved, so it would create a pla
    - tells the owner (the notice centre), with the item's link.
 
    Plane is reached at `MEET_PLANE_API_URL`, which `hooks/prepare` derives the way
-   `bbox project-pln` finds Plane: through the link to the office that runs it, no key in n8n.
+   `dgo project-pln` finds Plane: through the link to the office that runs it, no key in n8n.
 4. **The list.** `/a/meet/recordings` links each recording to its item (`MEET-10`, opened in the
    console), and says «בתמלול…» while a recent one has none yet. meet-start reads the items from
    Plane (project MEET, `external_source: meet-recording`) once a minute.
@@ -132,7 +132,7 @@ The owner asked (2026-10-21) where the automations run, believing it was on the 
 |---|---|---|
 | Jitsi, the recorder, the recordings | vps1 (`meet`, `meet-jibri`, the folder `data/meet/recordings`) | a public office: phones and guests reach it |
 | The transcriber (`apitools-asr`, ivrit.ai + Whisper) | vps1 | beside the audio; nothing leaves the office |
-| The workflow `meetRecordings01` | **vps1's own n8n** (`n8n-staging`), imported by `bbox n8n push meet` | an app's blueprints go into the n8n of the office that runs the app (app-management `_blueprint_apply`); one n8n per office, never federated |
+| The workflow `meetRecordings01` | **vps1's own n8n** (`n8n-staging`), imported by `dgo n8n push meet` | an app's blueprints go into the n8n of the office that runs the app (app-management `_blueprint_apply`); one n8n per office, never federated |
 | Plane, project MEET | the HP (`project-pln`), reached from vps1 through the link | the office's one Plane |
 
 **What starts a run:** meet-start runs the workflow through its webhook (`MEET_WORKFLOW_HOOK`,
@@ -187,7 +187,7 @@ does the rest:
   `apps/n8n/app.json` `workflow-hooks`), and gives it BY NAME, to the offices it names, in its own
   `serve:` (`serve.services`; a door is never given under `*`). A linked office reaches it at
   `http://<name>.<office>:<door>`; no tile, edge route or sign-in is drawn for it
-  (`ai/context/dgo-remote-apps.md` § 8). The three offices' declarations:
+  (`context/private/docs/dgo-remote-apps.md` § 8). The three offices' declarations:
   - the Dell: `"services": {"speech": {"to": ["hp-laptop"]}}`;
   - the HP: `"services": {"workflow-hooks": {"to": ["vps1"], "paths": ["/webhook/meet-recordings"]}}`
     — vps1 can start this one workflow and reach no other webhook, and the peer's forwarding headers
@@ -202,11 +202,11 @@ does the rest:
     its workflows.
   An app without the field keeps the old rule, so a switched-off app is never imported
   (`reconcile.py` `workflows_here`).
-- **Push points the workflow at the doors.** On an office that does not run an app, `bbox n8n push`
+- **Push points the workflow at the doors.** On an office that does not run an app, `dgo n8n push`
   rewrites that app's addresses in the compiled workflow to the linked office's door. On the HP,
   `http://meet-start:8001` becomes `http://recordings.vps1:<door>`, and
   `http://apitools-asr:8987` becomes `http://speech.dell:<door>`. Every rewrite is printed
-  (`scripts/link-endpoints-apply`, map: `reconcile.py link-endpoints`), and `bbox n8n pull` turns
+  (`scripts/link-endpoints-apply`, map: `reconcile.py link-endpoints`), and `dgo n8n pull` turns
   them back, so the shared blueprint never carries an office's door. An HP that runs apitools itself
   (INDOX's OCR) would keep its own transcriber; `apitools: { state: enabled, by: user, linked: dell }`
   sends its transcription to the Dell and leaves the OCR home (`reconcile.py` `linked_from`).
@@ -220,9 +220,9 @@ does the rest:
   `MEET_WORKFLOWS_OFFICE=hp-laptop`. The run still comes one at a time; the link door holds a
   connection for as long as the run takes. With no such door, meet-start calls nothing and the HP's
   own clock (every 15 minutes) runs the workflow.
-- **The move, in order** (so no recording is written twice): on vps1, `bbox n8n unpush --app meet`
+- **The move, in order** (so no recording is written twice): on vps1, `dgo n8n unpush --app meet`
   first (its own copy of the workflow stops), then `workflows: hp-laptop`; on the HP, `workflows: here`
-  and `bbox n8n push meet`.
+  and `dgo n8n push meet`.
 
 **The model, measured on the owner's own call** (2026-10-21: he read Psalm 1 in the call
 ahrarey-haish and asked for the transcript to be compared with the text). The psalm's 67 words
@@ -298,7 +298,7 @@ call: `docker update --cpus 0.4` at 21:11:32Z → the warning at 21:11:47Z ("88 
 cap restored at 21:12:37Z → «✅ (after 71 s)» at 21:12:58Z; one notification row per recording,
 warning then info; `cpu.max 200000 100000`, weight 942, `memory.low` 1.25 G after. Each recording
 gets `<room>_<time>.capture.json` beside its video (wall vs recorded seconds, lost seconds, min
-pace, throttled periods, the events). `./bbox meet verify` now fails when the recorder's cap is
+pace, throttled periods, the events). `./dgo meet verify` now fails when the recorder's cap is
 under 1.5 CPUs, when the watchdog is not running, or when jicofo counts no recorder.
 
 ### Live captions, measured
@@ -403,7 +403,7 @@ Two ways in, and a browser takes the first that works:
   the bridge's private address only (refusals for its public one are expected). prosody hands out
   expiring credentials.
 P2P is off: every call's media goes through this bridge, nothing through jitsi.net. Names and chat
-but no video = the media path: `./bbox meet verify` prints what the bridge advertises and publishes.
+but no video = the media path: `./dgo meet verify` prints what the bridge advertises and publishes.
 
 ### Hebrew and right-to-left
 `lang/main-he.json` is the full catalogue (its terms: README). `web/plugin.head.html` sets
@@ -438,7 +438,61 @@ nothing for `MEET_SILENT_MIC_SECONDS` (20; 0 = all off) → the Android advice. 
 when audio arrives. `web/plugin.head.html` shows the same as a red banner on the page (never on the
 recorder's page) with an «Enable microphone» button that asks the browser again.
 
-**A meeting into another office's meet — `./bbox meet move <room> --from <office> --to <office> [--remove]`**
+**A recording made elsewhere becomes a meeting — `./dgo meet import <file> --room <name> --when <YYYY-MM-DDTHH:MM>`**
+(DGO-2364; the owner, exu107 [12:39]: «כל פעם שתהיה פגישה בזום זה אוטומטי יעלה לפה גם הסרטון גם התמלול»). A Zoom
+meeting's recording, or a phone's, is placed in the recorder's store the way the recorder leaves its own: the video
+(H.264 in an mp4 as its own bytes; H.264 in another wrapper re-wrapped, the picture untouched; any other picture
+encoded; sound alone gets a still, dark picture exactly as long as the sound, because a meeting is listed by its
+`.mp4`), the sound `finalize.sh` makes (its «holes» note is dropped: exact zeros in a recording made elsewhere are
+people on mute, not a starved recorder), a note `<name>.import.json` (where it came from, its sha256), and
+`metadata.json`. The meeting is built in a private folder beside the store (`/storage/.meet-import/stage-…`, the same
+disk, listed by «פגישות» nowhere) and put in the store by ONE rename: the store never holds half of an import, and a
+run that fails or is killed leaves only its own stage (swept after a day). One import at a time on a recorder (a lock
+beside the store): a second is told to ask again, and then finds the first «already». From there nothing is special:
+the workflow transcribes it, writes its MEET item, and «קדימה» gives it its page.
+*One recording is one meeting.* `--source zoom --source-id <the meeting's UUID>` names the folder by the recording's
+own identity (`zoom-<hash>`); with no id the bytes are (`import-<hash>`, whatever the source was called); and the
+bytes are asked about either way (each note keeps its file's sha256), so a file brought by hand and the same file
+brought later by an automation are one meeting. A recording held as a TEST (`qa-host`) is said so when the real
+import finds it «already» — it was never transcribed; the answer says which folder to remove to bring it in.
+*The recorder comes first.* An import runs inside `meet-jibri` and shares its CPU quota and its disk, and a recorder
+short of CPU loses sound (exf103). So nothing is brought in while a meeting is being recorded — Jibri's own REST
+(`busyStatus`) and the store are asked; the caller asks again later (`"later": true`); `--even-while-recording`
+overrides, knowingly — and every program the import runs is WATCHED: a meeting that begins, a cancel, or the disk come
+down to the 256 MB the recorder keeps for its own next meeting stops it within seconds, and nothing is placed. Every
+ffmpeg decodes and encodes on one thread, and a picture is never encoded wider than the recorder's own 1280. The hook
+asks all of that, and the words of the command, of the recorder BEFORE it copies a byte (`import_recording.py --ask`,
+which also answers «already» for an id that is held — nothing is streamed); then the file is streamed onto the store's
+disk (never the container's `/tmp`: that is memory) and becomes the meeting's video itself, not a second copy. A run
+stopped by Ctrl-C, TERM or `timeout` removes the hook's copy at once, and the tool, finding its file gone, places
+nothing. Kept as its own bytes: H.264 with AAC or MP3 in an mp4 that is not QuickTime's; H.264 with another sound, or
+in another wrapper, is re-wrapped (the picture untouched); any other picture is encoded; sound alone (an album
+picture is not a picture) gets a still, dark one, as long as the sound.
+`--title`, `--host` and the file's own name go into `metadata.json` under `source`, `--who "a, b"` into
+`participants`, `--url` into `meeting_url`; `--dry-run` writes nothing; `--initiator qa-host` marks a test
+(`MEET_QUIET_INITIATORS`): listed, but handed to no workflow. The tool is handed to python on stdin, so the door needs
+no image and fits an older meet. Every outcome is one line; with `--json` it is one JSON line `{"ok", "state", …}`,
+the hook's own refusals too, and an answer from the recorder that is not the tool's (the engine's own words when python
+could not start) is a refusal carrying those words. Exit 0: placed, already, or would be (`--dry-run`); 3: refused by
+the recorder; 1–2: by the hook; 130: stopped; the engine's own code when it could not run the tool. From Windows
+(`dgo.cmd` runs dgo at the repository's root) the file is `/mnt/c/…` or a path under the repository. Tests:
+`python3 apps/meet/tools/import/test_import.py` — the tool with ffmpeg played by a stand-in, the real watch with a real
+program, and the hook itself with the engine played by a stand-in; proven on a live office with the recorder's real
+ffmpeg and Jibri (DGO-2364's notes).
+
+**Meetings a provider brings — Zoom (`apps/meet-zoom`), and any `meet-<service>` app** (DGO-2364). A provider app
+fetches the recordings of its service and OFFERS them (its outbox, `meeting-provider.v1`). The recorder takes them by
+itself: a second s6 longrun beside Jibri (`jibri/pull.py`, `jibri/s6/61-meet-pull`) asks every `MEET_PULL_SECONDS`
+(300; 0 = never) which providers this office runs and what each offers, brings one file at a time onto the store's
+disk and places it with the same tool, stamped on the recorder's clock (`<service>-<yymmdd-hhmm>`), then tells the
+provider «taken» — or «refused», with the reason, which its tile shows; a refused item is asked again an hour later,
+and a round in which a meeting is recorded asks nothing at all. The recorder is on meet's closed network, so it asks
+through meet-start's recorder door (`/api/recorder/provider`, the watchdog's secret and peer check): meet-start finds
+the providers BY NAME in the compiled registry (`.generated/registry/office.apps.json`, `meet-*`), relays the
+question, and passes a file's bytes through in pieces, keeping nothing. Tests: `jibri/test_pull.py`,
+`start/test_provider_relay.py`.
+
+**A meeting into another office's meet — `./dgo meet move <room> --from <office> --to <office> [--remove]`**
 (DGO-1861: exu104 was held in Exampleu's office and was Bina Solutions' meeting). A meeting is its folders in the
 volume — `recordings/<session>/` whole (the video, the sound, the recorder's notes, `flow/` once processed) and
 `flows/<room>/` — and from them the target makes its transcripts and MEET item (the workflow takes a recording with no
@@ -522,7 +576,7 @@ fills it. So, every time:
    questions, each on the recording's clock — format in `tools/flow/build_flow.py`. A clear statement is
    a decision or a task, never a question: a question is only what was left open and blocks work, says
    what it blocks, at most 5 a meeting (DGO-1183; the builder refuses more).
-3. Each task → ONE Plane item in the owner's project (a plan file, `./bbox project-pln plan`), its
+3. Each task → ONE Plane item in the owner's project (a plan file, `./dgo project-pln plan`), its
    key and console URL put on the task as `plane`. Never a second list anywhere else.
 4. `build_flow.py REC.mp4 analysis.json --he he.json --whisper en.json` in meet-jibri (the volume is
    writable there only; pipe the inputs onto the volume — its rootfs is read-only) → `<session>/flow`.
@@ -535,11 +589,11 @@ fills it. So, every time:
 Closing a meeting's decisions/questions in bulk: `tools/flow/close_items.py` (meet-start's own
 change_item; not while the page is in use).
 
-**The word, and what comes after step 6 (DGO-1847).** «קדימה <word>» names a meeting: `./bbox meet kadima <word>`
+**The word, and what comes after step 6 (DGO-1847).** «קדימה <word>» names a meeting: `./dgo meet kadima <word>`
 (`tools/flow/kadima.py resolve`) finds it among this office's meetings and recordings (room, prefix, title; newest
 first). Step 6 is not the end when the meeting decided to build something:
 - the product gets its own Plane project;
 - it declares `apps/<app>/product.json` and `requirements.json` (every point of the meeting, quoted and traced);
-- it is built in the same «קדימה» until `./bbox meet kadima <word> --live` lists nothing but `בעלים` items.
+- it is built in the same «קדימה» until `./dgo meet kadima <word> --live` lists nothing but `בעלים` items.
 
-The path, step by step: ai/context/kadima-meeting-to-product.md.
+The path, step by step: context/private/docs/kadima-meeting-to-product.md.

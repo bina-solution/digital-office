@@ -1,7 +1,7 @@
 # forward-auth — the office's identity service, as one binary
 
 Replaces **authentik** in layers 1–2. Design, the measurement it rests on, and the ordered migration
-with a rollback per step: [`ai/context/core-go-forward-auth.md`](../../ai/context/core-go-forward-auth.md).
+with a rollback per step: [`context/private/docs/core-go-forward-auth.md`](../../context/private/docs/core-go-forward-auth.md).
 This file is only *how to run it*.
 
 ```bash
@@ -93,7 +93,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o dist/forward-auth-windows-am
 | `FORWARD_AUTH_ALLOWED_HOSTS` | **yes** | — | comma-separated. `.example.com` = every host **under** it; `example.com` = that exact host. It bounds every return-to URL. |
 | `FORWARD_AUTH_USERS_FILE` | no | `/etc/forward-auth/users` | must load at boot; re-read when it changes (checked at most once a second), and a change that does not load leaves the last good file answering |
 | `FORWARD_AUTH_SETUP_FILE` | no | `/etc/forward-auth/setup` | a FRESH office's first-run code, as the hex SHA-256 of the code (never the code). While there is no users file, `/setup?code=<code>` makes the owner once and deletes this file; with neither file the service refuses to start (`setup.go`) |
-| `FORWARD_AUTH_INVITES_FILE` | no | `/etc/forward-auth/invites` | the owner's pending invitations (`invite.go`, DGO-1751): one JSON line each — the code's hex SHA-256 (never the code), the person's name, email, display and expiry (7 days). Written by `forward-auth -invite` (`bbox forward-auth invite <user> <email> [display]` prints the link) and spent by `/invite`; both writers hold `<file>.lock` |
+| `FORWARD_AUTH_INVITES_FILE` | no | `/etc/forward-auth/invites` | the owner's pending invitations (`invite.go`, DGO-1751): one JSON line each — the code's hex SHA-256 (never the code), the person's name, email, display and expiry (7 days). Written by `forward-auth -invite` (`dgo forward-auth invite <user> <email> [display]` prints the link) and spent by `/invite`; both writers hold `<file>.lock` |
 | `FORWARD_AUTH_LISTEN` | no | `:9000` | a TCP address, or `unix:<absolute path>`: a socket only its owner may open — the phone's native core, where loopback is shared by every app (DGO-1090). A socket a dead process left is replaced; one a live process answers on, and a file that is not a socket, are refused |
 | `FORWARD_AUTH_EDGE_TOKEN` | no | — | only on a phone's machine, behind its native core (DGO-1090): ≥ 32 bytes, made at each boot and given to the machine outside its network. It never travels: the core's edge signs each request it sends the machine (`X-DGO-Edge-At`, `-Nonce`, `-Sig`: HMAC-SHA256 over when, the nonce, method, host, URI and identity), and a request signed for itself, within a minute, once, is the core's edge's, which has asked the core's own forward-auth already: its `X-authentik-*` are taken as they came. `/edge-proof?nonce=` proves to the core that this machine holds it. Without a good signature — another app that reached the forwarded port — nothing of a request's identity is taken. |
 | `FORWARD_AUTH_SESSION_TTL` | no | `336h` | 14 days, authentik's own session length |
@@ -109,9 +109,87 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o dist/forward-auth-windows-am
 | `GET`/`POST /login` | the sign-in form. A right password, or a `GET` from a browser already signed in here, answers `303` to `rd` with a one-time `dgo_code` for `rd`'s host (60 s, single use, bound to the app host's `dgo_state` cookie by its hash `st`, so a code planted in another browser is refused). Five failures per address, or per name at an address, block that key for 60 s, doubling up to an hour, attempts counted while they run: `429` + `Retry-After`, the right password included (`limit.go`). A stranger's failures do not lock the owner out at his own address. Each sign-in, failure, block, hand-off and sign-out is one log line — the name and the address, never a password. |
 | `GET`/`POST /setup` | a fresh office only: with the first-run code, the form that makes the owner (a name, a password of 12+ characters), writes the users file atomically, spends the code and signs the browser in. Without the code, a page that says to open the device's link; once a user exists, `404`. |
 | `GET`/`POST /invite` | a person the owner invited: with a live code, THE card with their name and two password fields (12+ characters); the press adds their line to the users file (whole-file rewrite that must load first, every byte the file had kept, groups `-`), spends the invitation and signs the browser in. Groups `-` is only a header: this service refuses no host by it, so until per-app access exists (DGO-1755) an invited person opens every app behind the sign-in, the root-level ones included. Without a live code, a page that says the link is not valid. Wrong codes are limited per address like `/setup`'s; a right code always goes through. The invitation names the person — a `user` sent in the form is ignored. |
+| `GET /access/request` | «בקש אישור» on the address gate's card: one log line `access request: ip="…"` per address in 10 minutes (the security app turns it into a notice the owner answers), and a card that says it was sent. An address the gate passes is sent to `/login`. |
+| `GET /door?code=…` | a door code (`-door-code`, `dgo forward-auth door-code`): once, it marks this browser an approved device and sends it to `/login` (device.go). A wrong code meets the gate's card; wrong codes are limited per address. |
 | `GET /logout` | clears this browser's session cookie, and refuses every session of this person minted before now on every host (each app host holds its own cookie) — in memory, so a restart forgets it |
 | `GET /whoami` | the caller's own identity as JSON, or `401 {"signed_in":false}`. **The whole admin surface** — see the design note for why there is no user-management API. |
 | `GET /healthz` | `ok`. Used by the image's `HEALTHCHECK` through the binary's own `-health` flag, because a `scratch` image has no `wget`. |
+
+## The address gate — closed by default (`access.go`, 0.4 v040-106)
+
+Only an approved address, an approved device, a person signed in already, or a live first-run / invitation /
+door code sees the sign-in page. Everyone else on the internet meets a `403` card («הכתובת הזו אינה מאושרת
+ללשכה») with one link, «בקש אישור» — no form, no cookie. Where it stands: the sign-in host's `/login` (both
+methods; a session there hands its person back to the app first) and `/invite` without a live code. An app's
+host does not judge by address — it holds no cookie of the sign-in host, so a person signed in there on a new
+address would be shut out of every app not yet opened (the second reader); it sends every anonymous request to
+`/login` as before, where a stranger meets the card. `/setup` is open while the office has no owner.
+
+* **The list is the security app's** (`platform-base/security/access.py`, v040-105):
+  `data/security/edge/access.json`, `{"v":1,"mode":"observe"|"enforce","nets":[…],"until":…,"devices_since":…}` —
+  this office's own addresses, the linked offices, every address that signed in (or accepted an invitation) within
+  30 days, the `allow` rules with their expiry, the countries of `SECURITY_CLOSED_COUNTRIES`. This service reads it
+  (`FORWARD_AUTH_ACCESS_FILE`, mounted read-only) again when it is replaced, looked at every 2 s.
+* **No file, a file that is gone, or one past its `until`: no gate** (an office as before 0.4), said once in the
+  log. The security app renews `until` every 10 minutes, an hour ahead: a list it stopped writing ends rather than
+  holding 24-hour approvals for ever. A file that does not parse leaves the last good list in force.
+* **An approved device** (`device.go`, v040-107): a successful sign-in, the first-run setup and an accepted
+  invitation mark the browser (`dgo_device`, HttpOnly, 400 days, an HMAC under a key derived from the secret —
+  never a session). It sees the sign-in page from any address. `PUT /api/access {"forget_devices": true}` on the
+  security app forgets every device issued before now (`devices_since`).
+* **The door code**, for someone locked out anyway: `./dgo forward-auth door-code` prints
+  `<signin>/door?code=XXXXXXXX` (15 minutes, once, at most 5 live; only its SHA-256 is kept in
+  `data/forward-auth/state/door`). Opening it spends nothing — a chat's link preview fetches it too — it shows a
+  card with one press, «אשר את הדפדפן הזה» (`go=1`), which marks that browser and leads to `/login`: it is not a
+  sign-in. Wrong codes are limited per address (before the check: 40 bits need it), meet the card, and are
+  counted by the security app's jails like failed sign-ins.
+* **observe** refuses nobody and logs `access would-refuse: ip="…" host="…"` once per address (an IPv6 /48) in
+  10 minutes; **enforce** refuses (`access refused: …`). The host is logged, never the path (a path can carry a
+  code or a token). The security app reads these lines back: counts by day (`/api/access` `days`), and «בקש
+  אישור» (`access request: ip="…"`) becomes the owner's notice with «אשר ל-24 שעות» / «חסום». A request another
+  site made (`Sec-Fetch-Site: cross-site`, an `<img>`) is written nowhere.
+* **Always passes**: an address not on the internet (private, loopback, link-local, 100.64/10) — the office's
+  own network, a laptop's VM, the link between offices. So the gate does not yet close an office whose edge sees
+  clients as a private address: through ANOTHER office's published door, through docker's userland proxy (IPv6
+  to an IPv4-only bridge), on a laptop behind its VM's NAT. On such an office `enforce` changes nothing, and
+  trusted intermediaries do not change that: none of those three writes the client's hop (the link proxy passes
+  the header on as it came), so trusting their address would let a client name its own. The real address has to
+  reach the edge — no userland proxy, a link that appends its peer.
+* The address judged is the last `X-Forwarded-For` hop, as for the sign-in limit (`clientIP`): a forged first
+  hop changes nothing. With trusted intermediaries (`EDGE_TRUSTED_PROXIES`, v040-113 — an HTTP proxy or a CDN in
+  front of the edge that APPENDS its peer) it is the right-most hop that is not one of them; none by default, and
+  a range wider than /8 (IPv6 /16) is refused. Every header line is read; a hop with a port, brackets or a zone
+  is read as its address, and a hop that is no address is `unknown` — refused in enforce, one shared limit —
+  never the edge's own private address. Tests: `access_gate_test.go`, `proxies_test.go`.
+
+## A second step for the accounts that open everything (`second.go`, EXU-46 harvested from Exampleu's office)
+
+`FORWARD_AUTH_SECOND_STEP` (comma-separated sign-in names; empty — the default — is off) names the accounts that
+sign in with a code from an authenticator app after the password: RFC 6238 (HMAC-SHA1, 30 s, ±1 step, a code never
+accepted twice) or one of ten single-use backup codes. A named account with none yet enrols at its next sign-in —
+an `otpauth://` link, the key as text, one code to confirm, the ten backup codes shown once — so turning it on locks
+nobody out. Between the password and the code the browser holds a signed five-minute `dgo_step` cookie, never a
+session; three wrong codes close a step, an account takes 20 wrong codes a day per address. The address gate answers
+`/login` and `/second` first, and a sign-in that ends at the step marks the browser as a device, as the password
+alone does. An invitation for a named account is accepted without signing in (the person signs in and enrols), and
+ends another account's session in that browser only. The keys and the backup codes' SHA-256 are kept in
+`/etc/forward-auth/second` (`FORWARD_AUTH_SECOND_FILE`, 0600); a file that exists and does not read refuses the
+step, never «nobody enrolled». A lost phone without its backup codes: `dgo forward-auth second-reset <name>`.
+Tests: `second_test.go`.
+
+Said once (the line's second reader, 2026-11-28): enrolment is first-come — a named account with no entry (none
+yet, a reset, or a `second` file lost with its volume) is enrolled by whoever next signs in with its password, so
+name an account when its person signs in at once, and after a restore see that the file came back. Naming an
+account does not end the sessions it already has: sign it out once (`/logout` ends every session of the person).
+The wrong-code counts and the last accepted code live in the process, so a restart forgets them.
+
+## Use by person (`usage.go`, 0.4 v040-117)
+
+Each request let through for a signed-in person writes, at most once per calendar minute per person and host,
+`forward-auth: use: user="…" host="…"` — the host without its port; never the path, never the address. The security
+app reads it back as minutes of use (`/api/usage`, the daily account). Before 0.4 the office could not say who used
+which app: the edge's log names no user, and this service logged sign-ins only. Volume: one ~90-byte line a minute
+per active person and app — with 40 such pairs about 5 MB a day of this container's log (json-file, 3 × 10 MB here).
 
 ## Known limits, said once
 
@@ -123,8 +201,13 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o dist/forward-auth-windows-am
   `code` appear in it (an invitation's until it is spent, at most 7 days).
   A `dgo_code` is single-use and good only in the browser that started its round trip; the first-run
   code is printed to the same machine's console anyway. Whoever reads that log is root on the office.
-* **Sign-out is in memory**: a restart forgets it, and sessions it refused come back until they expire.
-  Rotating `FORWARD_AUTH_SECRET` ends every session for good.
+* **Sign-out is kept** (0.4 v040-122): one time per person in `data/forward-auth/state/signouts`
+  (`FORWARD_AUTH_SIGNOUT_FILE`, `{"ttl":…,"signouts":{name: unix}}`), read at start, so a restart no longer brings
+  back the sessions it ended. Written outside the lock requests read, under the file's own lock, merged with what is
+  there; never overwritten when it cannot be read; an entry dated more than 5 minutes ahead is not loaded; one older
+  than the longer session life (now or when written) is dropped. It still ends only that person's sessions minted
+  before it, and an authentik (migration) cookie is not checked against it — rotating `FORWARD_AUTH_SECRET` ends every
+  session for good.
 * **A service on the office's network** can call `forward-auth:9078` directly with any `X-Forwarded-For`.
 
 ## Wiring it into the edge

@@ -1,6 +1,6 @@
 // connect.js — the pairing screens of dgo-extend: show a code, scan a code, paste a code.
 //
-// The three doors in ai/context/dgo-extend-plan.md §8 all produce the SAME object — a pairing offer
+// The three doors in context/private/docs/dgo-extend-plan.md §8 all produce the SAME object — a pairing offer
 // — and this file is built around that: one encoder, one parser, one summary, three ways to get the
 // text in. What the screen must never do is invent a secret: the offer carries public material only
 // (office id, identity public key, ephemeral public key, endpoints, a rendezvous id, an expiry), it

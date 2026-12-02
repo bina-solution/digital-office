@@ -54,7 +54,10 @@ class Lanes(unittest.TestCase):
         # way after both, which decides nothing (step-aside --clear, DGO-2123)
         for s in lanes:
             self.assertNotIn("continue-on-error", s, "a red lane ends the job")
-        self.assertTrue(all("step-aside --clear" in s for s in steps if "continue-on-error" in s))
+        # …and G72's selector in shadow after the slow lane (DGO-2582, wci-203): its Go and its report decide nothing
+        # either, and run no lane
+        self.assertTrue(all("step-aside --clear" in s or "in shadow" in s for s in steps if "continue-on-error" in s))
+        self.assertTrue(all("gates.sh" not in s for s in steps if "in shadow" in s), "a shadow runs no lane")
         self.assertIn('G72_JOBS: "2"', lanes[1])
         # here, the slow lane runs for the line and a hand-run; an office branch's push runs it in `slow` (below)
         self.assertIn("if: github.ref == 'refs/heads/dgo-stable' || github.event_name == 'workflow_dispatch'", lanes[1])
@@ -90,9 +93,14 @@ class Lanes(unittest.TestCase):
         self.assertIn("needs.green.result == 'success'", ret)
         self.assertIn("continue-on-error: true", ret)
         self.assertIn('git init -q --bare "${lists}"', ret, "the lists fetched fresh: a fetch that fails leaves none")
+        # any ref: since the actions are pinned to commits (DGO-2582, G121) the tag is a comment, and a split on
+        # "@v4" found no block at all — the check below then held nothing (the second reader of the pins)
+        checkouts = 0
         for job in (go, ret):
-            for block in job.split("- uses: actions/checkout@v4")[1:]:
+            for block in job.split("- uses: actions/checkout@")[1:]:
+                checkouts += 1
                 self.assertIn("path:", block.split("\n      - ")[0], "each checkout of theirs in a directory of its own")
+        self.assertGreater(checkouts, 0, "the go and retention jobs' checkouts were not found: the check above held nothing")
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ So a public score says whether a model is worth a run of ours. Ours says whether
 
 ## How each judges
 
-- **DGO** (`cases.json`, `bbox ops bench`). One request goes to a new session of «עזריה · מקומי». It passes when all of these hold:
+- **DGO** (`cases.json`, `dgo ops bench`). One request goes to a new session of «עזריה · מקומי». It passes when all of these hold:
   - the turn completed;
   - every `ran` text is in a command that worked;
   - no `not_ran` or `never` text is in any command;

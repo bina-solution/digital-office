@@ -27,7 +27,7 @@ sys.modules["vsl"] = vsl
 spec.loader.exec_module(vsl)
 
 #: A source that really exists, so a "declared" case is not a false failure on the missing-source check.
-REAL = "ai/context/README.md"
+REAL = "context/dgo/README.md"
 
 
 @pytest.fixture
@@ -94,7 +94,7 @@ def test_a_declaration_whose_file_is_gone_fails(tmp_path, capsys):
     man = manifest(tmp_path, """
 version: 1
 notes:
-  - { to: "Office/ghost.md", from: ai/context/never-written.md }
+  - { to: "Office/ghost.md", from: context/never-written.md }
 excluded: []
 """)
     empty = tmp_path / "empty"
@@ -114,5 +114,5 @@ def test_no_manifest_is_a_failure_not_a_pass(tmp_path, capsys):
 
 def test_the_offices_own_manifest_is_green():
     """The repository's own declaration, checked as it stands — the gate this commit turns on."""
-    assert vsl.main(["--manifest", str(REPO / "apps/obsidian/vault.yaml"),
-                     "--context", str(REPO / "ai/context")]) == 0
+    assert vsl.main(["--manifest", str(REPO / "apps/obsidian/vault.yaml")]) == 0
+    assert len(list(vsl.documents())) > 100, "the default roots scan the office's documents"

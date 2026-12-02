@@ -32,11 +32,5 @@
  },
  "apps/indox/blueprint/demo/loadtest.yml": {
   "connection-instance-id": 2
- },
- "apps/indox/blueprint/fixtures/tag_rules.json": {
-  "client-mailbox": 1
- },
- "apps/mail/mailapi/fixtures/tag_rules.json": {
-  "client-mailbox": 1
  }
 }

@@ -144,7 +144,7 @@ def main() -> int:
     cv.set_home_serve(written)
     check(on_disk() == INCIDENT, f"a read-modify-write round trip stores no floor: {on_disk()}")
 
-    # the agent door the MacBook's `bbox agent --office hp-laptop` uses, through the delivery plan
+    # the agent door the MacBook's `dgo agent --office hp-laptop` uses, through the delivery plan
     home = cv.home_office()
     plan = linkproxy.build_multi(home, [{"office": {"id": "macbook", "tunnel": {"slot": 5}}, "slot": 5, "side": 1}],
                                  registry=REGISTRY)

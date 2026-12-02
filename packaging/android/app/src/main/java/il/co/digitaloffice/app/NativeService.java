@@ -30,7 +30,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * This phone's office core, natively (DGO-1090; ai/context/research/android-path.md): no machine — two
+ * This phone's office core, natively (DGO-1090; context/dgo/research/android-path.md): no machine — two
  * processes from the app's native-library directory, run as a foreground service so Android keeps them:
  * forward-auth (identity, libforward-auth.so) and the core (`libdgo.so be-child native`: the edge on
  * 127.0.0.1:8080, which the WebView opens and which believes no caller, and behind it the console's server

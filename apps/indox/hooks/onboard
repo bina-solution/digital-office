@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #: first-run: Reset + Setup, then the optional welcome demo
 # onboard — INDOX first-run seeding, after the stack is up and n8n has been restored from blueprint.
-# Invoked generically by `bbox run` (every run) and `bbox onboarding` via run_app_hooks; the platform
+# Invoked generically by `dgo run` (every run) and `dgo onboarding` via run_app_hooks; the platform
 # does not name this app. Safe to call unconditionally — see the schema_present() gate below.
 #
 #   1) Reset + Setup — idempotent: seeds structural config and clears to initial state, all through
@@ -38,18 +38,18 @@ schema_present() {
     2>/dev/null | tr -d ' \r'
 }
 
-# ALREADY ONBOARDED, DO NOTHING. This hook now runs unconditionally on every `bbox run` (see
+# ALREADY ONBOARDED, DO NOTHING. This hook now runs unconditionally on every `dgo run` (see
 # `run_app_hooks onboard` in `bbox`'s `run)` case), not just the one-time interactive `bbox
 # onboarding` flow — so it must be safe to call on a deployment that has been live for months.
 # "Reset + Setup" is not merely a seeder: its own name says it CLEARS INDOX to initial state, which
 # would silently wipe a live deployment's documents on every restart if this hook fired every time
-# regardless of prior state. Re-seeding on purpose is `bbox indox reset`, an explicit command; this
+# regardless of prior state. Re-seeding on purpose is `dgo indox reset`, an explicit command; this
 # hook's job is first-run only, and first-run is over the moment the schema it creates exists.
 # CONVERGE THE SYNC REGISTRY — runs on BOTH paths, first-run and every-run.
 #
 # This is deliberately NOT inside the first-run branch. `settings.sync_registry` is
 # the one source of truth for which Drive folders INDOX watches, and until 2026-08-06
-# it had no declarative source at all: a fresh clone + `bbox run` produced a stack
+# it had no declarative source at all: a fresh clone + `dgo run` produced a stack
 # with no registry row, so every folder id existed only as live DB state on one
 # machine. Seeding it only on first run would fix the fresh-clone case and leave every
 # existing deployment permanently undeclared — the drift would just never converge.
@@ -136,7 +136,7 @@ say "[indox] Reset + Setup (seed config + clear to initial state, via the API la
 # `drop trigger/index if exists` immediately before its recreate; and the only DELETEs are three
 # dedup migrations that remove an un-namespaced ledger row ONLY when its namespaced twin already
 # exists. Nothing here can wipe a deployment that has been live for months -- which matters,
-# because this hook runs on every `bbox run`, not just first install.
+# because this hook runs on every `dgo run`, not just first install.
 # [cutover 2026-08-31] The raw psql pipe is gone: schema.sql now opens with a guard that refuses
 # to apply into `public` (the tables live in tenant schemas), so the only correct applier is the
 # hook that knows what a tenant is. ensure_tenant_schemas creates the registry, seeds it from
@@ -179,11 +179,11 @@ elif [ "${ok}" = 1 ]; then
 else
   say "${cr}[indox] ⚠ the INDOX schema was NOT created.${c0}"
   say "${cr}[indox]   This deployment has no INDOX tables; its scheduled workflows will error.${c0}"
-  say "${cr}[indox]   Check blueprint/fixtures/schema.sql applied above, then 'bbox indox reset'.${c0}"
+  say "${cr}[indox]   Check blueprint/fixtures/schema.sql applied above, then 'dgo indox reset'.${c0}"
 fi
 
 # Fresh-install path: the schema now exists (Reset + Setup created it), so the registry
-# row can be seeded. This is the call that makes a `git clone` + `bbox run` reproduce a
+# row can be seeded. This is the call that makes a `git clone` + `dgo run` reproduce a
 # deployment's pipes instead of coming up with none.
 converge_sync_registry
 
@@ -199,7 +199,7 @@ converge_sync_registry
 # and only offer the prompt when there is one to read.
 # [DGO-1026] `[ -r /dev/tty ]` was not that test: the device node is readable by mode on every box,
 # terminal or not. With no controlling terminal the open failed, and with a pseudo-terminal that
-# nobody watches (a cloud sandbox, a runner) the read waited forever, so `bbox run` never finished.
+# nobody watches (a cloud sandbox, a runner) the read waited forever, so `dgo run` never finished.
 # Now: ask only when the prompt is SEEN (stderr is a terminal) and /dev/tty actually OPENS, and wait
 # 60 s at most. Silence is No, exactly as INDOX_DEMO unset always meant.
 ans="${INDOX_DEMO:-}"
@@ -214,10 +214,10 @@ case "${ans}" in
   [Yy]*)
     say "[indox] injecting demo company…"
     if bash "${SCRIPT_DIR}/demo" run welcome; then
-      say "${cg}[indox] demo inject started — watch 'bbox status' / n8n executions${c0}"
+      say "${cg}[indox] demo inject started — watch 'dgo status' / n8n executions${c0}"
     else
       say "${cy}[indox] ⚠ demo inject failed${c0}"
     fi ;;
   *)
-    say "[indox] skipped demo inject (run later: 'bbox indox demo run <name>', or set INDOX_DEMO=y)" ;;
+    say "[indox] skipped demo inject (run later: 'dgo indox demo run <name>', or set INDOX_DEMO=y)" ;;
 esac

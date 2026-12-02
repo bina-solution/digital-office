@@ -17,7 +17,7 @@ fails=0
 ok() { printf 'PASS  %s\n' "$1"; }
 no() { printf 'FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 LIB="$(cat "${ROOT}/scripts/lib.sh" 2>/dev/null || true)"
-BBOX="$(cat "${ROOT}/bbox" 2>/dev/null || true)"
+BBOX="$(cat "${ROOT}/dgo" 2>/dev/null || true)"   # the command's file (bbox is its alias since cli-102)
 grep -q '^stale_containers()' <<<"${LIB}" && ok "lib.sh: stale_containers" || no "lib.sh no longer defines stale_containers"
 grep -q '^stale_images()' <<<"${LIB}" && ok "lib.sh: stale_images" || no "lib.sh no longer defines stale_images (the image-vs-sources question)"
 grep -q 'not what the files say now' <<<"${BBOX}" && ok "bbox: the container drift line" || no "bbox stopped printing the container drift line"

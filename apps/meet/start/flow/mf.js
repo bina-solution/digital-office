@@ -43,6 +43,7 @@ const BINA_ICONS = {
   // "there is more behind this" — the desktop dock's overflow door (Feather's more-horizontal)
   more:      '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   x:         '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  search:    '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   tick:      '<polyline points="20 6 9 17 4 12"/>',
   palette:   '<circle cx="13.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="10.5" r="2.5"/><circle cx="8.5" cy="7.5" r="2.5"/><circle cx="6.5" cy="12.5" r="2.5"/><path d="M12 2a10 10 0 1 0 0 20 2 2 0 0 0 2-2 2 2 0 0 1 2-2h1a4 4 0 0 0 4-4 10 10 0 0 0-9-10z"/>',
   // bina-ds (the office agent) — three candidates so the tile can be re-pointed from app.json alone.
@@ -96,6 +97,11 @@ const BINA_ICONS = {
   // design. Keyed to app.json icon:"browser".
   browser:   '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20"/><path d="M6 4v4"/><path d="M10 4v4"/>',
   settings:  '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  // `video` and `phone` — the approved demo's (digital-office/website/site/demo/pixel.html; msg 2388, DGO-1883): the
+  // office's meetings are a camera, its Android device a phone. Each had the computer's `monitor`, so five tiles of
+  // the drawer were one screen. Keyed to app.json icon:"video" (meet) and icon:"phone" (android-emulator).
+  video:     '<path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+  phone:     '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
 };
 /* @bina-icons:end */
 window.BINA_ICONS = BINA_ICONS;
@@ -354,6 +360,35 @@ var binaAsk, binaTell;
   MF.root = window.MF_ROOT || location.pathname.replace(/flow(\/.*)?$/, "");
   MF.url = (p) => MF.root + String(p || "").replace(/^\/+/, "");
   MF.roomUrl = (room, rest) => MF.url("flow/" + encodeURIComponent(room) + "/" + (rest || ""));
+  // EXU-58: a room opens HERE only when the office's shell says this frame is its one frame ({dgo: "shell", frame:
+  // true} — platform-base/console/static/app.js tellCallFrame); the shell then keeps the call when its person goes to
+  // another app. A desktop window, a tab or a phone's browser are never told: there a room keeps a window of its own,
+  // as before. The shell hears {dgo: "meet", call: true} just before the room. (The shell's half is EXU-58's console
+  // part, carried with the console: until a shell says it, nothing changes here.)
+  MF.inOffice = false;
+  MF.tellOffice = (call) => {
+    if (!MF.inOffice) return;
+    try { window.parent.postMessage({ dgo: "meet", call: !!call }, "*"); } catch (e) { /* no office to tell */ }
+  };
+  window.addEventListener("message", (e) => {
+    const d = e.data;
+    if (window.parent === window || e.source !== window.parent || !d || d.dgo !== "shell" || !d.frame) return;
+    MF.inOffice = true;
+    MF.tellOffice(false);                     // the lobby is up: no call in this frame
+  });
+  MF.openRoom = (url) => {
+    if (!MF.inOffice) return void window.open(url, "_blank", "noopener");
+    MF.tellOffice(true);
+    window.location.href = url;
+  };
+  // a link to a room (data-call; its own target=_blank stays for everywhere else): a plain click, in the shell's frame,
+  // opens the room here — a ctrl/cmd/shift click, or a middle one, keeps the browser's own way
+  document.addEventListener("click", (e) => {
+    const a = e.target && e.target.closest ? e.target.closest("a[data-call]") : null;
+    if (!a || !MF.inOffice || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    MF.openRoom(a.href);
+  }, true);
 
   /* ---------- text ---------- */
   MF.esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -2225,7 +2260,7 @@ var binaAsk, binaTell;
       const when = info.started_ts ? `${MF.day(info.started_ts)} · ${MF.clock(info.started_ts)}` : "";
       const len = info.started_ts && info.ended_ts ? MF.fmtLen(info.ended_ts - info.started_ts) : "";
       const hostUrl = MF.url("r/" + encodeURIComponent(room));
-      const join = st === "before" || st === "live" ? `<a class="btn" href="${esc(hostUrl)}" target="_blank" rel="noopener" title="פתיחת הפגישה בחלון חדש">${ic("video")}<span>${st === "live" ? "הצטרפות לפגישה" : "התחלת הפגישה"}</span></a>` : "";
+      const join = st === "before" || st === "live" ? `<a class="btn" href="${esc(hostUrl)}" target="_blank" rel="noopener" data-call title="פתיחת הפגישה בחלון חדש">${ic("video")}<span>${st === "live" ? "הצטרפות לפגישה" : "התחלת הפגישה"}</span></a>` : "";
       const title = info.title || room;
       return `<header class="mf-mh">
         <a class="mf-back" href="${esc(MF.url("flow/"))}" data-go title="כל הפגישות" aria-label="כל הפגישות">${ic("chevronR")}<span>פגישות</span></a>
@@ -2305,7 +2340,7 @@ var binaAsk, binaTell;
             <div class="mf-door-ic">${ic("video")}</div>
             <h2>הפגישה עוד לא התחילה</h2>
             <p class="muted">כשהיא תתחיל, הדף הזה יראה אותה בשידור — כל מה שנאמר, ברגע שנאמר — ואחרי שתסתיים, את ההקלטה, התמלול, ההחלטות והמשימות. הכתובת לא משתנה.</p>
-            <div class="mf-door-acts"><a class="btn" href="${esc(MF.url("r/" + encodeURIComponent(room)))}" target="_blank" rel="noopener">${ic("video")}<span>התחלת הפגישה</span></a>${guest ? `<button class="btn ghost" type="button" data-guest="${esc(guest)}">${ic("link")}<span>קישור לאורחים</span></button>` : ""}</div>
+            <div class="mf-door-acts"><a class="btn" href="${esc(MF.url("r/" + encodeURIComponent(room)))}" target="_blank" rel="noopener" data-call>${ic("video")}<span>התחלת הפגישה</span></a>${guest ? `<button class="btn ghost" type="button" data-guest="${esc(guest)}">${ic("link")}<span>קישור לאורחים</span></button>` : ""}</div>
             <p class="muted small mf-watching"><span class="mf-pulse idle"></span>הדף בודק כל כמה שניות אם הפגישה התחילה</p>
           </section>
           ${info.prev ? `<section class="mf-card mf-prep">
@@ -2794,7 +2829,7 @@ var binaAsk, binaTell;
       e.preventDefault();
       const name = roomName(); if (!name) return;
       // the name stays: «הכנה» now gives this room's guest link, and «שם חדש» starts another
-      window.open(MF.url("r/" + encodeURIComponent(name)), "_blank", "noopener");
+      MF.openRoom(MF.url("r/" + encodeURIComponent(name)));     // EXU-58: here in the office's frame, else a window
     });
     // a meeting's page takes a narrower name than Jitsi (server.py FLOW_ROOM_RE): Latin letters, digits and . _ -
     roomForm.querySelector("[data-prep]").addEventListener("click", () => {
@@ -2845,7 +2880,7 @@ var binaAsk, binaTell;
           <article class="mf-card mf-livecard"><div class="mf-livecard-h">${MF.statePill("live")}<b dir="auto">${esc((byRoom[l.room] || {}).title || l.room)}</b></div>
             <p class="muted small">${l.since ? `התחילה ${esc(MF.ago(l.since))}` : ""}${l.people ? ` · ${MF.num(l.people)} משתתפים` : ""}${l.recording === "on" ? " · מוקלטת" : ""}</p>
             ${(l.names || []).length ? `<div class="mf-people">${l.names.slice(0, 8).map((n) => MF.avatar(n, hue(n))).join("")}<span class="mf-people-n">${esc(l.names.slice(0, 3).join(", "))}</span></div>` : ""}
-            <footer><a class="btn sm" href="${esc(MF.url("r/" + encodeURIComponent(l.room)))}" target="_blank" rel="noopener">${ic("video")}<span>הצטרפות</span></a><a class="btn sm ghost" href="${esc(MF.roomUrl(l.room))}" data-go>${ic("eye")}<span>צפייה חיה</span></a></footer></article>`).join("")}</div></section>` : ""}
+            <footer><a class="btn sm" href="${esc(MF.url("r/" + encodeURIComponent(l.room)))}" target="_blank" rel="noopener" data-call>${ic("video")}<span>הצטרפות</span></a><a class="btn sm ghost" href="${esc(MF.roomUrl(l.room))}" data-go>${ic("eye")}<span>צפייה חיה</span></a></footer></article>`).join("")}</div></section>` : ""}
         <section class="mf-home-sec">
           <div class="mf-seg mf-homeseg" role="tablist" aria-label="תצוגה">${seg.map(([k, h, n]) => `<button type="button" role="tab" data-view="${k}" aria-selected="${view === k}">${h}<span class="n">${MF.num(n)}</span></button>`).join("")}</div>
           <div class="mf-home-view"></div>

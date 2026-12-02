@@ -8,11 +8,11 @@ notices. It is a gallery app, off by default. Its projects are compiled from eac
 ## From the server's shell
 
 ```bash
-./bbox glitchtip verify            # provisioned: the poller's token is in .env
-./bbox glitchtip prepare           # provision org, projects, DSNs and the poller token (runs on every bbox run);
+./dgo glitchtip verify            # provisioned: the poller's token is in .env
+./dgo glitchtip prepare           # provision org, projects, DSNs and the poller token (runs on every dgo run);
                                    # when the glitchtip container is not running it STARTS its four
                                    # services first and waits up to 240 s for them (hooks/prepare)
-./bbox rename-address --dry-run <old-domain> <new-domain>   # a domain move, previewed for EVERY enabled app, this one included
+./dgo rename-address --dry-run <old-domain> <new-domain>   # a domain move, previewed for EVERY enabled app, this one included
 ```
 
 `backup` and `restore` are called by the deployment archive, never by hand.
@@ -33,7 +33,7 @@ An app reports through its DSN, which `prepare` writes into `.env` as `<PROJECT>
 - **`prepare` and `push` rewrite `.env` lines** (the DSNs, the token, the admin password) and create
   the superuser, the org and the projects. They are part of bring-up, so don't run them to "fix"
   something.
-- `bbox rename-address` is office-wide: it runs every enabled app's `hooks/rename-address`, and here
+- `dgo rename-address` is office-wide: it runs every enabled app's `hooks/rename-address`, and here
   it changes live user addresses. Preview it with `--dry-run`, and run it only for a domain move the
   owner made.
 - `restore` drops and recreates the `glitchtip` database.
@@ -43,7 +43,7 @@ An app reports through its DSN, which `prepare` writes into `.env` as `<PROJECT>
 - **Its screen is behind the office's sign-in, and its own sign-up is off** (`GLITCHTIP_ENABLE_REGISTRATION`,
   false by default; DGO-1729). Reporters never pass the router: every DSN is the internal `glitchtip:8000`. An office
   whose `.env` still says `true` keeps sign-up open behind the sign-in until that line changes.
-- **The admin password's one source is `.env`.** Every `bbox run` sets it back from there, so change
+- **The admin password's one source is `.env`.** Every `dgo run` sets it back from there, so change
   it in `.env`, not on GlitchTip's own screen.
 - A DSN is derived from `SECRET_KEY` and the project. Rotating the secret changes every DSN, and
   every app then needs a restart.
@@ -51,5 +51,5 @@ An app reports through its DSN, which `prepare` writes into `.env` as `<PROJECT>
 - E-mail is log-only by default (`consolemail://`): GlitchTip mails nobody.
 - README.md and blueprint.yml name scripts that no longer exist.
 
-Gates: no registered gate names this app yet (the inventory's gate cell); `bbox glitchtip verify`
+Gates: no registered gate names this app yet (the inventory's gate cell); `dgo glitchtip verify`
 checks provisioning.

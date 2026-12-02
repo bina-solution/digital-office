@@ -142,7 +142,7 @@ cp "${WORK}"/runtime/docker-compose-* "${WORK}/docker-compose"
 # Same two scripts the Linux .run uses, so both platforms ship an identical tree.
 echo "==> staging the platform tree"
 REPO_ROOT="$(cd "${HERE}/../.." && pwd)"
-[ -f "${REPO_ROOT}/.generated/compose.yml" ] || die "no .generated/compose.yml - run 'bbox reconcile' first"
+[ -f "${REPO_ROOT}/.generated/compose.yml" ] || die "no .generated/compose.yml - run 'dgo reconcile' first"
 python3 "${REPO_ROOT}/packaging/make-runtime-compose.py" \
   --out "${REPO_ROOT}/.generated/compose.runtime.yml" >/dev/null \
   || die "could not generate the build-free runtime compose"

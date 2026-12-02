@@ -13,12 +13,12 @@ description: "On a server office, port 80 answers 308 to https and serves no con
 
 The redirect is written only when the office is a server office (a public domain and a certificate), **and this app is on**. In the default file it is off.
 
-- **`./bbox onboarding` turns it on by itself** on a computer that has a public address on one of its interfaces (or when `BBOX_HOST_SERVER=1` is declared), together with [Security](/en/apps/security). On that computer it also hardens the server itself: SSH sign-in by key only, and a firewall that leaves only the office's doors open. It is not applied at all if root has no key that opens a shell. When it is applied, it reverts by itself after 10 minutes, unless it is confirmed from a new SSH sign-in. Restarting the computer within the 10 minutes cancels the revert.
-- **It stays off** when onboarding is skipped (for example `./bbox run` straight after the install), or on a server whose public address is behind NAT. There every app also answers over HTTP, without encryption, until you turn it on by hand:
+- **`./dgo onboarding` turns it on by itself** on a computer that has a public address on one of its interfaces (or when `BBOX_HOST_SERVER=1` is declared), together with [Security](/en/apps/security). On that computer it also hardens the server itself: SSH sign-in by key only, and a firewall that leaves only the office's doors open. It is not applied at all if root has no key that opens a shell. When it is applied, it reverts by itself after 10 minutes, unless it is confirmed from a new SSH sign-in. Restarting the computer within the 10 minutes cancels the revert.
+- **It stays off** when onboarding is skipped (for example `./dgo run` straight after the install), or on a server whose public address is behind NAT. There every app also answers over HTTP, without encryption, until you turn it on by hand:
 
 ```bash
-./bbox apps enable https-redirect
-./bbox run
+./dgo apps enable https-redirect
+./dgo run
 ```
 
 The apps screen does not turn on an app of the base, which is why this is on the command line.

@@ -26,7 +26,7 @@ The office runs only the apps that are on in it. Turn an app on when you need it
 1. Record the decision:
 
    ```bash
-   ./bbox apps enable <app>
+   ./dgo apps enable <app>
    ```
 
    You can give several apps in one command.
@@ -34,15 +34,15 @@ The office runs only the apps that are on in it. Turn an app on when you need it
 2. Bring the office up so the decision runs:
 
    ```bash
-   ./bbox run
+   ./dgo run
    ```
 
-   Without this step nothing comes up. `bbox apps enable` only writes the decision, and says so.
+   Without this step nothing comes up. `dgo apps enable` only writes the decision, and says so.
 
 ## Before turning it on: is there room?
 
 ```bash
-./bbox app-management room <app>
+./dgo app-management room <app>
 ```
 
 The command says whether the computer has the processor and memory for the app.
@@ -50,8 +50,8 @@ The command says whether the computer has the processor and memory for the app.
 ## To turn it off
 
 ```bash
-./bbox apps disable <app>
-./bbox run
+./dgo apps disable <app>
+./dgo run
 ```
 
 The app's data is kept. When you turn it on again, it is there.
@@ -65,7 +65,7 @@ The base apps (`platform-base/`) are not turned off from the screen.
 ## How to check it worked
 
 ```bash
-./bbox app-management apps
+./dgo app-management apps
 ```
 
 The command shows every app, what was decided for it and what actually runs. An app you turned on also appears as a tile in the centre.

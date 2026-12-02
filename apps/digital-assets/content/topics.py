@@ -101,7 +101,7 @@ def main(argv=None) -> int:
     for t in open_:
         print(f"{t.get('id')}  {t.get('date')}  {t.get('source')}  ({t.get('where') or '—'})  «{t.get('words')}»")
     print(f"topics: {len(open_)} open of {len(topics)} — each becomes an item: "
-          "./bbox project-pln tasks new DGO \"<name>\" --comment \"<the words>\"")
+          "./dgo project-pln tasks new DGO \"<name>\" --comment \"<the words>\"")
     if bad:
         print(f"topics: {len(bad)} problem(s) in the log — run with --check", file=sys.stderr)
     return 0

@@ -41,7 +41,7 @@ fi
 # AWAY FROM HOME (DGO-1092). Pairs are two by two: a laptop out of the house has no live pair to the office
 # that runs Plane, but the herd's hub (apps/computers/herd.yaml `hub:`) keeps one. So the link's door is
 # asked first, and when nothing answers — no answer at all, or the link proxy's 502/503/504 for a dead
-# tunnel — PLN_HUB names the hub, and the hook re-runs the same verb THERE (`bbox via`, scripts/via.py).
+# tunnel — PLN_HUB names the hub, and the hook re-runs the same verb THERE (`dgo via`, scripts/via.py).
 # A command that came in through `via` never goes on to a second hop (BBOX_VIA), so the hub, whose own
 # pair may be the dead one too, answers for itself instead of bouncing the request back.
 # THE API IS ASKED, NOT THE FRONT (issues/plane-calls-hang-half-an-hour-when-the-office-that-runs-plane-stalls.yaml,

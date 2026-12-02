@@ -81,11 +81,11 @@ def check_n8n_key(env, problems):
             f"      blueprint expects fingerprint : {want}\n"
             f"      .env currently has            : {have}\n"
             f"      The committed credentials are encrypted under the blueprint's key, so once this\n"
-            f"      instance holds any, `bbox n8n push` fails on the first credential update and\n"
+            f"      instance holds any, `dgo n8n push` fails on the first credential update and\n"
             f"      nothing after it runs — workflows included.\n"
             f"      Fix: copy N8N_ENCRYPTION_KEY from .env.ex into .env, then\n"
-            f"           ./bbox reset --force && ./bbox run\n"
-            f"      (or, if the rotation was deliberate, re-capture with ./bbox n8n pull)")
+            f"           ./dgo reset --force && ./dgo run\n"
+            f"      (or, if the rotation was deliberate, re-capture with ./dgo n8n pull)")
     else:
         print(f"env-consistency NOTE: N8N_ENCRYPTION_KEY ({have}) differs from the blueprint "
               f"({want}), and .env.ex does not carry the blueprint's key either — this looks like a "

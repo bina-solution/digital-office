@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """catalog — the signed app index, and everything that reads it.
 
-    bbox catalog keygen | build | verify | list | show | disclose | trust | selftest
-    bbox app install <ref>            (platform/manager/appinstall.py)
+    dgo catalog keygen | build | verify | list | show | disclose | trust | selftest
+    dgo app install <ref>            (platform/manager/appinstall.py)
 
 THE PROBLEM. Until now the "app store" was `ls apps/` with `enabled: false` in
 platform.state.yaml. Every installable app had to already be a folder in this repo, so the store
@@ -595,6 +595,30 @@ def artifact_url(index, entry, index_ref):
 
 
 # ── disclosure (roadmap item 9) ───────────────────────────────────────────────
+SLOT_PROTOCOLS = REPO / "platform-base" / "connections" / "protocols.yaml"
+
+
+def _slot_reader_disclosure(cid):
+    """`slot:<protocol>` in an app's connections[] makes it a READER of every slot of that protocol the office's agents
+    declare and its people fill — every site password kept that way, now and later (v04b-302). That is told to its
+    installer in those words, from the vault's own registry (protocols.yaml), never as the bare id with kind «unknown»."""
+    proto = cid[len("slot:"):]
+    try:
+        data = yaml.safe_load(SLOT_PROTOCOLS.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        data = None
+    # a registry of another shape (a list, a string) never breaks the disclosure: the protocol's own id is said instead
+    protos = data.get("protocols") if isinstance(data, dict) else None
+    spec = protos.get(proto) if isinstance(protos, dict) else None
+    spec = spec if isinstance(spec, dict) else {}
+    name, name_he = spec.get("title") or proto, spec.get("title_he") or proto
+    # kind «password»: what it holds, in the words the store's sheet already has (KIND_HE) — never a raw new token on the
+    # line put first; `slot_reader` is what orders it first
+    return {"id": cid, "required": False, "kind": "password", "slot_reader": True,
+            "title": f"every «{name}» slot in Secrets — each such password the office keeps, now and later",
+            "title_he": f"כל מקום «{name_he}» בסודות — כל סיסמה כזאת שהלשכה שומרת, עכשיו ובהמשך"}
+
+
 def disclose(entry, cat=None, state=None, manifest=None, app_dir=None):
     """What installing this app will actually do — computed, never hand-written.
 
@@ -607,11 +631,16 @@ def disclose(entry, cat=None, state=None, manifest=None, app_dir=None):
     provs = _providers_catalog()
     creds = []
     for c in (entry.get("connections") or []):
+        if str(c.get("id") or "").startswith("slot:"):
+            creds.append(_slot_reader_disclosure(c["id"]))
+            continue
         meta = provs.get(c["id"], {})
         creds.append({"id": c["id"], "required": c.get("required", True),
                       "title": meta.get("title") or c["id"],
                       "title_he": meta.get("title_he") or "",
                       "kind": meta.get("kind") or "unknown"})
+    # a reader of a whole KIND of slot holds every such secret the office will ever keep: named first, at the top
+    creds.sort(key=lambda c: not c.get("slot_reader"))
 
     rt = entry.get("runtime") or {}
     powers = []
@@ -871,7 +900,7 @@ def _cmd_keys(a):
     kr = signing.load_keyring()
     keys = kr.get("keys") or {}
     if not keys:
-        print("no trusted keys — run: bbox catalog keygen")
+        print("no trusted keys — run: ./dgo catalog keygen")
         return 0
     for kid, k in sorted(keys.items()):
         print(f"  {kid}  {k.get('alg')}  {k.get('label') or ''}  added {k.get('added')}")
@@ -887,7 +916,7 @@ def _cmd_selftest(a):
 
 def main(argv=None):
     import argparse
-    ap = argparse.ArgumentParser(prog="bbox catalog",
+    ap = argparse.ArgumentParser(prog="dgo catalog",
                                  description="signed app catalog (F-Droid index-v2 model)")
     sub = ap.add_subparsers(dest="verb", required=True)
 

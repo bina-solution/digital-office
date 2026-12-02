@@ -122,8 +122,8 @@ func (m *machine) planMac(p *planner) {
 	}
 	p.step("the power agent keeps the Mac awake by the console's policy, tied to the guest's host agent (none with BBOX_POWER_AGENT=0)",
 		"nohup /usr/bin/python3 "+m.root+"/packaging/macos/power-agent.py --repo "+m.root+" --watch-pid <the guest's ha.pid> &")
-	p.step("the hand-off: everything below runs inside the guest, as root, at the same path (the Mac's LAN address and UDP port go along only when this engine forwards one, DGO_GIT_OVERRIDE only when it is set)",
-		lima+" shell --workdir "+m.root+" "+m.inst+" -- sudo --preserve-env=OVERLAYS,BBOX_DOCKER_HOST,BBOX_WITH_BROWSER42,FORCE,PERFORMANCE_PROFILE env BBOX_IN_GUEST=1 "+handoff+"./bbox run")
+	p.step("the hand-off: everything below runs inside the guest, as root, at the same path (the Mac's LAN address and UDP port go along only when this engine forwards one, DGO_GIT_OVERRIDE and the owner's DGO_OWNER_EMAIL, DGO_MANAGER_EMAIL, DGO_OWNER_TELEGRAM only when set)",
+		lima+" shell --workdir "+m.root+" "+m.inst+" -- sudo --preserve-env=OVERLAYS,BBOX_DOCKER_HOST,BBOX_WITH_BROWSER42,FORCE,PERFORMANCE_PROFILE env DGO_IN_GUEST=1 "+handoff+"./bbox run")
 	m.planInside(p, m.root)
 	p.step("after the run, one look at the pair tunnel's UDP forward (post_run_udp_note) — said only when .env publishes a port the Mac holds no socket for")
 }
@@ -132,18 +132,34 @@ func (m *machine) planMac(p *planner) {
 // need_docker, then what bbox adapts on that host — the .env a sandbox or the macOS guest generates,
 // the profile, the ccr_* steps — with the stack's own steps named where they fall between them.
 func (m *machine) planInside(p *planner, root string) {
-	sock := or(m.sock, projectSock)
+	sock := or(m.sock, formerSock) // lib.sh's default where nothing could be asked: the former path, this release
 	at := or(m.sockAt, sock)
 	var probes []string
 	for _, ep := range []string{"unix://" + sock, `"$DOCKER_HOST"`, "unix:///var/run/docker.sock", "unix:///run/docker.sock"} {
 		probes = append(probes, "docker -H "+ep+" info --format '{{.OperatingSystem}}'")
 	}
 	probes[1] += "   (only when DOCKER_HOST is set)"
-	p.step("bbox loads scripts/lib.sh, and lib.sh picks the engine right there (bbox_select_engine): BBOX_DOCKER_HOST as given, else the first of these "+
+	p.step("bbox loads scripts/lib.sh, and lib.sh picks the engine right there (dgo_select_engine): BBOX_DOCKER_HOST as given, else the first of these "+
 		"that answers and is not Docker Desktop — exported as DOCKER_HOST, and a unix one as BBOX_DOCKER_SOCK too"+
 		m.here(m.dockerHost != "", m.dockerHost, "none answers yet"), probes...)
 	p.step("need_docker: the docker CLI on PATH, else: docker not found — run: bbox install <debian|windows>"+
 		m.here(m.have["docker"] != "", m.have["docker"], "missing — bbox run stops here"), "command -v docker")
+	moved := ""
+	switch {
+	case !m.asked:
+	case m.migrates:
+		moved = " — here: it runs, and docker.service keeps running on " + formerSock + " until its next start"
+	default:
+		moved = " — here: nothing to do"
+	}
+	if !m.asked || m.systemd { // a drop-in is systemd's: without it there is nothing to move
+		p.step("the socket's new name (migrate_engine_name, cli-105), only with systemd when the drop-in is the one dgo wrote "+
+			"before — "+formerSock+" alone — and that is a socket (an edited one is left as it is); as root, or `sudo -n` — "+
+			"else it waits for a run that has them: \""+migrateSaid+"\" — no restart"+moved,
+			"tee "+dropInConf+".new (the drop-in below) && mv "+dropInConf+".new "+dropInConf+"   (a failed write leaves the old one)",
+			"systemctl daemon-reload",
+			"ln -s "+formerSock+" "+projectSock+"   (only when "+projectSock+" is not there yet: the new name answers at once)")
+	}
 	var here string
 	switch {
 	case !m.asked:
@@ -178,7 +194,7 @@ func (m *machine) planInside(p *planner, root string) {
 			said, flags = ", mirror "+m.mirror, " --registry-mirror "+m.mirror
 		}
 		p.sub("without systemd (the cloud sandbox) bbox owns the daemon, detached from the calling session — \"no docker daemon — starting dockerd on "+at+" (DOCKER_MIN_API_VERSION=1.24"+said+")…\":",
-			"setsid env DOCKER_MIN_API_VERSION=1.24 dockerd -H unix://"+at+" -H unix:///var/run/docker.sock"+flags+" >\"$BBOX_TMP/dockerd.log\" 2>&1 </dev/null &")
+			"setsid env DOCKER_MIN_API_VERSION=1.24 dockerd "+listen(at)+" -H unix:///var/run/docker.sock"+flags+" >\"$BBOX_TMP/dockerd.log\" 2>&1 </dev/null &")
 	}
 	p.sub("then up to 30 s for " + at + " to appear")
 	if !m.asked || !m.systemd { // only the dockerd bbox starts: systemd's restart returns once it is ready
@@ -253,5 +269,5 @@ func (m *machine) planProfile(p *planner) {
 	}
 	p.step("size the stack to the engine host (ensure_perf_profile): the PERFORMANCE_PROFILE .env names, else the richest profile of platform/profiles/perf-profiles.yml whose envelope fits (select-profile.py)"+here,
 		append(cmds, "python3 scripts/perf-profile-apply --env-only")...)
-	p.sub("then every *CPUS= value in .env above the engine host's cores is lowered to its core count (bbox_clamp_cpus_to_host)")
+	p.sub("then every *CPUS= value in .env above the engine host's cores is lowered to its core count (dgo_clamp_cpus_to_host)")
 }

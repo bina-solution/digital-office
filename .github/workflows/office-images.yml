@@ -54,7 +54,7 @@ jobs:
     permissions:
       contents: write   # the draft release the images are attached to
       actions: write    # scripts/ci/step-aside: whether a version's proof is waiting, and the cancel of this run
-    timeout-minutes: 105   # 60 for the builds, up to 45 that ops/prejob_waitfree.sh may hold it
+    timeout-minutes: 105   # 60 for the builds, up to 45 that apps/ci-runner/prejob.sh may hold it
     env:
       MSG: ${{ github.event.head_commit.message }}
       SERVICES_IN: ${{ inputs.services }}
@@ -68,7 +68,7 @@ jobs:
       # as public-copy's copy and the line's APK (decided 2026-11-20): a watcher would cancel up to 60 minutes of QEMU
       # builds whenever a batch is pushed, every 20–40 minutes, and none would ever finish. A hand-run is an explicit
       # ask, and goes.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/dgo-stable'
         with:
           fetch-depth: 1
@@ -83,7 +83,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .step-aside/scripts/ci/step-aside && rm -rf .step-aside
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
@@ -170,7 +170,7 @@ jobs:
           grep -E '^(interpreter|flags)' "${h}"
 
       - id: builder
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         with:
           driver: docker-container
           use: false

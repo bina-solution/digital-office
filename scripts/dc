@@ -48,7 +48,7 @@ done
 
 # THROUGH dcx, not beside it. This file used to carry its own copy of the invocation, and the copy
 # had drifted: no host zone (so a service brought up from here ran on its compose file's default —
-# n8n's schedule three hours off the one `bbox run` made), and the overlays appended twice. dcx is
+# n8n's schedule three hours off the one `dgo run` made), and the overlays appended twice. dcx is
 # the one place that knows the binary, the compiled files, the zone, the socket's host path, the
 # heavy-job slot, the guard for a command that would replace the container it runs in, and the CPU
 # budget that follows an `up` — and every caller gets all of it.

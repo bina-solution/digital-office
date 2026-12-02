@@ -57,7 +57,11 @@ param(
     [switch]$HealthCheck,
     [switch]$HostFacts,
     [string]$Distro   = 'Ubuntu',
-    [string]$TaskName = 'Platform-OS-Keepalive',
+    [string]$TaskName = 'Keepalive',
+    # ONE place in Windows' task list (C29, #131): every task of the office lives in this folder, so the Task
+    # Scheduler library shows one "Digital Office" with its sub-tasks (Keepalive, Boot, Health, Shutdown). The
+    # three root-level Platform-OS-* tasks of earlier installs are removed once the folder's are verified.
+    [string]$TaskFolder = '\Digital Office\',
     [int]$MinContainers = 20,
     [int]$MinFreeGB = 20
 )
@@ -67,7 +71,7 @@ $LogDir  = Join-Path $env:LOCALAPPDATA 'platform-os'
 $LogFile = Join-Path $LogDir 'keepalive.log'
 
 # The office's folder: the one this script is in - or, when the office MOVED off C: onto WSL's own disk
-# (`bbox home move`, DGO-2019), the one that folder's MOVED-TO.txt names on its second line (the Windows path). The
+# (`dgo home move`, DGO-2019), the one that folder's MOVED-TO.txt names on its second line (the Windows path). The
 # scheduled tasks keep running THIS copy, on C:, on purpose: a monitor read from the disk it watches would be
 # silent exactly when WSL will not start (the move's second reader).
 function Get-OfficeRepo {
@@ -101,7 +105,7 @@ function Install-GuestGuard {
     # there: once, and again whenever the guard's file changed. One short wsl.exe call says what is installed (the
     # guard's sha256 and the folder it mirrors its state into, and whether its timer runs).
     # THE MIRROR IS THIS SIDE'S OWN FOLDER ($LogDir, on C:), never the office's: an office moved onto the guest's
-    # disk (`bbox home move`) is read from Windows through the guest - the door that is shut when this matters.
+    # disk (`dgo home move`) is read from Windows through the guest - the door that is shut when this matters.
     #
     # CALLED FROM THE HEALTH CHECK, the one task that runs this script on a timer (every 5 minutes): the 2-minute
     # task is the anchor (`wsl.exe ... sleep infinity`), and runs no line of this file (the second reader's first
@@ -281,12 +285,12 @@ function Install-Task {
     # fine unelevated. Degrading is better than failing, but SAY which one landed.
     $withBoot = $true
     try {
-        Register-ScheduledTask -TaskName $TaskName -Action $action `
+        Register-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -Action $action `
             -Trigger @($tStart, $tLogon, $tEvery) -Settings $settings -Principal $principal -Force -ErrorAction Stop | Out-Null
     } catch {
         $withBoot = $false
         try {
-            Register-ScheduledTask -TaskName $TaskName -Action $action `
+            Register-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -Action $action `
                 -Trigger @($tLogon, $tEvery) -Settings $settings -Principal $principal -Force -ErrorAction Stop | Out-Null
         } catch {
             Write-Output "REGISTRATION FAILED even without the startup trigger: $_"
@@ -296,19 +300,42 @@ function Install-Task {
 
     # VERIFY rather than assume. The previous version printed INSTALLED after a failed
     # registration, which is exactly the kind of false success this project keeps getting bitten by.
-    $check = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    $check = Get-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue
     if ($null -eq $check) {
         Write-Output "REGISTRATION REPORTED OK BUT TASK IS NOT PRESENT - treat as failed."
         return
     }
 
+    # AT BOOT WITH NOBODY SIGNED IN (C29, measured 2026-11-28 on the HP: all three tasks "Interactive only", so after a
+    # Windows restart the office waited for a logon). An Interactive principal never runs while no one is signed in,
+    # whatever its triggers say. A SECOND task beside the keepalive, with an S4U principal (runs whether the user is
+    # signed in or not, no password stored), holds the same anchor from boot. It is a second task and not the
+    # keepalive itself on purpose: if WSL refused to start in a non-interactive session, the logon keepalive above
+    # still brings the office up exactly as before - the new task can only add. Registering S4U needs an elevated
+    # shell (-Elevated); unelevated, it is said and skipped. Its first real proof is a watched Windows restart.
+    $bootTask = $false
+    if ($Elevated) {
+        try {
+            $s4u = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Highest
+            $tBoot = New-ScheduledTaskTrigger -AtStartup
+            $tBoot.Delay = 'PT90S'
+            Register-ScheduledTask -TaskPath $TaskFolder -TaskName 'Boot' -Action $action -Trigger $tBoot `
+                -Settings $settings -Principal $s4u -Force -ErrorAction Stop | Out-Null
+            $bootTask = $null -ne (Get-ScheduledTask -TaskPath $TaskFolder -TaskName 'Boot' -ErrorAction SilentlyContinue)
+        } catch {
+            Write-Output "  Boot (S4U, at startup) NOT registered: $_"
+        }
+    }
+
     Install-CompanionTasks
+    Remove-LegacyTasks
 
     $trig = if ($withBoot) { 'startup(+90s) + logon(+60s) + every 2 min' } else { 'logon(+60s) + every 2 min (NO startup trigger)' }
-    Write-Log "INSTALLED task '$TaskName' runlevel=$level triggers=$trig distro='$Distro'"
+    $boot = if ($bootTask) { 'Boot (S4U) at startup with nobody signed in' } else { 'NO Boot task (needs -Elevated)' }
+    Write-Log "INSTALLED '$TaskFolder$TaskName' runlevel=$level triggers=$trig; $boot; distro='$Distro'"
     Write-Output ""
-    Write-Output "Verify:  Get-ScheduledTask -TaskName '$TaskName'"
-    Write-Output "Run now: Start-ScheduledTask -TaskName '$TaskName'"
+    Write-Output "Verify:  Get-ScheduledTask -TaskPath '$TaskFolder'"
+    Write-Output "Run now: Start-ScheduledTask -TaskPath '$TaskFolder' -TaskName '$TaskName'"
     Write-Output "Log:     $LogFile"
     if (-not $withBoot) {
         Write-Output ""
@@ -343,11 +370,11 @@ function Install-CompanionTasks {
         $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
             -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Seconds 60)
 
-        Register-ScheduledTask -TaskName 'Platform-OS-Shutdown' -Action $act -Trigger $evt `
+        Register-ScheduledTask -TaskPath $TaskFolder -TaskName 'Shutdown' -Action $act -Trigger $evt `
             -Settings $set -Principal $principal -Force -ErrorAction Stop | Out-Null
-        Write-Output "  registered Platform-OS-Shutdown (event 1074, best effort)"
+        Write-Output "  registered ${TaskFolder}Shutdown (event 1074, best effort)"
     } catch {
-        Write-Output "  Platform-OS-Shutdown NOT registered: $_"
+        Write-Output "  ${TaskFolder}Shutdown NOT registered: $_"
     }
 
     # --- health check every 5 minutes, alerts on TRANSITION only ---
@@ -359,28 +386,49 @@ function Install-CompanionTasks {
         $set2 = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
             -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 4)
 
-        Register-ScheduledTask -TaskName 'Platform-OS-Health' -Action $act2 -Trigger $t2 `
+        Register-ScheduledTask -TaskPath $TaskFolder -TaskName 'Health' -Action $act2 -Trigger $t2 `
             -Settings $set2 -Principal $principal -Force -ErrorAction Stop | Out-Null
-        Write-Output "  registered Platform-OS-Health (every 5 min, alerts on transition)"
+        Write-Output "  registered ${TaskFolder}Health (every 5 min, alerts on transition)"
     } catch {
-        Write-Output "  Platform-OS-Health NOT registered: $_"
+        Write-Output "  ${TaskFolder}Health NOT registered: $_"
+    }
+}
+
+# The root-level tasks of installs before the folder. Removed only once the folder's keepalive exists (Install-Task
+# verifies it first), so a failed install never leaves the office with no anchor at all.
+$LegacyTasks = @('Platform-OS-Keepalive', 'Platform-OS-Shutdown', 'Platform-OS-Health')
+
+function Remove-LegacyTasks {
+    foreach ($n in $LegacyTasks) {
+        if (Get-ScheduledTask -TaskPath '\' -TaskName $n -ErrorAction SilentlyContinue) {
+            Unregister-ScheduledTask -TaskPath '\' -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue
+            Write-Output "  removed the earlier root-level task $n"
+        }
     }
 }
 
 function Uninstall-Task {
-    foreach ($n in @($TaskName, 'Platform-OS-Shutdown', 'Platform-OS-Health')) {
-        Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue
+    foreach ($n in @($TaskName, 'Boot', 'Shutdown', 'Health')) {
+        Unregister-ScheduledTask -TaskPath $TaskFolder -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue
     }
-    Write-Log "REMOVED tasks: $TaskName, Platform-OS-Shutdown, Platform-OS-Health"
+    Remove-LegacyTasks
+    Write-Log "REMOVED tasks: $TaskFolder($TaskName, Boot, Shutdown, Health) and the root-level Platform-OS-* ones"
 }
 
 function Show-Status {
-    Write-Output "=== scheduled task ==="
-    $t = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-    if ($null -eq $t) { Write-Output "  NOT INSTALLED" }
+    Write-Output "=== scheduled tasks ($TaskFolder) ==="
+    foreach ($n in @('Boot', 'Shutdown', 'Health')) {
+        $o = Get-ScheduledTask -TaskPath $TaskFolder -TaskName $n -ErrorAction SilentlyContinue
+        Write-Output ("  " + $n + ": " + $(if ($o) { [string]$o.State + ", logon " + [string]$o.Principal.LogonType } else { 'not installed' }))
+    }
+    $t = Get-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue
+    if ($null -eq $t) {
+        $old = Get-ScheduledTask -TaskPath '\' -TaskName 'Platform-OS-Keepalive' -ErrorAction SilentlyContinue
+        Write-Output $(if ($old) { "  the earlier root-level Platform-OS-Keepalive is installed: run -Install to move it into $TaskFolder" } else { "  NOT INSTALLED" })
+    }
     else {
-        Write-Output ("  state: " + $t.State)
-        $i = Get-ScheduledTaskInfo -TaskName $TaskName -ErrorAction SilentlyContinue
+        Write-Output ("  state: " + $t.State + ", logon " + [string]$t.Principal.LogonType)
+        $i = Get-ScheduledTaskInfo -TaskPath $TaskFolder -TaskName $TaskName -ErrorAction SilentlyContinue
         if ($i) {
             Write-Output ("  last run:    " + $i.LastRunTime)
             Write-Output ("  last result: " + $i.LastTaskResult)
@@ -429,7 +477,7 @@ function Invoke-GracefulShutdown {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $repo = Get-OfficeRepo
     # The office's folder as the distro names it: asked of WSL itself, which reads both a C:\ path and a
-    # \\wsl.localhost\<distro>\... one (`bbox home move` puts the folder there, DGO-2019) - a path built by hand
+    # \\wsl.localhost\<distro>\... one (`dgo home move` puts the folder there, DGO-2019) - a path built by hand
     # from the drive letter came out as /mnt/\... for the second, and the checkpoint then found no database.
     $wd = ((& wsl.exe -d $Distro -e wslpath -a "$repo" 2>$null) | Select-Object -First 1)
     if (-not $wd) { $wd = '/mnt/' + $repo.Substring(0, 1).ToLower() + ($repo.Substring(2) -replace '\\', '/') }
@@ -471,6 +519,11 @@ function Write-HostFacts {
                ',"os":"windows","mem_total":' + ([int64]$os.TotalVisibleMemorySize * 1024) +
                ',"mem_free":' + ([int64]$os.FreePhysicalMemory * 1024) + (Get-DiskFacts) + '}'
         [System.IO.File]::WriteAllText((Join-Path $dir 'host.json'), $doc, (New-Object System.Text.UTF8Encoding($false)))
+        # the same facts beside the guest memory guard's mirror, this side's own folder: the guard reads Windows' free
+        # memory there and gives back its page cache when Windows runs short (scripts/wsl/guest-memory.sh, DGO-2623)
+        if (Test-Path $LogDir) {
+            [System.IO.File]::WriteAllText((Join-Path $LogDir 'host.json'), $doc, (New-Object System.Text.UTF8Encoding($false)))
+        }
     } catch { }
 }
 

@@ -28,7 +28,7 @@
 # ─────────────────────────────────────────────────────────────────────────────────────────────────
 # The platform already has exactly one owner of "should this app be running": the `enabled`
 # disposition in platform.state.yaml, written by `reconcile.py set-state` and converged by
-# `bbox reconcile up`. This script does not start or stop containers itself and does not edit
+# `dgo reconcile up`. This script does not start or stop containers itself and does not edit
 # platform.state.yaml by hand — it drives that reconciler and records what it changed so it can
 # put the disposition back. If you find yourself adding `docker stop` here, stop: that would make
 # this a second, competing owner of container lifecycle, which is the defect this repo has been
@@ -245,7 +245,7 @@ case "$ACTION" in
       say
       say "REFUSING: no $SAVED — quiet mode was not turned on by this script."
       say "Restoring blind would guess at dispositions this script never recorded. Set them with"
-      say "'bbox apps enable <app>' yourself if that is really what you want."
+      say "'dgo apps enable <app>' yourself if that is really what you want."
       exit 1
     fi
     say

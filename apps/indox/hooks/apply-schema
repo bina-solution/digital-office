@@ -10,7 +10,7 @@
 #   1. `blueprint/fixtures/schema.sql` wrote `public.` on every statement, and since the
 #      2026-08 tenancy migration `public.incoming_documents` is a VIEW over
 #      `indox_<id>.incoming_documents`. `alter table <view> add column` fails outright
-#      ("This operation is not supported for views"), so a fresh install, `bbox indox test`
+#      ("This operation is not supported for views"), so a fresh install, `dgo indox test`
 #      seeding and any second instance were all dead.
 #   2. The old applier was an n8n Postgres node, which hands the file to pg-promise; that
 #      reads `$` as its own variable syntax and chokes on the dollar-quoted plpgsql bodies.

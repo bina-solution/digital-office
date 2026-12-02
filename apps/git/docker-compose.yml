@@ -74,7 +74,7 @@ services:
       # the active-account pointer, the mirror registry and the mirrors' scratch copies. All reconstructible:
       # the accounts themselves are in the vault, and a mirror is a copy of something that lives
       # somewhere else, which is why losing this store costs a re-pick and a re-sync.
-      # In the DGO folder's data/git/state (DGO-2019); it was the volume git_state, moved once by `bbox run`.
+      # In the DGO folder's data/git/state (DGO-2019); it was the volume git_state, moved once by `dgo run`.
       - ../../data/git/state:/data
     networks:
       - traefik-network
@@ -109,7 +109,7 @@ services:
 
   # ── the local forge: this deployment's own git hosting, and the DISPLAY for every repository ────
   forge:
-    image: codeberg.org/forgejo/forgejo:16.0.5
+    image: codeberg.org/forgejo/forgejo:16.0.5@sha256:cf5f5ae6acf2ababca0ee3d255705b83a47f35b25e07fc931d694d60664053fe
     container_name: forge-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: forge
     restart: unless-stopped

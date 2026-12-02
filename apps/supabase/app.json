@@ -64,6 +64,17 @@
     }
   ],
   "compose": "docker-compose.yml",
+  "parts": [
+    {
+      "id": "supabase-studio",
+      "services": ["studio", "meta"],
+      "title": {"he": "סטודיו של סופאבייס", "en": "Supabase Studio"},
+      "summary": {
+        "he": "ממשק הניהול של בסיס הנתונים (Studio ו-postgres-meta). משרד חדש בלעדיו: ה-API (rest), האחסון (storage) והשער (kong) נשארים. להפעלה: dgo apps enable supabase-studio.",
+        "en": "The database's admin screen (Studio and postgres-meta). A new office runs without it: the API (rest), the object store (storage) and the gateway (kong) stay. To take it: dgo apps enable supabase-studio."
+      }
+    }
+  ],
   "agent": {
     "context": "AGENT.md",
     "order": 87

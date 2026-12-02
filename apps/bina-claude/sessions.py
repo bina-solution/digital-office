@@ -1,4 +1,4 @@
-"""Every Claude session this office keeps, as data: `./bbox bina-claude sessions|show` (DGO-1074).
+"""Every Claude session this office keeps, as data: `./dgo bina-claude sessions|show` (DGO-1074).
 
 Runs INSIDE the bina-claude container (hooks/sessions pipes it in), where the app's volume is /data:
   /data/home      the CLI's home (the terminal, the agent.v1 adapter)
@@ -90,7 +90,7 @@ def all_sessions(only=None):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(prog="bbox bina-claude")
+    ap = argparse.ArgumentParser(prog="dgo bina-claude")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("sessions"); p.add_argument("--json", action="store_true")
     p.add_argument("--home", choices=sorted(HOMES)); p.add_argument("-n", type=int, default=50)

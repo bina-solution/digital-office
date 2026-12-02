@@ -1,6 +1,6 @@
 """dgo-extend.join_api — an office that can only DIAL joins another one by DECLARING it (`DGO_JOIN`).
 
-THE CASE. An office in a Claude cloud sandbox (measured 2026-10-15, ai/context/fresh-office-cloud-
+THE CASE. An office in a Claude cloud sandbox (measured 2026-10-15, context/fresh-office-cloud-
 sandbox-2026-10-15.md), in CI, on a laptop behind a hotel network, is a black box until it is linked:
 nothing reaches it, it has no screen anybody watches, and the two-code pairing (pair_api.py) needs a
 person at both screens within ten minutes. The owner, 2026-10-19: «fully declarative connection …
@@ -38,7 +38,7 @@ missing by the second reader of 2026-10-19 and closed before this ran anywhere:
 
 WHAT IS NEVER ACCEPTED: a password. The owner asked for «.env username and password» on 2026-10-15
 (dgo-dev p3-8): whoever holds them can do everything on the other office anyway. The research answer
-(reports/DGO Extend Go mesh redesign.md; research_notes/…/implemented_decision.md) is that it is the
+(context/private/reports/DGO Extend Go mesh redesign.md; context/private/research/…/implemented_decision.md) is that it is the
 widest credential there is, put in the one place it must never be — the `.env` of a machine that is
 a black box — where it cannot be scoped to one office or one direction, cannot be revoked for one
 machine without changing it for everyone, breaks the day the account gets a second factor, and makes
@@ -424,7 +424,7 @@ class Hub:
         if tell:
             self.notify(f"dgo-join-request-{rid}", f"{label} מבקשת להצטרף",
                         f"הלשכה {offer['office']} (טביעת אצבע {fp}) מבקשת להצטרף ללשכה הזאת מ-{source or '?'}. "
-                        "אשרו או דחו במסך „הרחבת הלשכה”, או: bbox dgo join approve " + offer["office"], "warning")
+                        "אשרו או דחו במסך „הרחבת הלשכה”, או: dgo link join approve " + offer["office"], "warning")
         log.info("join request %s from %s (%s) at %s", rid, offer["office"], fp, source or "?")
         return {"state": "pending", "request": rid, "poll": poll, "fingerprint": fp, "expires_at": expires}
 
@@ -673,7 +673,7 @@ class Joiner:
         return self.last
 
     def forget(self) -> dict:
-        """`bbox dgo join again`: ask again on the next pass even though a record of the host is here
+        """`dgo link join again`: ask again on the next pass even though a record of the host is here
         (a host that lost this office's record, a revoked invite replaced) — and forget a refusal.
         The record stays until the new grant replaces it: a link that works keeps working meanwhile."""
         with self.lock:

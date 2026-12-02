@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""bbox via — run a bbox command on a LINKED office, in that office's own checkout (DGO-1092).
+"""dgo via — run a dgo command on a LINKED office, in that office's own checkout (DGO-1092).
 
-    bbox via <office> [--timeout S] [--put FILE]… <bbox args…>   e.g.  bbox via vps1 project-pln tasks show DGO-12
+    dgo via <office> [--timeout S] [--put FILE]… <dgo args…>   e.g.  dgo via vps1 project-pln tasks show DGO-12
 
 `--put FILE` carries one of THIS machine's files to the other office first (to a temporary directory
 there, removed after the command, under its own name), and every argument that names FILE — or `@FILE`,
@@ -15,11 +15,11 @@ hub, a verb runs as if it were typed there: its Plane, its links, its compute. T
 «no matter where I am, everything keeps working and I have control over the full herd».
 
 How, first: THE JOB DOOR (DGO-1797, package 10). If the office runs `ci-runner` and takes jobs from this office
-(its CI_RUNNER_ACCEPT_FROM), a verb on its list (`./bbox ci-runner door` there) is asked as a NAMED job —
+(its CI_RUNNER_ACCEPT_FROM), a verb on its list (`./dgo ci-runner door` there) is asked as a NAMED job —
 `POST /api/door/jobs` through the link, which signs the request as this office — and its log is printed when it
 ends; the exit is the job's. No shell is opened there. Any other answer (no door, not this office's to ask, not a
 door verb) and the call goes on as before. `--put` files, and BBOX_VIA_DOOR=off, skip the door.
-How, else: `bbox remote <office> computers /api/computers/computer_local-local/exec`. That is the office's
+How, else: `dgo remote <office> computers /api/computers/computer_local-local/exec`. That is the office's
 own Computers app, reached through the link with the link's own credential (scripts/remote.py), and it
 runs a shell on that office's machine. The checkout is the one the office's own containers were started
 from (their compose project's working directory), so nothing here names a path per office. Every
@@ -51,9 +51,11 @@ MAX_WIRE = 120 << 10
 
 # Where the office's checkout is: the working directory of the compose project its own `computers`
 # service was started from. One docker query on that machine; no path is written down per office.
+# THAT office runs its own release: `bbox` is in every one (the command before 0.4, its alias since), `dgo` only from
+# 0.4 — so the checkout is found, and the verb run, by the old name until cli-107 has every office on dgo (DGO-2484).
 WHERE = ("W=$(docker inspect --format '{{index .Config.Labels \"com.docker.compose.project.working_dir\"}}' "
          "$(docker ps -q --filter label=com.docker.compose.service=computers | head -1) 2>/dev/null); "
-         "[ -n \"$W\" ] && [ -x \"$W/bbox\" ] || { echo 'via: no bbox checkout found on this office' >&2; exit 97; }; "
+         "[ -n \"$W\" ] && [ -x \"$W/bbox\" ] || { echo 'via: no bbox checkout found on this office' >&2; exit 97; }; "  # until cli-108
          "cd \"$W\" && ")
 
 
@@ -85,7 +87,7 @@ def _remote_json(office: str, alias: str, path: str, method: str = "GET", body=N
 def _door_published(office: str) -> bool:
     """Whether `office` publishes its job door to this one at all: the compiler's record of that remote app
     (.generated/registry/remote.<office>.ci-runner.json, what scripts/remote.py itself resolves from). Read before
-    any call, so a `bbox via` to an office with no door costs nothing (the second reader measured ~1 s a call)."""
+    any call, so a `dgo via` to an office with no door costs nothing (the second reader measured ~1 s a call)."""
     return os.path.isfile(os.path.join(REPO, ".generated", "registry", f"remote.{office}.{DOOR_APP}.json"))
 
 
@@ -150,7 +152,7 @@ def door(office: str, words: list, timeout: int) -> tuple[int | None, str]:
 
 
 def usage(code: int = 2) -> int:
-    sys.stderr.write("usage: bbox via <office> [--timeout S] [--put FILE]… <bbox args…>\n")
+    sys.stderr.write("usage: dgo via <office> [--timeout S] [--put FILE]… <dgo args…>\n")
     return code
 
 
@@ -193,7 +195,7 @@ def main(argv: list) -> int:
         there[f] = dst
     rest = [there[a] if a in there else "@" + there[a[1:]] if a[:1] == "@" and a[1:] in there else a
             for a in rest]
-    command = WHERE + "".join(s + " && " for s in staged) + "BBOX_VIA=1 ./bbox " + shlex.join(rest)
+    command = WHERE + "".join(s + " && " for s in staged) + "BBOX_VIA=1 ./bbox " + shlex.join(rest)  # until cli-108 (WHERE)
     if there:
         command = (f"umask 077; trap 'rm -rf {run}' EXIT; trap 'exit 129' HUP INT TERM; " + command)
     body = json.dumps({"command": command, "timeout": timeout}, ensure_ascii=False)

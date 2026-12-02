@@ -1,6 +1,6 @@
 """dgo-cloud.provision — client servers: the warm pool, the claim, and the door a node's agent knocks on (DGO-1893).
 
-WHY A POOL. A fresh DGO's first `bbox run` builds its images: 10–15 minutes on a small machine, and Hostinger needs
+WHY A POOL. A fresh DGO's first `dgo run` builds its images: 10–15 minutes on a small machine, and Hostinger needs
 about 2 more to hand the server over. The owner asked for «a new secured dgo in seconds». So servers are bought and
 installed AHEAD of the sale — `pool` of them stand ready (named, certified, running, the router key in place) — and
 paying only CLAIMS one: the buyer becomes the office's admin, the key starts spending the buyer's wallet. Seconds.
@@ -10,7 +10,7 @@ A NODE'S LIFE (nodes.state):
   ordering    the front asked the provider for a server
   booting     the provider is setting it up (Hostinger: `initial` → `running`)
   installing  our install script runs on it (install.sh): Docker, the public release, one wildcard certificate,
-              `bbox run`. It reports each step through /api/node/progress
+              `dgo run`. It reports each step through /api/node/progress
   ready       in the pool: running, healthy, nobody's
   claiming    a buyer paid; the agent is making them the admin
   claimed     someone's DGO
@@ -121,7 +121,7 @@ class Provisioner:
         if not self.p or not self.p.configured():
             raise Refused("ספק השרתים לא מוגדר (HOSTINGER_API_TOKEN).")
         if self.p.name != "simulate" and not os.environ.get("DGOCLOUD_OPS_KEY"):
-            # the host baseline (bbox onboarding) refuses to make SSH keys-only with no root key, and the office then
+            # the host baseline (dgo onboarding) refuses to make SSH keys-only with no root key, and the office then
             # never starts: say it before a server is bought, not 15 minutes into its install
             raise Refused("חסר DGOCLOUD_OPS_KEY (המפתח הציבורי של צוות התפעול) — בלעדיו ההתקנה נעצרת.")
         name = "o-" + "".join(secrets.choice(ALPHABET) for _ in range(6))
@@ -393,21 +393,66 @@ class Provisioner:
         return {"user": n["admin_user"], "password": pw}
 
     # ── acme (lego httpreq) ──────────────────────────────────────────────────────────────────────────
+    def office_by_secret(self, secret):
+        """An office's DNS-01 credential (DGO-2614) → the office, marked as one, or None."""
+        if not secret:
+            return None
+        r = self.s.one("SELECT * FROM offices WHERE secret_hash=?", sha(secret))
+        return dict(r, office=True, ip="") if r else None
+
     def acme_present(self, n, fqdn, value):
         fqdn = (fqdn or "").strip(".").lower()
-        if fqdn != f"_acme-challenge.{node_domain(n['name'], n['ip'])}":
+        if fqdn != acme_fqdn(n):
             raise Refused("this node may only answer for its own name")
         value = re.sub(r"[^A-Za-z0-9_-]", "", str(value))[:128]      # an ACME value is base64url: nothing else
         with self.s.tx() as c:
             # a wildcard order needs two values at once; four is room for a retry — never an amplifier's worth
             c.execute("DELETE FROM acme WHERE id IN (SELECT id FROM acme WHERE fqdn=? ORDER BY id DESC LIMIT -1 "
                       "OFFSET 3)", (fqdn,))
-            c.execute("INSERT INTO acme(fqdn,value,node_id,created_at) VALUES (?,?,?,?)", (fqdn, value, n["id"], now()))
+            c.execute("INSERT INTO acme(fqdn,value,node_id,created_at) VALUES (?,?,?,?)",
+                      (fqdn, value, None if n.get("office") else n["id"], now()))
 
     def acme_cleanup(self, n, fqdn, value):
-        self.s.run("DELETE FROM acme WHERE node_id=? AND fqdn=? AND value=?", n["id"], (fqdn or "").strip(".").lower(),
-                   re.sub(r"[^A-Za-z0-9_-]", "", str(value))[:128])
+        fqdn = (fqdn or "").strip(".").lower()
+        # its own name only: an office's rows carry no node id, so the name is what keeps one office off another's
+        if fqdn == acme_fqdn(n):
+            self.s.run("DELETE FROM acme WHERE node_id IS ? AND fqdn=? AND value=?",
+                       None if n.get("office") else n["id"], fqdn, re.sub(r"[^A-Za-z0-9_-]", "", str(value))[:128])
         self.s.run("DELETE FROM acme WHERE created_at < ?", later(hours=-2))
+
+
+OFFICE_NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")
+
+
+def acme_fqdn(n):
+    """The one challenge name a node or an office may answer: `_acme-challenge.<name>.<zone>`."""
+    if n.get("office"):
+        return f"_acme-challenge.{n['name']}.{zone()}"
+    return f"_acme-challenge.{node_domain(n['name'], n['ip'])}"
+
+
+def grant_office(store, name, actor):
+    """Let an office the herd already runs answer its own DNS-01 challenge here (DGO-2614) → its secret, shown once.
+
+    WHY. An office's apps each ordered a certificate by HTTP-01, which an office closed to abroad cannot pass (Exampleu,
+    2026-11-26) and which spends the 50-a-week bucket every office under digital-office.co.il shares. With this grant
+    the office's edge orders ONE `<domain>` + `*.<domain>` by DNS-01 (TRAEFIK_WILDCARD_* in its .env): its
+    `_acme-challenge.<domain>` is a CNAME to `_acme-challenge.<name>.<zone>`, lego follows it and posts the value here,
+    and dnsd answers it. The office gets nothing else: no A record, no job, no router key.
+
+    Granting a name again rotates its secret (the old one stops at once). A node's name is never an office's."""
+    name = (name or "").strip().lower()
+    if not OFFICE_NAME.fullmatch(name):
+        raise Refused("an office's name is one DNS label: lowercase letters, digits and '-'")
+    if store.one("SELECT 1 AS x FROM nodes WHERE name=?", name):
+        raise Refused(f"{name} is a node's name; a node already answers its own challenge")
+    secret = secrets.token_urlsafe(32)
+    with store.tx() as c:
+        c.execute("INSERT INTO offices(name,secret_hash,created_at,by) VALUES (?,?,?,?) ON CONFLICT(name) DO UPDATE "
+                  "SET secret_hash=excluded.secret_hash, created_at=excluded.created_at, by=excluded.by",
+                  (name, sha(secret), now(), actor))
+        store.audit(actor, "office.acme.granted", "office:" + name, c=c)
+    return {"name": name, "secret": secret, "target": f"_acme-challenge.{name}.{zone()}"}
 
 
 

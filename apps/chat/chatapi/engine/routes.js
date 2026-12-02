@@ -110,7 +110,7 @@ function register(app, sessionGuard, { profiles, cc, auth, adapters }) {
    *
    * Exists for the same reason mail's does: idempotence is a claim, and a claim you cannot exercise
    * on a running deployment is a claim nobody checks. Run it twice and the second answer has empty
-   * `created`/`repaired`/`removed` lists, which IS the property that makes `bbox run` safe to point
+   * `created`/`repaired`/`removed` lists, which IS the property that makes `dgo run` safe to point
    * at a live company.
    *
    * Registered before `/:id` — otherwise `reconcile` is read as a profile id by the PATCH/DELETE

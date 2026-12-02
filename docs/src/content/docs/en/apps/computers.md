@@ -7,11 +7,11 @@ description: "The app of the computers the office works on: live state, a comman
 
 «Computers» (`computers`) holds the list of computers the office can work on, and shows the live state of each: name, operating system, load, memory and disk. It is for administrators only, off in a new install, and is in the «Computers» tile in the «Infrastructure» group.
 
-Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./bbox run` brings the app up:
+Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./dgo run` brings the app up:
 
 ```bash
-./bbox apps enable computers
-./bbox run
+./dgo apps enable computers
+./dgo run
 ```
 
 The computer the office runs on is always in the list, and cannot be deleted. A computer you add is kept as a [connection](/en/concepts/connection), so the list stays even when the app is rebuilt.
@@ -30,15 +30,15 @@ Adding and deleting a computer are the office owner's decision. An agent does no
 
 | Command | What it does |
 |---|---|
-| `./bbox computers list` | Every computer, with each one's id |
-| `./bbox computers status <id>` | The live state of one computer. `local` is the computer the office runs on |
-| `./bbox computers exec <id> -- <command>` | Runs one command on the computer and exits with its exit code |
-| `./bbox computers ssh <id>` | A terminal on the computer, with the office's key |
-| `./bbox computers add <host>` | Adds a computer. A key passes only from a file, never as an argument |
-| `./bbox computers rm <id> --yes --reason "<why>"` | Forgets a computer and its stored key |
-| `./bbox computers transfer <from> <to> <volume>` | Copies a data volume between two computers, and a copy that was cut off can be resumed |
-| `./bbox computers audit <id>` | A computer's security findings: SSH, firewall, updates and open ports |
-| `./bbox computers flow` | Every command run on a computer of the office: on which computer, who asked, and the exit code |
+| `./dgo computers list` | Every computer, with each one's id |
+| `./dgo computers status <id>` | The live state of one computer. `local` is the computer the office runs on |
+| `./dgo computers exec <id> -- <command>` | Runs one command on the computer and exits with its exit code |
+| `./dgo computers ssh <id>` | A terminal on the computer, with the office's key |
+| `./dgo computers add <host>` | Adds a computer. A key passes only from a file, never as an argument |
+| `./dgo computers rm <id> --yes --reason "<why>"` | Forgets a computer and its stored key |
+| `./dgo computers transfer <from> <to> <volume>` | Copies a data volume between two computers, and a copy that was cut off can be resumed |
+| `./dgo computers audit <id>` | A computer's security findings: SSH, firewall, updates and open ports |
+| `./dgo computers flow` | Every command run on a computer of the office: on which computer, who asked, and the exit code |
 
 On the screen itself, «Terminal» on a computer's row opens a terminal on it.
 
@@ -46,11 +46,11 @@ On the screen itself, «Terminal» on a computer's row opens a terminal on it.
 
 A [linked](/en/concepts/link) office can give its computer. It appears in the list as `computer_local-local.<office>`. A command to it passes through the link, and the other office runs it with its own key and under its own check.
 
-`./bbox computers herd` compares every office in the [herd](/en/concepts/herd) to the plan: what runs where, what should move, and what runs twice.
+`./dgo computers herd` compares every office in the [herd](/en/concepts/herd) to the plan: what runs where, what should move, and what runs twice.
 
 ## What does not work yet today
 
-- **A command from an unrecognised caller passes.** The default is «warn»: a write from someone the app does not recognise is counted but not blocked, except on computers defined as locked. `./bbox computers callers` shows what was counted.
+- **A command from an unrecognised caller passes.** The default is «warn»: a write from someone the app does not recognise is counted but not blocked, except on computers defined as locked. `./dgo computers callers` shows what was counted.
 - **Reading is open to whoever calls.** The check of who is calling applies only to writes. A linked office that reads the list of computers through the link sees the whole list, not only the computer given to it.
 - **When the vault does not answer in time,** `ssh` fails with an error about a computer called `none`, instead of saying the vault did not answer. Usually a retry works.
 - **A command that waits for input** (a password, a question, an interactive terminal) through `exec` is stuck until its time runs out. That is what `ssh` is for.
@@ -59,8 +59,8 @@ A [linked](/en/concepts/link) office can give its computer. It appears in the li
 
 ## How to check it works
 
-- `./bbox computers list` shows at least the computer the office runs on.
-- `./bbox computers status local` returns name, load, memory and disk.
+- `./dgo computers list` shows at least the computer the office runs on.
+- `./dgo computers status local` returns name, load, memory and disk.
 
 ## Going further
 

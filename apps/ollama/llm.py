@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""llm.py — use this office's Ollama, or a linked office's, from the shell (DGO-1254): `./bbox ollama <verb>`.
+"""llm.py — use this office's Ollama, or a linked office's, from the shell (DGO-1254): `./dgo ollama <verb>`.
 
     generate "<prompt>" -m <model> [--system "…"] [--max N] [--think]   one answer to one prompt (POST /api/generate)
     chat     "<message>" -m <model> [--system "…"] [--max N] [--think]  one turn of a chat           (POST /api/chat)
@@ -11,13 +11,13 @@
 Where it asks: this office's Ollama through its front (`ollama`, the Caddy that owns ollama:11434; the hook hands the
 container in OLLAMA_FRONT) — busybox wget there, the body on stdin and then a file in the container (`--post-file`:
 never an argument, so no size limit and nothing in `ps`); an HTTP error through the front says its status only (busybox
-wget passes no body); with --office, a linked office's, through `bbox remote <office> ollama <path>`
+wget passes no body); with --office, a linked office's, through `dgo remote <office> ollama <path>`
 (scripts/remote.py: the link's own door and token, the body on stdin), where Ollama's own words come back. Each inner
 step holds the time limit itself (busybox `timeout` in the front, remote.py --timeout), so it ends on its own; this
 process waits a little longer and never kills a group (a kill of `engine.sh exec`'s group can take the office's host
 daemons with it, DGO-1783).
 A pull or a removal is not here: the models an office keeps are its OLLAMA_PULL list, changed with the owner's
-go-ahead (apps/ollama/AGENT.md), and `./bbox ollama models` / `loaded` read what it holds.
+go-ahead (apps/ollama/AGENT.md), and `./dgo ollama models` / `loaded` read what it holds.
 
 Exit 0 / 1 Ollama answered with an error, or did not answer / 2 usage / 3 no Ollama here (and no --office) / 130 ^C.
 """
@@ -50,7 +50,7 @@ class Failed(Exception):
 
 def parse(argv, stdin=None):
     stdin = sys.stdin if stdin is None else stdin
-    ap = argparse.ArgumentParser(prog="bbox ollama", add_help=True)
+    ap = argparse.ArgumentParser(prog="dgo ollama", add_help=True)
     ap.add_argument("verb", choices=VERBS)
     ap.add_argument("text", nargs="?", default=None, help="the prompt / message / text, or the model for show|unload")
     ap.add_argument("-m", "--model")
@@ -65,12 +65,12 @@ def parse(argv, stdin=None):
     if a.verb in ("show", "unload"):
         a.model = a.model or a.text
         if not a.model:
-            ap.error(f"{a.verb} needs a model: bbox ollama {a.verb} <model> (bbox ollama models lists them)")
+            ap.error(f"{a.verb} needs a model: dgo ollama {a.verb} <model> (dgo ollama models lists them)")
         return a
     if not a.model:
-        ap.error(f"{a.verb} needs -m <model> (bbox ollama models lists them)")
+        ap.error(f"{a.verb} needs -m <model> (dgo ollama models lists them)")
     if a.text is None and stdin.isatty():
-        ap.error(f'{a.verb} needs a text: bbox ollama {a.verb} "<text>" -m <model> (or "-" to read it from stdin)')
+        ap.error(f'{a.verb} needs a text: dgo ollama {a.verb} "<text>" -m <model> (or "-" to read it from stdin)')
     if a.text in (None, "-"):
         a.text = stdin.read()
     if not a.text.strip():
@@ -125,7 +125,7 @@ def call(path, body, office, timeout, run=subprocess.run):
     else:
         front = os.environ.get("OLLAMA_FRONT", "")
         if not front:
-            raise Failed("no ollama on this office — `./bbox apps enable ollama && ./bbox run`, or --office <office>")
+            raise Failed("no ollama on this office — `./dgo apps enable ollama && ./dgo run`, or --office <office>")
         p = run(["docker", "exec", "-i", front, "sh", "-c", WGET, "wget", str(max(1, int(timeout))), path],
                 input=data, capture_output=True, timeout=timeout + 30)
         text = (p.stdout or b"").decode("utf-8", "replace")
@@ -134,7 +134,7 @@ def call(path, body, office, timeout, run=subprocess.run):
             line = said[-1] if said else ""
             status = wget_status(line)
             if status == 404:                # on these endpoints Ollama's 404 is a model it does not hold
-                raise Failed("no such model on this office (`./bbox ollama models` lists them) — HTTP 404", status)
+                raise Failed("no such model on this office (`./dgo ollama models` lists them) — HTTP 404", status)
             if status is not None:
                 raise Failed(f"ollama answered HTTP {status} (busybox wget passes no more of its answer; asked "
                              f"with --office from another office, Ollama's own words come back)", status)

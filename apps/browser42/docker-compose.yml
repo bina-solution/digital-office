@@ -40,10 +40,10 @@ services:
       # Every interface HERE, and §4a narrows it to loopback in an image that has §4a. An older image
       # recreated without a rebuild has no forwarder, and its broker must still answer the drivers.
       BROWSER42_BROKER_HOST: 0.0.0.0
-      # …and the tools `bbox b42` runs HERE with docker exec (group-manager.py) drive the local one.
+      # …and the tools `dgo b42` runs HERE with docker exec (group-manager.py) drive the local one.
       CDP: http://127.0.0.1:9222
       # Idle sleep (start-browser.sh §4k, reaper.py): seconds without use before Chrome exits
-      # gracefully and stays down until the next use. 0 = never. `bbox b42 sleep after N` overrides
+      # gracefully and stays down until the next use. 0 = never. `dgo b42 sleep after N` overrides
       # at runtime (data/browser42/settings.json).
       BROWSER42_IDLE_SLEEP_S: ${BROWSER42_IDLE_SLEEP_S:-120}
       # The human hand-off (handoff.py, :8767 behind Caddy's /handoff/*): its link is a CONSOLE deep
@@ -70,7 +70,7 @@ services:
     # image's own copy (Dockerfile.browser) stays for a container started without this file.
     - ./extension:/extension:ro
     - ./group-manager.py:/group-manager.py:ro
-    # The Chrome <-> credential-plane bridge (`bbox b42 logins`). Mounted here and ONLY here,
+    # The Chrome <-> credential-plane bridge (`dgo b42 logins`). Mounted here and ONLY here,
     # because /profile is mounted here and nowhere else — the task runner, which holds the broker
     # identity for `task login`, has no access to the profile, and this one has no access to that
     # connection. Read-only: the file is app source, the profile is the state.
@@ -108,7 +108,7 @@ services:
           # single consumer, and 6 on a 4-core machine let it hold 3.63 cores of 4 — the documented
           # posture is 2 (`apps/bina-ds/harness/.../office-browser/SKILL.md`, the resource table), and
           # this is the knob the owner turns when the office feels slow. The value stays env-driven so
-          # a bigger machine can hand it more (`BROWSER42_CPUS` in .env; `bbox_clamp_cpus_to_host`
+          # a bigger machine can hand it more (`BROWSER42_CPUS` in .env; `dgo_clamp_cpus_to_host`
           # rewrites it on a host with fewer cores).
           # 6 -> env-driven, 2026-09-17. A hard-coded 6 is a HOST-dependent value in the one place
           # docker refuses rather than warns:
@@ -116,7 +116,7 @@ services:
           #     as there are only 4 CPUs available
           # and because the whole app is brought up as ONE compose invocation, that single refusal
           # takes every container in this file down with it — the build succeeded, then nothing
-          # started. `bbox_clamp_cpus_to_host` (scripts/lib.sh) exists for exactly this class and
+          # started. `dgo_clamp_cpus_to_host` (scripts/lib.sh) exists for exactly this class and
           # only rewrites `*_CPUS=` keys in .env, so an env-driven key is what makes browser42
           # portable like apitools (`cpus: ${APITOOLS_CPUS:-0}`).
           cpus: ${BROWSER42_CPUS:-2}
@@ -126,7 +126,7 @@ services:
           # it, and machine-health-guard --admit proof refuses while it is up), so its ceiling
           # competes with the document path for budget it should never be spending.
           # 1536M -> 1792M, 2026-09-23. The 2026-09-22 load run (three heavy pages in parallel,
-          # ai/context/browser42-resource-and-load-report-2026-09-22.md) measured a 1456MiB peak —
+          # context/private/docs/browser42-resource-and-load-report-2026-09-22.md) measured a 1456MiB peak —
           # 95% of the old ceiling, i.e. one more tab away from the kernel killing a renderer
           # mid-task. 1792M keeps ~23% headroom over that measured peak. This is a CEILING, not a
           # reservation: idle usage is ~0.7-1.0GiB, and the host only pays if the browser really
@@ -151,7 +151,7 @@ services:
     # interactive tool the owner watches and every office's agents queue on, one command at a time, so
     # the budget may not take it below BROWSER42_CPU_FLOOR cores (2 by default; never above its cap or
     # the machine's cores). An `x-` field is outside the container's configuration hash, so the floor
-    # alone re-creates nothing: the next `bbox run` renders it into the plan, and `docker update` gives
+    # alone re-creates nothing: the next `dgo run` renders it into the plan, and `docker update` gives
     # it to the running browser.
     x-cpu-floor: ${BROWSER42_CPU_FLOOR:-2}
     logging:
@@ -336,7 +336,7 @@ services:
       CONN_SERVICE: browser42-task-runner
       # agent.v1 (DGO-1152): the runner mints its action token into this file on the data volume. The vault
       # reads it from here for a linked office (connections `agent_token`), and task-client.py reads it for
-      # `bbox b42 task`. A caller without it is served and logged (warn) or answered 401 (refuse).
+      # `dgo b42 task`. A caller without it is served and logged (warn) or answered 401 (refuse).
       AGENT_TOKEN_FILE: /data/task-runner/api-token
       BROWSER42_TASK_AUTH: ${BROWSER42_TASK_AUTH:-warn}
       # The captcha refusal hands the owner the hand-off link and posts the notice (handoff.py).
@@ -349,6 +349,9 @@ services:
     - ./task-runner.py:/task-runner.py:ro
     - ./task-client.py:/task-client.py:ro
     - ./handoff.py:/handoff.py:ro
+    # the generic sign-in a slot in «סודות» is signed in with (`task login <slug> <slot id>`, v04b-305): read beside
+    # group-manager.py, here, where `task login` runs
+    - ./login_flows.py:/login_flows.py:ro
     # A mapping, not a list: the alias below needs one, and a list item followed by a key at the same
     # indent made `traefik-network` a key of the SERVICE — invalid for compose (29dfc7ae, 10-14 to
     # 10-22), so every office that enabled browser42 failed its whole `dc up` (DGO-983).
@@ -371,7 +374,7 @@ services:
     # Every command is a new python + Playwright driver started HERE, before it touches the browser, and
     # the CPU budget held this `1` at 0.56 on the HP: 44% of its periods throttled while one command ran,
     # its driver start 1.3-3.4 s of each command (2026-11-19, DGO-2028). Its cap is its floor; like the
-    # browser's, it reaches the running runner through the plan (`bbox run`, then `docker update`).
+    # browser's, it reaches the running runner through the plan (`dgo run`, then `docker update`).
     x-cpu-floor: 1
     logging:
       driver: json-file
@@ -380,7 +383,7 @@ services:
         max-file: '3'
   browser42-caddy:
     container_name: browser42-caddy-${DEPLOYMENT_NAME:-bina-deployment}
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     depends_on:
     - browser42-mcp

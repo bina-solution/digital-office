@@ -249,10 +249,10 @@ def doors():
 
 
 def installers():
-    items = [("לינוקס", [("Debian או Ubuntu", False), ("מסוף ו-sudo", False), ("./bbox install debian", True), ("./bbox run", True)]),
-             ("macOS", [("macOS 13 ומעלה", False), ("מסוף", False), ("./bbox run", True)]),
-             ("Windows", [("Windows עם WSL2", False), ("CMD או PowerShell", False), ("bbox.cmd install windows", True),
-                          ("bbox.cmd run", True)]),
+    items = [("לינוקס", [("Debian או Ubuntu", False), ("מסוף ו-sudo", False), ("./dgo install debian", True), ("./dgo run", True)]),
+             ("macOS", [("macOS 13 ומעלה", False), ("מסוף", False), ("./dgo run", True)]),
+             ("Windows", [("Windows עם WSL2", False), ("CMD או PowerShell", False), ("dgo.cmd install windows", True),
+                          ("dgo.cmd run", True)]),
              ("אנדרואיד", [("קובץ APK בטיוטה", False), ("לא בחנות", False), ("עלייה ראשונה איטית", False)])]
     screen = lambda cx, y: (f'<rect x="{cx - 34}" y="{y}" width="68" height="44" rx="6" class="soft"/>'  # noqa: E731
                             f'<rect x="{cx - 26}" y="{y + 7}" width="52" height="30" rx="3" class="olive"/>'

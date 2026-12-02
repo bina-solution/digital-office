@@ -1,4 +1,4 @@
-# Large reference captures (regenerate via `bbox ui-map`; the mockup is built from them but doesn't ship them)
+# Large reference captures (regenerate via `dgo ui-map`; the mockup is built from them but doesn't ship them)
 reference/ui-map-latest/
 reference/real-screenshots/
 reference/mockup-screenshots/

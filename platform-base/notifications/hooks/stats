@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: stats — notice counts by source and level:  ./bbox notifications stats
+#: stats — notice counts by source and level:  ./dgo notifications stats
 # Pipes the app's own CLI (platform-base/notifications/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

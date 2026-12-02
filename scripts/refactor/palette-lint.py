@@ -50,7 +50,7 @@ WHAT IS ALLOWED BY NAME (`ALLOWED` below — each with its reason; this is not d
                           a field of that product, and its own legend (hub ui2-040) — also where
                           a patch QUOTES them from Plane's bundle to find the words beside them
   a business document     what apitools prints for a business's customers: ink on paper, in a
-                          palette of its own until the owner decides otherwise (hub ui2-039)
+                          palette of its own until its item says otherwise (hub ui2-039)
 
 and vendored code (`vendor/`, `revo-grid/`, `*.min.*`), test fixtures, research and reports are
 not a DGO-built screen at all, so they are not read.

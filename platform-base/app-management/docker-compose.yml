@@ -27,7 +27,7 @@ services:
         # THE COMPOSE IN THIS IMAGE IS THE HOST'S (scripts/lib.sh exports its version). A container's
         # identity is the hash of what compose made of its service, and two versions of compose
         # make two things of one file — so an image that brings containers up with another compose
-        # than the host's re-creates what `bbox run` made, and the other way round. The host's
+        # than the host's re-creates what `dgo run` made, and the other way round. The host's
         # binary is the one fact; nothing has to be installed, downgraded or held to match a number
         # written here (the default is what the installers install — gate G74).
         COMPOSE_VERSION: ${BBOX_COMPOSE_VERSION:-2.40.3}
@@ -53,7 +53,7 @@ services:
       # THE HOST'S FACTS, for the compose this service runs. In here the socket is at
       # /var/run/docker.sock and the zone is UTC — a container's own, and wrong for what it compiles
       # into OTHER containers: brought up from the apps screen, 8 services got a different socket
-      # source and 11 a different zone than `bbox run` gives them, and each side re-created what the
+      # source and 11 a different zone than `dgo run` gives them, and each side re-created what the
       # other had made (measured 2026-10-06). Whoever creates this container hands it the two facts
       # — it was handed them the same way, or it is the host — and scripts/lib.sh compiles with them
       # (`_dcx_run`, `host_tz`). Every service that BRINGS CONTAINERS UP carries these two lines,

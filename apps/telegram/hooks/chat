@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: chat — one chat by its id or title:  ./bbox telegram chat <x> history [N|all]  ·  … chat <x> message <y> mark <emoji>
+#: chat — one chat by its id or title:  ./dgo telegram chat <x> history [N|all]  ·  … chat <x> message <y> mark <emoji>
 # (== dgo telegram chat …). Pipes the app's own CLI (apps/telegram/cli.py) into its container. The history is a
 # listened-to chat's thread, oldest first; a mark is a reaction from the account ("" takes it off) — DGO-1320.
 set -uo pipefail

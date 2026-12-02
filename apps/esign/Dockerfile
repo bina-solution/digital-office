@@ -4,7 +4,7 @@
 # Why the fonts are installed here: a PDF has no notion of text direction, and the certificate page is
 # Hebrew. DejaVu Sans carries the Hebrew letters (the tests rasterise the page and check for ink), and
 # `python-bidi` puts the line in the visual order a PDF needs.
-FROM python:3.12-slim AS base
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS base
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends fonts-dejavu-core \

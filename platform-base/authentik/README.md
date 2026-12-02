@@ -76,7 +76,7 @@ Sign-in for an app is **declared by the app** and compiled; nothing is added her
   It reads the hosts from the blueprint itself (`context.gated_hosts`), so it needs no token and no
   API, and asks about the hosts of THIS render. It is the sentinel's health check
   (`authentik-bootstrap`), the bootstrap gate, and what `hooks/refresh` asks.
-- `./bbox authentik refresh` (`hooks/refresh`) asks first and is done in seconds when the answer is
+- `./dgo authentik refresh` (`hooks/refresh`) asks first and is done in seconds when the answer is
   yes. Otherwise, in the order of cost: it waits (90 s); it has the sentinel apply every blueprint
   again (minutes, no outage) — for a render nobody applied; and only then restarts the server (a
   minute of 404/5xx on every gated host) — for an outpost that will not learn.

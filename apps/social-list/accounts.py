@@ -1,6 +1,6 @@
 """social-list.accounts — every social account is an INSTANCE in the credential plane.
 
-The same shape as drive, mail, domains and computers (ai/context/platform-service-contract.md §1):
+The same shape as drive, mail, domains and computers (context/dgo/platform-service-contract.md §1):
 the vault (`connections`) is the one copy of an account; this app keeps no token in its config, its
 environment or its volume. An account's PROTOCOL says which platform it is on and which kind of
 implementation speaks for it (platforms.by_protocol), so choosing the adapter is a lookup, not a

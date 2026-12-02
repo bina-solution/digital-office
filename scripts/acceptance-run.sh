@@ -8,6 +8,7 @@
 # Usage: ./scripts/acceptance-run.sh <seed|reset|trigger|measure|full> [N]
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
+OFFICE_NET="$(bash "$ROOT/scripts/shared-network" "$ROOT")" || exit 2   # the office's own name (DGO-2368)
 CMD="${1:-measure}"; N="${2:-30}"; DN=owner-laptop
 FULL_RESET_WF=IndoxResetFull01; SCANNER_WF=SyncScanner00001
 EM=$(grep -E '^N8N_OWNER_EMAIL=' .env | cut -d= -f2-); PW=$(grep -E '^N8N_OWNER_PASSWORD=' .env | cut -d= -f2-)
@@ -23,7 +24,7 @@ seed_gmail(){ echo "[seed] gmail doc/bs/link x$N (pdfsrv must be up for link)"
 seed_drive(){ echo "[seed] drive gdoc(inv/ship/unk) + bs x$N"
   python scripts/highload-inject.py --drive-inv "$N" --drive-ship 0 --drive-unk 0 --drive-bs "$N"; }
 ensure_pdfsrv(){ if ! docker ps --format '{{.Names}}'|grep -q '^pdfsrv$'; then
-  MSYS_NO_PATHCONV=1 docker run -d --name pdfsrv --network traefik-network \
+  MSYS_NO_PATHCONV=1 docker run -d --name pdfsrv --network "$OFFICE_NET" \
     -v "$(pwd -W 2>/dev/null||pwd)/data/data-set-2/invoice/files:/srv:ro" -w /srv python:3.12-slim python -m http.server 8088 >/dev/null
   echo "[pdfsrv] started"; sleep 3; fi; }
 

@@ -6,7 +6,7 @@ export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 #   - workflows: blueprint files vs live DB count; active/published parity
 #   - credentials: total, env-managed (credential_overrides), OAuth (bootstrapped)
 #   - git drift: uncommitted blueprint changes
-# Usage: scripts/n8n-status [--brief]    (--brief: 2-line summary for `bbox status`)
+# Usage: scripts/n8n-status [--brief]    (--brief: 2-line summary for `dgo status`)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
@@ -15,7 +15,7 @@ N8N="${N8N_CONTAINER}"; PG="${PG_CONTAINER}"
 N8N_DIR="${REPO_ROOT}/apps/n8n"; WF_DIR="${N8N_DIR}/blueprint/n8n"; BP="${N8N_DIR}/blueprint.yml"
 BRIEF=0; [ "${1:-}" = "--brief" ] && BRIEF=1
 
-running "${N8N}" || { echo "${cr}n8n not running${c0} (${N8N}) — 'bbox run'"; exit 1; }
+running "${N8N}" || { echo "${cr}n8n not running${c0} (${N8N}) — 'dgo run'"; exit 1; }
 
 # --- counts ---
 # Count what push would actually stage: the blueprint dirs of the apps whose workflows this office
@@ -92,7 +92,7 @@ fi
 echo "n8n status — ${DN}"
 echo "[workflows]"
 [ "${WF_FILES}" = "${WF_LIVE}" ] && ok "blueprint ${WF_FILES} == live ${WF_LIVE}" || warn "blueprint ${WF_FILES} vs live ${WF_LIVE} (drift)"
-[ "${ACT_LIVE}" = "${PUB_LIVE}" ] && ok "active=${ACT_LIVE}, all published (activeVersionId set)" || bad "active=${ACT_LIVE} but only ${PUB_LIVE} published — run 'bbox n8n push'"
+[ "${ACT_LIVE}" = "${PUB_LIVE}" ] && ok "active=${ACT_LIVE}, all published (activeVersionId set)" || bad "active=${ACT_LIVE} but only ${PUB_LIVE} published — run 'dgo n8n push'"
 if [ -n "${UNOWNED}" ]; then
   warn "$(printf '%s\n' "${UNOWNED}" | grep -c .) ACTIVE workflow(s) belong to no enabled app — they fire for an app that is off, or for nothing:"
   printf '%s\n' "${UNOWNED}" | sed 's/^/      /'
@@ -114,10 +114,10 @@ echo "[git]"
 [ "${DRIFT}" -gt 0 ] 2>/dev/null && warn "${DRIFT} uncommitted change(s) under apps/n8n — 'git status' / commit" || ok "blueprint committed (no drift)"
 echo "[tags] live=${TAGS_LIVE}"
 echo "[sync] live is the source of truth — pull before editing, push right after"
-[ "${PUB_MISMATCH}" != "0" ] && warn "${PUB_MISMATCH} active workflow(s) run an OLDER published version than their latest draft — 'bbox n8n push <app> <wfId>' publishes the draft"
+[ "${PUB_MISMATCH}" != "0" ] && warn "${PUB_MISMATCH} active workflow(s) run an OLDER published version than their latest draft — 'dgo n8n push <app> <wfId>' publishes the draft"
 if [ -n "${PULL_NEEDED}" ]; then
   printf '%s' "${PULL_NEEDED}" | while IFS= read -r _l; do
-    [ -n "${_l}" ] && warn "changed LIVE since last sync — ${_l% } → 'bbox n8n pull ${_l%%:*} <wfId>' before editing"
+    [ -n "${_l}" ] && warn "changed LIVE since last sync — ${_l% } → 'dgo n8n pull ${_l%%:*} <wfId>' before editing"
   done
 else
   ok "code matches the last-synced live versions (no UI edits since)"

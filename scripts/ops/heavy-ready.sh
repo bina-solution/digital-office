@@ -8,7 +8,7 @@
 #
 # The owner, DGO-1797: on a machine somebody sits at, heavy work — a CI job, the emulator, a big model, a
 # build — runs one at a time, and waits for the desk unless it is small. Three gates already measured parts
-# of this, each its own way: heavy_admit (scripts/lib.sh: the slot and a memory floor), ops/prejob_waitfree.sh
+# of this, each its own way: heavy_admit (scripts/lib.sh: the slot and a memory floor), apps/ci-runner/prejob.sh
 # (memory, heat, a fresh boot) and the emulator's own heat watch. This file is the rule once, generic (it
 # names no app — G31), sourced by each of them. The slot itself (one at a time) stays heavy_admit's flock.
 #

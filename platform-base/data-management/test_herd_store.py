@@ -21,7 +21,9 @@ real one does to a request. Then:
     learns there whether the repository exists (so the key is made once, and never in front of an
     existing repository); the helper gets the store's address with the run's token; the run is closed
     on every path; a store that refuses stops the run with nothing sent;
-  - the nightly schedule: due once per night, catching up after a night the service was down;
+  - the nightly schedule: due once per night, catching up after a night the service was down; a target never run
+    at its first slot after it was seen, never the moment it is written; restic's upload capped per target, and
+    its helper's CPU share a target's own when it names one;
   - with docker and restic: the REAL helper backs up through the door, twice, and the folder on the
     HP's drive opens with plain `restic -r`.
 
@@ -548,6 +550,7 @@ class RemoteRun(unittest.TestCase):
         self.assertEqual((u.hostname, u.port, u.path), ("127.0.0.1", DOOR.port, "/repo/link-exampleu-2/"))
         self.assertEqual(seen, 200, "the token the helper got was not admitted at the store")
         self.assertNotIn(u.password, " ".join(argv))
+        self.assertEqual(argv[-1], str(BR.LIMIT_UPLOAD_KIB), "a target that names no cap is capped at the default")
         self.assertEqual(VAULT.posts, 1, "the key: made once, for a new repository")
         key = VAULT.instances["backup_key-exampleu"]["secret"]["key"]
         for text in logs + [json.dumps(r)]:
@@ -681,6 +684,75 @@ class RemoteRun(unittest.TestCase):
             with self.assertRaises(ValueError, msg=repr(t)):
                 RS.check_target("r", t)
 
+    def test_an_upload_cap_is_a_whole_number_of_kib_at_least_64_on_either_kind_of_target(self):
+        remote = {"remote": "https://backup-store.hp-laptop:9443", "target": "herd-exampleu", "link": "hp-laptop"}
+        files = {"url": "http://files.example:8975", "folder": "/a"}
+        folder = {"path": f"{RS.FOLDER_ROOT}/herd"}
+        for kind in (remote, files, folder):
+            self.assertNotIn("limit_upload_kib", RS.check_target("t", kind), "none said: none carried (the default)")
+            for ok in (64, 512, 4096, 100_000, RS.LIMIT_UPLOAD_MAX_KIB):
+                self.assertEqual(RS.check_target("t", {**kind, "limit_upload_kib": ok})["limit_upload_kib"], ok)
+            for bad in (63, 0, -1, "4096", 4096.0, True, [4096], {"kib": 4096}, RS.LIMIT_UPLOAD_MAX_KIB + 1, 10 ** 20):
+                with self.assertRaises(ValueError, msg=f"{kind} {bad!r}") as c:
+                    RS.check_target("t", {**kind, "limit_upload_kib": bad})
+                self.assertIn("limit_upload_kib", str(c.exception))
+        # a store kept here for another office, or a mirror: nothing of this office's is uploaded into it from here
+        for t in ({**files, "link": "exampleu"},
+                  {**files, "mirror": {"remote": "http://u:1", "target": "t", "link": "exampleu"}}):
+            RS.check_target("t", t)
+            with self.assertRaises(ValueError, msg=repr(t)) as c:
+                RS.check_target("t", {**t, "limit_upload_kib": 512})
+            self.assertIn("cap", str(c.exception))
+
+    def test_a_run_to_the_herd_store_caps_its_upload_at_its_targets_limit(self):
+        targets = json.loads((T.WORK / "targets.json").read_text())
+        saved = json.dumps(targets, ensure_ascii=False)
+        targets["targets"]["remote-herd"]["limit_upload_kib"] = 1024
+        (T.WORK / "targets.json").write_text(json.dumps(targets, ensure_ascii=False))
+        try:
+            BR.run("remote-herd", "exampleu", BRT.SHARED, self.state, BRT.fake_export({"a": b"c"}), lambda s: None)
+        finally:
+            (T.WORK / "targets.json").write_text(saved)
+        (argv, _, _), = self.helper.got
+        self.assertEqual(argv[-1], "1024", "the helper's $6: restic's --limit-upload")
+
+    def test_a_cpu_share_is_a_number_from_a_tenth_to_four_on_either_kind_of_target(self):
+        remote = {"remote": "https://backup-store.hp-laptop:9443", "target": "herd-exampleu", "link": "hp-laptop"}
+        files = {"url": "http://files.example:8975", "folder": "/a"}
+        folder = {"path": f"{RS.FOLDER_ROOT}/herd"}
+        for kind in (remote, files, folder):
+            self.assertNotIn("cpus", RS.check_target("t", kind), "none said: none carried (a quarter of the host's)")
+            for ok in (0.1, 0.25, 0.5, 1, 1.5, 2, 4, 4.0):
+                got = RS.check_target("t", {**kind, "cpus": ok})["cpus"]
+                self.assertEqual((got, type(got)), (ok, float), repr(ok))
+            for bad in (0.09, 0, -1, 4.01, 5, "1", "0.5", True, False, [1], {"cpus": 1}, float("nan"), float("inf"),
+                        10 ** 20):
+                with self.assertRaises(ValueError, msg=f"{kind} {bad!r}") as c:
+                    RS.check_target("t", {**kind, "cpus": bad})
+                self.assertIn("cpus", str(c.exception))
+        # a store kept here for another office, or a mirror: no backup's helper runs for it here
+        for t in ({**files, "link": "exampleu"},
+                  {**files, "mirror": {"remote": "http://u:1", "target": "t", "link": "exampleu"}}):
+            RS.check_target("t", t)
+            with self.assertRaises(ValueError, msg=repr(t)) as c:
+                RS.check_target("t", {**t, "cpus": 0.5})
+            self.assertIn("no cpus", str(c.exception))
+
+    def test_a_run_to_the_herd_store_gives_its_helper_its_targets_cpu_share(self):
+        targets = json.loads((T.WORK / "targets.json").read_text())
+        saved = json.dumps(targets, ensure_ascii=False)
+        targets["targets"]["remote-herd"]["cpus"] = 1.5
+        real_cores = BR.host_cores                         # before the file is written: a failure here leaves it whole
+        BR.host_cores = lambda: 16
+        (T.WORK / "targets.json").write_text(json.dumps(targets, ensure_ascii=False))
+        try:
+            BR.run("remote-herd", "exampleu", BRT.SHARED, self.state, BRT.fake_export({"a": b"c"}), lambda s: None)
+        finally:
+            BR.host_cores = real_cores
+            (T.WORK / "targets.json").write_text(saved)
+        (argv, _, _), = self.helper.got
+        self.assertEqual((argv[argv.index("--cpus") + 1], argv[argv.index("-e") + 1]), ("1.5", "GOMAXPROCS=2"))
+
 
 # ── the nightly schedule ────────────────────────────────────────────────────────────────────────
 def at(day: int, hh: int, mm: int, ss: int = 0) -> datetime.datetime:
@@ -691,7 +763,7 @@ class Nightly(unittest.TestCase):
     def test_due_once_a_night_and_after_a_night_missed(self):
         ts = lambda d: d.timestamp()                                    # noqa: E731
         cases = [
-            ("00:30", None, at(10, 0, 31), True, "never run: due at once"),
+            ("00:30", None, at(10, 0, 31), False, "never run and never seen: not at once (first_seen)"),
             ("00:30", ts(at(9, 23, 0)), at(10, 0, 31), True, "the night's slot passed since the last start"),
             ("00:30", ts(at(10, 0, 30, 5)), at(10, 0, 45), False, "started in tonight's slot"),
             ("00:30", ts(at(9, 0, 31)), at(10, 0, 29), False, "tonight's slot has not come"),
@@ -701,6 +773,87 @@ class Nightly(unittest.TestCase):
         ]
         for slot, last, now, want, why in cases:
             self.assertIs(BR.due(slot, last, now), want, why)
+
+    def test_a_target_never_run_is_due_at_its_first_slot_after_it_was_seen_never_at_once(self):
+        # 2026-11-28: vps1's target, written at 01:13:59Z for 01:30, started that second — the rule was «at once»
+        ts = lambda d: d.timestamp()                                    # noqa: E731
+        cases = [
+            ("01:30", 0, ts(at(28, 1, 13, 59)), at(28, 1, 14), False, "vps1's night: not the moment it is written"),
+            ("01:30", 0, ts(at(28, 1, 13, 59)), at(28, 1, 29), False, "…nor before its slot"),
+            ("01:30", 0, ts(at(28, 1, 13, 59)), at(28, 1, 30), True, "…but at its slot"),
+            ("00:30", 0, ts(at(10, 13, 0)), at(10, 13, 1), False, "written in the day"),
+            ("00:30", 0, ts(at(10, 13, 0)), at(10, 23, 59), False, "…waits through it"),
+            ("00:30", 0, ts(at(10, 13, 0)), at(11, 0, 31), True, "…for the night's slot"),
+            ("00:30", 0, ts(at(10, 13, 0)), at(11, 9, 0), True, "a night the service was down is caught up"),
+            ("00:30", 0, ts(at(11, 0, 30)), at(11, 0, 31), False, "seen at its very slot: the next one"),
+            # with the spread: the night's start time, not the bare slot, is what it waits for
+            ("03:00", 1200, ts(at(10, 3, 10)), at(10, 3, 19), False, "seen between the slot and its start"),
+            ("03:00", 1200, ts(at(10, 3, 10)), at(10, 3, 21), True, "…so tonight's start is after it"),
+            ("03:00", 1200, ts(at(10, 3, 25)), at(10, 3, 26), False, "seen after tonight's start"),
+            ("03:00", 1200, ts(at(10, 3, 25)), at(11, 3, 21), True, "…waits for tomorrow's"),
+            ("23:50", 1800, ts(at(9, 23, 0)), at(10, 0, 19), False, "a start carried past midnight, not come"),
+            ("23:50", 1800, ts(at(9, 23, 0)), at(10, 0, 21), True, "…reached"),
+        ]
+        for slot, off, seen, now, want, why in cases:
+            self.assertIs(BR.due(slot, None, now, off, seen), want, why)
+        # a target that has run goes by its last start, whatever was seen
+        self.assertIs(BR.due("00:30", ts(at(9, 0, 31)), at(10, 0, 31), 0, ts(at(10, 0, 30, 30))), True)
+
+    def test_when_a_target_was_first_seen_is_kept_and_forgotten_once_it_ran(self):
+        state = BRT.SHARED / f"state-seen-{secrets.token_hex(3)}"
+        t0 = at(10, 13, 0).timestamp()
+        self.assertEqual(BR.first_seen(state, ["a", "b"], t0), {"a": t0, "b": t0})
+        # a restart: the clock is in the file
+        self.assertEqual(BR.first_seen(state, ["a", "b"], t0 + 600), {"a": t0, "b": t0})
+        # a target that started leaves it; one no longer scheduled too, and is seen anew when it comes back
+        (state / "last-start-a").write_text(str(t0 + 700))
+        self.assertEqual(BR.first_seen(state, ["a"], t0 + 800), {})
+        self.assertEqual(json.loads((state / BR.SEEN_FILE).read_text()), {})
+        self.assertEqual(BR.first_seen(state, ["b"], t0 + 900), {"b": t0 + 900}, "b came back: seen anew")
+        # what does not read is no record: seen now, a wait — never a start
+        for torn in ("{torn", "[1]", json.dumps({"b": "yesterday"}), json.dumps({"b": t0 + 99999}),
+                     json.dumps({"b": True}), '{"b": NaN}', '{"b": 1' + "0" * 400 + "}", "[" * 100_000):
+            (state / BR.SEEN_FILE).write_text(torn)
+            self.assertEqual(BR.first_seen(state, ["b"], t0 + 1000), {"b": t0 + 1000}, torn[:40])
+
+    def test_a_first_copy_the_run_refused_waits_for_its_next_slot_not_the_hourly_retry(self):
+        # the second reader: refused at its slot (no room), retried hourly, it would start at midday once somebody
+        # freed the disk — the whole office's first copy, in the day
+        state = BRT.SHARED / f"state-anew-{secrets.token_hex(3)}"
+        t0 = at(10, 13, 0).timestamp()
+        BR.first_seen(state, ["a", "b"], t0)
+        BR.seen_anew(state, "a", t0 + 50_000)
+        self.assertEqual(BR.first_seen(state, ["a", "b"], t0 + 50_060), {"a": t0 + 50_000, "b": t0})
+        (state / "last-start-b").write_text(str(t0 + 50_100))
+        kept = (state / BR.SEEN_FILE).read_text()
+        BR.seen_anew(state, "b", t0 + 50_200)                  # a target that started goes by its last start
+        self.assertEqual((state / BR.SEEN_FILE).read_text(), kept, "written for a target that started")
+        # the job: a start by the schedule that the run refuses moves the target's clock to the refusal; one by
+        # hand (POST /api/backup) moves nothing — the schedule's nights are not a manual run's
+        saved_dir, T.APP.STATE_DIR = T.APP.STATE_DIR, state
+
+        def refuse(target, *a, **k):
+            raise BR.Refused("no room (the test)")
+
+        async def go(by):
+            job = T.APP.start_backup_job("c", by=by)
+            for _ in range(200):
+                if T.APP.JOBS[job]["state"] not in ("starting", "running"):
+                    break
+                await asyncio.sleep(0.05)
+            return T.APP.JOBS[job]
+        real_run, BR.run = BR.run, refuse
+        try:
+            BR.first_seen(state, ["c"], t0)
+            self.assertEqual(asyncio.run(go("api"))["state"], "skipped")
+            self.assertEqual(json.loads((state / BR.SEEN_FILE).read_text())["c"], t0, "a manual run moved the clock")
+            before = time.time()
+            self.assertEqual(asyncio.run(go("schedule"))["state"], "skipped")
+            anew = json.loads((state / BR.SEEN_FILE).read_text())["c"]
+            self.assertTrue(before <= anew <= time.time(), anew)
+        finally:
+            BR.run = real_run
+            T.APP.STATE_DIR = saved_dir
 
     def test_the_schedule_starts_with_the_service(self):
         # the tests serve the app with lifespan off: what starts the loop is asserted to be wired
@@ -730,6 +883,8 @@ class Nightly(unittest.TestCase):
         saved_spread, BR.NIGHTLY_SPREAD = BR.NIGHTLY_SPREAD, 0     # the slot rule alone (the spread: its own test)
         T.APP.SCHEDULE_TRIED.clear()
         try:
+            # both written the day before: a target never run waits for its slot (its own test below)
+            self.assertEqual(tick(at(9, 12, 0)), [])
             # never beside an export, a restore or another backup: each would read a half office or
             # double the load (a second backup would only be refused by the one-run lock)
             for kind in ("import", "export", "backup"):
@@ -756,6 +911,54 @@ class Nightly(unittest.TestCase):
             T.APP.STATE_DIR = saved_dir
             BR.NIGHTLY_SPREAD = saved_spread
             T.APP.JOBS.pop("busy", None)
+            T.APP.SCHEDULE_TRIED.clear()
+            (T.WORK / "targets.json").write_text(saved)
+
+    def test_a_target_never_run_is_not_started_the_moment_it_is_written_but_at_its_slot(self):
+        # 2026-11-28: vps1's target started by itself the second it was written (01:13:59Z), and that day's first
+        # copy, at 13:58 IST, took vps1's public door down: a first copy goes at the quiet hour its slot names
+        targets = json.loads((T.WORK / "targets.json").read_text())
+        saved = json.dumps(targets, ensure_ascii=False)
+        only = {"herd-exampleu": {**targets["targets"]["herd-exampleu"], "nightly_utc": "03:00"}}
+        (T.WORK / "targets.json").write_text(json.dumps({"targets": only}, ensure_ascii=False))
+        state = BRT.SHARED / f"state-first-{secrets.token_hex(3)}"
+        state.mkdir(parents=True)
+        started: list[str] = []
+        tick = lambda now: asyncio.run(T.APP.schedule_tick(now, start=started.append))   # noqa: E731
+        saved_dir, T.APP.STATE_DIR = T.APP.STATE_DIR, state
+        saved_spread, BR.NIGHTLY_SPREAD = BR.NIGHTLY_SPREAD, 0
+        T.APP.SCHEDULE_TRIED.clear()
+        try:
+            self.assertEqual(tick(at(10, 13, 0)), [], "written in the day: not at once")
+            # a run by hand is not the schedule's: POST /api/backup starts a target never run at once, as it did
+            asked: list[str] = []
+            real_run, BR.run = BR.run, lambda target, *a, **k: asked.append(target) or {"snapshot": "s"}
+            try:
+                req = urllib.request.Request(T.BASE + "/api/backup?target=herd-exampleu", data=b"", method="POST")
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    job = json.loads(r.read())["job"]
+                for _ in range(200):
+                    if T.APP.JOBS[job]["state"] not in ("starting", "running"):
+                        break
+                    time.sleep(0.05)
+            finally:
+                BR.run = real_run
+            self.assertEqual((asked, T.APP.JOBS[job]["state"]), (["herd-exampleu"], "done"))
+            self.assertEqual(tick(at(10, 23, 59)), [])
+            self.assertEqual(tick(at(11, 2, 59)), [], "before its slot")
+            self.assertEqual(json.loads((state / BR.SEEN_FILE).read_text()), {"herd-exampleu": at(10, 13, 0).timestamp()})
+            T.APP.SCHEDULE_TRIED.clear()                       # a restart: when it was seen is in the state dir
+            self.assertEqual(tick(at(11, 3, 0)), ["herd-exampleu"], "at its slot")
+            # it started: from now on its last start is its clock, and the record of when it was seen is gone
+            (state / "last-start-herd-exampleu").write_text(str(at(11, 3, 0, 5).timestamp()))
+            T.APP.SCHEDULE_TRIED.clear()
+            self.assertEqual(tick(at(11, 3, 2)), [])
+            self.assertEqual(json.loads((state / BR.SEEN_FILE).read_text()), {})
+            self.assertEqual(tick(at(12, 3, 0)), ["herd-exampleu"], "the next night, as every night")
+            self.assertEqual(started, ["herd-exampleu", "herd-exampleu"])
+        finally:
+            T.APP.STATE_DIR = saved_dir
+            BR.NIGHTLY_SPREAD = saved_spread
             T.APP.SCHEDULE_TRIED.clear()
             (T.WORK / "targets.json").write_text(saved)
 
@@ -924,7 +1127,7 @@ class RetentionInTheRun(unittest.TestCase):
     def night(self, target, weekday):
         r = BR.run(target, "exampleu", BRT.SHARED, self.state, BRT.fake_export({"a": b"x"}), lambda s: None,
                    weekday=weekday)
-        return r, self.argv[-1][-2:]                        # the helper's $4 and $5
+        return r, self.argv[-1][-3:-1]                      # the helper's $4 and $5 ($6 is the upload cap)
 
     def test_a_target_that_may_delete_forgets_every_night_and_prunes_on_its_day(self):
         r, tail = self.night("own-delete", 3)

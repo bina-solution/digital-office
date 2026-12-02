@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# test_wrap_where.sh — `bbox n8n push|pull` work on a host with no node (DGO-1746).
+# test_wrap_where.sh — `dgo n8n push|pull` work on a host with no node (DGO-1746).
 #
 #     bash apps/n8n/test_wrap_where.sh
 #
-# Measured on Exampleu's office, 2026-11-10: `bbox n8n push` minted the API key and then died — «no `node` on
+# Measured on Exampleu's office, 2026-11-10: `dgo n8n push` minted the API key and then died — «no `node` on
 # this host, and blueprints are TypeScript» — although the office's own n8n container runs node. Only
 # hooks/push had a second path (DGO-994's compile_in_engine); push-app, pull and pull-app called the host's
 # node. Two checks:
@@ -17,7 +17,7 @@ fails=0
 say() { printf '%s  %s\n' "$1" "$2"; }
 
 # ── 1. every wrap.mjs run goes through wrap_run ─────────────────────────────────────────────────────────
-direct="$(grep -nE '"\$\(bbox_node\)"|\$\{_node\}" "\$\{WRAP\}"' "${HERE}"/hooks/* 2>/dev/null || true)"
+direct="$(grep -nE '"\$\(dgo_node\)"|\$\{_node\}" "\$\{WRAP\}"' "${HERE}"/hooks/* 2>/dev/null || true)"
 if [ -z "${direct}" ]; then
   say PASS "no hook runs wrap.mjs with the host's node directly ($(ls "${HERE}"/hooks | wc -l | tr -d ' ') hooks read)"
 else
@@ -59,7 +59,7 @@ docker() {   # docker exec [-i] [-e K=V] [-w dir]… <container> <command…>
     rm) rm -rf "$(inside "$3")" ;;
   esac
 }
-bbox_node() { return 1; }   # this host has no node (lib.sh's would die)
+dgo_node() { return 1; }   # this host has no node (lib.sh's would die)
 N8N_DIR="${T}"; WRAP="${T}/tooling/wrap.mjs"; N8N_CONTAINER="n8n-test"
 # shellcheck disable=SC1091
 . "${HERE}/tooling/wrap.sh" 2>/dev/null || { say FAIL "tooling/wrap.sh is missing"; exit 1; }

@@ -7,7 +7,7 @@ complete the full flow of login and mail validation if needed». So:
   2. Is the credential there? The row `domain-internic-login` in חיבורים ומפתחות (its STATUS only).
   3. The secret never passes through this app. The row declares the portal's address (`app.url`), so the
      office browser's own bridge (apps/browser42/logins.py) mirrors it into Chrome's password store, keyed
-     by that origin — at every browser start and on `bbox b42 logins sync`. Here the user-name field is
+     by that origin — at every browser start and on `dgo b42 logins sync`. Here the user-name field is
      CLICKED (a real gesture) and Chrome's saved login is picked from its own list; what this app reads
      back is the fields' LENGTHS. Typing it here instead would need the browser's DevTools port, which the
      browser keeps to itself (DGO-983), or the MCP's type tool, whose reply echoes the text it typed.
@@ -109,7 +109,16 @@ def configured() -> dict:
     password: the row's STATUS in the plane's catalog (`GET /api/connections`: `healthy` once typed,
     `unset`/`missing` before or for a placeholder); it reflects the primary field only. The user name: its
     field in `GET /api/cred/<id>` has a value (it is not a secret; its value is tested, never kept). A
-    contributed row is a catalog row, not an instance: the instances listing never shows it."""
+    contributed row is a catalog row, not an instance: the instances listing never shows it.
+
+    THE SAME LOGIN UNDER ANOTHER ROW (DGO-2607). The sign-in below picks Chrome's saved login for the portal's
+    ORIGIN, whichever row of the plane it was mirrored from. An office whose browser held the login before this
+    row was declared has it filed by the browser's own bridge as `browser-login-<host>` (the HP: filled, while
+    `domain-internic-login` stayed empty and the app refused to try). So when this row holds NEITHER of its
+    fields, a FILLED slot for the portal's exact address counts too — `GET /api/slots?origin=` answers filled or
+    not, never a value or a mask — and is named in `rows`. A row half typed keeps its own refusal: the bridge then
+    makes it the origin's entry in Chrome, so another row's login is not what Chrome offers (the second reader).
+    The owner, 2026-11-26 (msg 1937): «אני לא אמור להתחבר שוב לכלום»."""
     try:
         r = requests.get(f"{CONNECTIONS_URL}/api/connections", timeout=10)
         rows = r.json().get("connections") or []
@@ -122,8 +131,36 @@ def configured() -> dict:
     except (requests.RequestException, ValueError, AttributeError):
         return {"known": False}
     status = (row or {}).get("status")
-    return {"known": True, "declared": row is not None, "status": status, "user": user,
-            "rows": [CONNECTION] if status == "healthy" and user else []}
+    if status == "healthy" and user:
+        held = [CONNECTION]
+    elif status != "healthy" and not user:
+        held = _filled_for_origin()
+    else:
+        held = []
+    return {"known": True, "declared": row is not None, "status": status, "user": user, "rows": held}
+
+
+#: A password the browser's bridge kept aside before replacing it (apps/browser42/logins.py KEPT_ID): an old
+#: login, never the site's — the bridge itself never puts one in Chrome
+_KEPT = re.compile(r"-kept-\d{14}(-\d)?$")
+
+
+def _filled_for_origin() -> list:
+    """The ids of the plane's FILLED slots whose address is the portal's own origin — scheme, host and port, as
+    Chrome keys a saved login — other than this app's own row and the bridge's kept-aside copies. Filled or not is
+    all the slots door says (never a value). Nothing when the door does not answer as expected: the row's own
+    refusal then stands, as before."""
+    origin = portal.SCRIPTS[PORTAL]["origin"].rstrip("/")
+    try:
+        r = requests.get(f"{CONNECTIONS_URL}/api/slots", params={"origin": origin}, timeout=10)
+        slots = r.json().get("slots")
+    except (requests.RequestException, ValueError, AttributeError):
+        return []
+    if not isinstance(slots, list):
+        return []
+    return [s["id"] for s in slots if isinstance(s, dict) and s.get("filled") is True
+            and isinstance(s.get("id"), str) and s["id"] != CONNECTION and not _KEPT.search(s["id"])
+            and str(s.get("origin") or "").rstrip("/") == origin]
 
 
 def _eval(sess, fn: str):
@@ -261,7 +298,7 @@ def _sign_in(endpoint: str | None) -> dict:
     if not cred.get("rows"):
         missing = "user name" if cred.get("status") == "healthy" else "user name and password"
         return LoginStop("credential_not_configured",
-                         f"the credential plane holds no InterNIC {missing}. Open חיבורים ומפתחות "
+                         f"the credential plane holds no InterNIC {missing}. Open סודות "
                          f"(/a/connections/), fill '{CONNECTION}' once — then the office signs in by itself",
                          screen="/a/connections/", status=cred.get("status")).answer()
     filled = False
@@ -296,8 +333,8 @@ def _sign_in(endpoint: str | None) -> dict:
         if not (now.get("user_len") and now.get("password_len")):
             raise LoginStop("not_in_browser_store",
                             "the office browser's password store has no login for the portal yet — the row is "
-                            "mirrored into it at every browser start and by `./bbox b42 logins sync`",
-                            how="./bbox b42 logins sync")
+                            "mirrored into it at every browser start and by `./dgo b42 logins sync`",
+                            how="./dgo b42 logins sync")
         submitted_at = time.time()
         sent = _submit(sess, SUBMIT_LOGIN_JS, origin)
         if sent not in ("clicked", "submitted"):
@@ -318,7 +355,7 @@ def _sign_in(endpoint: str | None) -> dict:
                     "seconds": round(time.time() - started, 1)}
         if after.get("refused") and after.get("password"):
             raise LoginStop("login_failed", "the portal refused the user name or password — not retried; "
-                                            "check the row in חיבורים ומפתחות", screen="/a/connections/")
+                                            "check the row in סודות", screen="/a/connections/")
         return {"ok": False, **st, "live_view": LIVE_VIEW,
                 "after_submit": {k: after.get(k) for k in ("url", "password", "code", "refused")}}
     except LoginStop as stop:

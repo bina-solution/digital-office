@@ -217,8 +217,12 @@ def live_mode(harness: pathlib.Path) -> int:
     print(f"container under test: {cid_name} ({cid[:12]}) publishes {own_ip}:{own_port}")
 
     hip, hport = foreign_port.rsplit(":", 1)
+    # The holder ends with exit 0 when it is stopped (its SIGTERM handler), and is stopped, not killed: a holder
+    # removed with `rm -f` died 137, and every run of this check stood as a failure on the office's «כל מקביל»
+    # (70 a week on the Dell, 9 at Exampleu — DGO-2210).
     started = run(f"docker run -d --rm --name {HOLDER} --network host --entrypoint python3 {image} -c "
-                  f"'import socket,time; s=socket.socket(); s.bind((\"{hip}\",{hport})); time.sleep(300)'")
+                  f"'import signal,socket,sys,time; signal.signal(signal.SIGTERM, lambda *a: sys.exit(0)); "
+                  f"s=socket.socket(); s.bind((\"{hip}\",{hport})); time.sleep(300)'")
     if started.returncode != 0:
         print(f"SELFCHECK SKIP — could not start a foreign holder: {started.stderr.strip()[:140]}")
         return 0
@@ -228,7 +232,8 @@ def live_mode(harness: pathlib.Path) -> int:
             said = ask(harness, cid if who == "CID" else HOLDER, image, wanted)
             results.append((name, (said == "") == silent, said))
     finally:
-        run(f"docker rm -f {HOLDER}")
+        if run(f"docker stop -t 5 {HOLDER}").returncode != 0:     # --rm removes it once it exits 0
+            run(f"docker rm -f {HOLDER}")
     return report(results, "live")
 
 

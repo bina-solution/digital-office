@@ -12,11 +12,11 @@ How to back up and restore by hand: [Backup](/en/backup) and [Restore](/en/backu
 
 | Command | What it does |
 |---|---|
-| `./bbox data view` | Everything the office holds, app after app. `--gaps-only` shows only what has no backup |
-| `./bbox data export` | An archive of everything a copy of the folder would not catch. `--app` limits it to one app |
-| `./bbox data import <DIR>` | Brings an archive back to this computer. It does not write to the office the archive came from without `--force` |
+| `./dgo data view` | Everything the office holds, app after app. `--gaps-only` shows only what has no backup |
+| `./dgo data export` | An archive of everything a copy of the folder would not catch. `--app` limits it to one app |
+| `./dgo data import <DIR>` | Brings an archive back to this computer. It does not write to the office the archive came from without `--force` |
 
-Both commands ask the app's service for the work and show its log. The commands `./bbox export` and `./bbox import` on the [Backup](/en/backup) page run the same program directly, on the whole office.
+Both commands ask the app's service for the work and show its log. The commands `./dgo export` and `./dgo import` on the [Backup](/en/backup) page run the same program directly, on the whole office.
 
 ## The nightly backup
 
@@ -28,17 +28,19 @@ A backup of the office runs into a restic repository on a target: on this comput
 - **Keeping and pruning.** A target keeps every backup and deletes nothing, unless it was explicitly defined that deleting is allowed on it. On such a target 7 daily, 4 weekly and 6 monthly backups are kept, and the rest is deleted. A target at another office never deletes.
 - **Checking.** Every run reads a seventh of the repository, so every byte is read once a week.
 - **A backup that did not start says why.** It does not report success silently.
+- **The disk is never filled.** A first backup is sized before it starts and refused when it would not fit, and a backup stops at a floor of free space while it runs. Whatever it started stops with it.
+- **Files are read where they lie.** Only the databases' dumps are copied first. The folders and volumes go into the repository as they are, so a night stores only what changed in them.
 
 **What the backup does not do yet:**
 
 - In a new office it does not run at all, because there is no target.
 - Every backup is one snapshot of the whole office, not one per app.
-- Its parts are compressed, so the repository keeps every night in full, not only what changed.
+- The databases' dumps are compressed, so each night stores them in full, not only what changed in them.
 
 ## How to check it works
 
 - The «Data management» tile opens and shows the summary.
-- `./bbox data view --gaps-only` shows what is not backed up yet.
+- `./dgo data view --gaps-only` shows what is not backed up yet.
 
 ## Going further
 

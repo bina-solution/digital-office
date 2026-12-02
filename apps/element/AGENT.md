@@ -1,6 +1,6 @@
 # Operating «אלמנט» (the `element` app)
 
-Element Desktop, the official Matrix client, inside the office (ai/context/wrapped-official-app.md, DGO-1264):
+Element Desktop, the official Matrix client, inside the office (context/dgo/wrapped-official-app.md, DGO-1264):
 - its screen is the console's tile (Element Desktop under Selkies, behind the front door);
 - its headless side is the adapter at `http://element:3093` (`chat.v1`: probe, listConversations,
   getConversation, sendMessage, markRead), over the Matrix client-server API;
@@ -8,19 +8,19 @@ Element Desktop, the official Matrix client, inside the office (ai/context/wrapp
   (the only folder the adapter mounts).
 
 The adapter is a device of its own on the owner's account. Element keeps its session encrypted in its own
-store, and the office never reads a vendor's files, so the owner signs the adapter in once.
+store, and the office never reads a vendor's files, so the adapter is signed in once, in its own screen.
 
 ## What you can do from here
 
 ```bash
-./bbox element status [--json]
-./bbox element login https://matrix.example.org owner --password-stdin   # the password on stdin
-./bbox element login https://matrix.example.org --token-stdin            # or a token copied from Element
-./bbox element rooms [N]                       # id · name · encrypted|plain · unread
-./bbox element read '<room id>' [N]
-./bbox element send '<room id>' <text…>
-./bbox element mark-read '<room id>' '<event id>'
-./bbox element logout
+./dgo element status [--json]
+./dgo element login https://matrix.example.org owner --password-stdin   # the password on stdin
+./dgo element login https://matrix.example.org --token-stdin            # or a token copied from Element
+./dgo element rooms [N]                       # id · name · encrypted|plain · unread
+./dgo element read '<room id>' [N]
+./dgo element send '<room id>' <text…>
+./dgo element mark-read '<room id>' '<event id>'
+./dgo element logout
 ```
 
 ## Rules

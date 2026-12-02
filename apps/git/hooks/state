@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what this app holds, one `<name> <value>` per line:  ./bbox git state
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo git state
 #: In the git service (data/git/state): the active account's pointer and the mirror registry, each 1 or 0. In the
 #: forge (data/git/forge): its repositories and its sqlite database. Counts only: a number may grow between two reads,
 #: a word may not change. The data move (platform/manager/datahome.py, DGO-2019) reads it before it moves a store and

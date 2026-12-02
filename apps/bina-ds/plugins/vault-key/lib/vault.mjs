@@ -134,7 +134,14 @@ export function secretFrom(env, ref) {
  * The vault, as a cached per-request source.
  *
  * One cache entry per connection, `cacheSeconds` long, dropped on the first failed lease: a value
- * the vault has just refused must not keep being served from memory.
+ * the vault has just refused must not keep being served from memory. Only a GRANTED lease is kept —
+ * a failure is answered once and forgotten, so the next read asks again (DGO-2758: one 500 from the
+ * broker at 15:38:41Z, an I/O error on C:, was served from memory to all five retries of the
+ * owner's turn, and the turn failed on a vault that answered again a second later).
+ *
+ * A kept lease is renewed in the background at half its life, so a request never waits on the broker
+ * while the vault answers: measured 2026-11-30 on the HP, one lease took 1.8–3.2 s, and with 30 s of
+ * life every message after a quiet half-minute paid it before the model was asked.
  */
 export class VaultSource {
   /**
@@ -155,6 +162,10 @@ export class VaultSource {
     this.cache = new Map()
     /** @type {Map<string, Promise<Lease>>} */
     this.inflight = new Map()
+    /** @type {Map<string, ReturnType<typeof setTimeout>>} the background renewal of each kept lease */
+    this.renewals = new Map()
+    /** @type {Map<string, number>} bumped by {@link forget}: an ask that began before it is not kept */
+    this.generation = new Map()
   }
 
   /**
@@ -185,24 +196,63 @@ export class VaultSource {
   }
 
   /**
-   * One connection's leased environment, cached — the raw answer, failure and all.
+   * One connection's leased environment: the kept grant while it lives, else a fresh ask.
    * @param {string} connection - the vault connection id.
    * @returns {Promise<Lease>} the normalised answer.
    */
   async lease(connection) {
-    const now = Date.now()
     const hit = this.cache.get(connection)
-    if (hit !== undefined && now - hit.at < this.ttlMs) return hit.lease
+    if (hit !== undefined && Date.now() - hit.at < this.ttlMs) return hit.lease
+    return this.ask(connection)
+  }
+
+  /**
+   * Ask the broker now — one ask in flight per connection. A grant is kept and its renewal scheduled; a
+   * failure drops what was kept and is not remembered.
+   * @param {string} connection - the vault connection id.
+   * @returns {Promise<Lease>} the normalised answer.
+   */
+  ask(connection) {
     const running = this.inflight.get(connection)
     if (running !== undefined) return running
+    const generation = this.generation.get(connection) ?? 0
     const attempt = this.fetchLease(connection)
       .then((lease) => {
+        if ((this.generation.get(connection) ?? 0) !== generation) return lease
+        clearTimeout(this.renewals.get(connection))
+        this.renewals.delete(connection)
+        // a grant with no value in it is not kept either: at 17:27:25Z the broker answered 200 with an empty
+        // connection (its store unreadable on C:), and a kept empty grant made every request «no API key» until the
+        // next renewal (DGO-2758)
+        const holds = lease.ok && Object.values(lease.env ?? {}).some((v) => typeof v === 'string' && v.length > 0 && !isPlaceholder(v))
+        if (!holds) {
+          if (lease.ok) this.log(`vault: ${connection} was granted with no value in it — not kept, the next request asks again`)
+          this.cache.delete(connection)
+          return lease
+        }
         this.cache.set(connection, { at: Date.now(), lease })
+        if (this.ttlMs > 0) {
+          const renewal = setTimeout(() => { void this.ask(connection) }, this.ttlMs / 2)
+          renewal.unref?.()
+          this.renewals.set(connection, renewal)
+        }
         return lease
       })
-      .finally(() => this.inflight.delete(connection))
+      .finally(() => { if (this.inflight.get(connection) === attempt) this.inflight.delete(connection) })
     this.inflight.set(connection, attempt)
     return attempt
+  }
+
+  /**
+   * Forget one connection's lease — its value was just replaced — so the next read asks the vault.
+   * @param {string} connection - the vault connection id.
+   */
+  forget(connection) {
+    this.generation.set(connection, (this.generation.get(connection) ?? 0) + 1)
+    clearTimeout(this.renewals.get(connection))
+    this.renewals.delete(connection)
+    this.cache.delete(connection)
+    this.inflight.delete(connection)
   }
 
   /**

@@ -80,7 +80,7 @@ else
   # resolves built services to their effective tag exactly as `compose build` would.
   IMAGES="$(./scripts/dc config --images 2>/dev/null | sort -u)"
 fi
-[ -n "${IMAGES}" ] || die "no images resolved — is the stack compiled? (bbox reconcile)"
+[ -n "${IMAGES}" ] || die "no images resolved — is the stack compiled? (dgo reconcile)"
 
 count="$(printf '%s\n' "${IMAGES}" | wc -l | tr -d ' ')"
 echo "  ${count} distinct image(s)"
@@ -111,8 +111,29 @@ EOF
 if [ -n "${missing}" ]; then
   echo "build-bundle: these images are not present locally:" >&2
   for m in ${missing}; do echo "    ${m}" >&2; done
-  die "build or pull them first (./bbox run), then re-run"
+  die "build or pull them first (./dgo run), then re-run"
 fi
+
+# SAVED BY THE TAG. A third-party image is pinned `name:tag@sha256:…` (gate G15), and `docker save` of a
+# digest reference writes the image with NO name at all (moby#43570: save/load carries RepoTags, never
+# RepoDigests) — the customer's `docker load` would restore a nameless image. So each pinned image is tagged
+# with its tag here (on this build host, the tag now names the pinned content) and saved by that tag; the
+# compose the customer runs names the tag too (packaging/make-runtime-compose.py drops the digest), and the
+# digest itself is attested in the manifest below, beside the reference it was declared as.
+SAVE=""
+while IFS= read -r img; do
+  [ -n "${img}" ] || continue
+  case "${img}" in
+    *@sha256:*)
+      tag="${img%@*}"
+      case "${tag##*/}" in *:*) ;; *) die "${img} has no tag beside its digest — nothing to save it under" ;; esac
+      docker tag "${img}" "${tag}" || die "could not tag ${img} as ${tag}"
+      SAVE="${SAVE} ${tag}" ;;
+    *) SAVE="${SAVE} ${img}" ;;
+  esac
+done <<EOF
+${IMAGES}
+EOF
 
 # ── size accounting, before writing anything ──────────────────────────────────────────────────
 # `docker images` SIZE double-counts shared layers, so summing it overstates badly (~18.7 GB for a
@@ -133,7 +154,7 @@ fi
 # shellcheck disable=SC2086  # word splitting is the point: one arg per image
 if [ "${MEASURE_ONLY}" = 1 ]; then
   echo "measuring (zstd -${LEVEL} --long=${LONG}, nothing kept)…"
-  bytes="$(docker save ${IMAGES} | zstd -${LEVEL} -T0 --long=${LONG} -c | wc -c)"
+  bytes="$(docker save ${SAVE} | zstd -${LEVEL} -T0 --long=${LONG} -c | wc -c)"
   printf 'compressed payload: %s bytes (%.2f GB)\n' "${bytes}" "$(echo "${bytes}" | awk '{print $1/1000000000}')"
   exit 0
 fi
@@ -143,17 +164,17 @@ echo "writing ${OUT} (zstd -${LEVEL} --long=${LONG})…"
 # -f: overwrite. A build must be repeatable, and without this a leftover artifact from a killed
 # run blocks the next one with "already exists; stdin is an input - not proceeding" — which is
 # exactly what a zero-byte file from an interrupted build did.
-docker save ${IMAGES} | zstd -f -${LEVEL} -T0 --long=${LONG} -o "${OUT}"
+docker save ${SAVE} | zstd -f -${LEVEL} -T0 --long=${LONG} -o "${OUT}"
 
 # The manifest is what makes the artifact auditable: which images, at which references, and the
 # hash of the file that claims to contain them. Milestone 4 signs THIS, not the tarball — signing a
 # 3 GB blob means the customer reads 3 GB before learning anything is wrong, and can verify neither
 # incrementally nor in parts.
 #
-# It records the DIGEST of each image, not just the tag, because the manifest is the only place a
-# digest can survive: `docker save`/`load` transfers RepoTags but not RepoDigests (moby#43570), so
-# a digest cannot be carried in the compose file the customer runs without breaking offline
-# resolution. Pin digests in the build, ship tags, attest digests here.
+# It records each image as it was DECLARED — a third-party one with its pinned `@sha256:` index
+# digest — and the Id of what was saved, because the manifest is the only place a digest survives the
+# trip: `docker save`/`load` transfers RepoTags but not RepoDigests (moby#43570), so the compose the
+# customer runs names the tag. Pin digests in the compose files, ship tags, attest digests here.
 {
   printf '# image\tdigest (Id — the config digest, stable across save/load)\n'
   while IFS= read -r img; do

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""DGO-5/DGO-23 · phase 1 — tunnel and link: the gate of ai/context/dgo-extend-plan.md §12.
+"""DGO-5/DGO-23 · phase 1 — tunnel and link: the gate of context/private/docs/dgo-extend-plan.md §12.
 
-Run with `bbox dgo test 1`. What it checks, and why each one is the gate rather than a symptom:
+Run with `dgo link test 1`. What it checks, and why each one is the gate rather than a symptom:
 
   · the office HAS an identity, and it is stable (DGO-16) — a fingerprint that changes between two
     reads is a key that was re-minted, and every peer would have to be re-paired;
@@ -42,7 +42,7 @@ def c_identity():
         # The app reads /identity (the volume). If it cannot see one, ask the machine directly: the
         # hook is what mints, and a gate that only asks the app cannot tell "not minted" from "not
         # mounted".
-        code, out = run(["./bbox", "dgo", "identity", "fingerprint"], 180)
+        code, out = run(["./dgo", "link", "identity", "fingerprint"], 180)
         return (False, f"the app has no identity in its volume ({out.strip()[:80]})") if code else \
                (False, f"minted on the machine ({out.strip()}) but not visible to the app — is "
                        f"dgo_identity mounted?")
@@ -52,7 +52,7 @@ def c_identity():
     return ok, f"fingerprint {first} (stable across two reads: {first == second})"
 
 
-@check("DGO-22 · the identity volume is carried by `bbox export`, and a restore returns the SAME identity")
+@check("DGO-22 · the identity volume is carried by `dgo export`, and a restore returns the SAME identity")
 def c_backup():
     """The identity is the one thing an office cannot re-mint and keep its name: a lost `dgo_identity`
     volume is a new office to every peer, and every link has to be re-paired. So it is not enough that
@@ -60,12 +60,12 @@ def c_backup():
 
     Declared: `data.volumes` (what the archiver derives its inventory from; gate G26 keeps it honest).
     Carried:  the archiver's own `_tar_volume`/`_untar_volume`, imported from
-              `scripts/deployment-archive.py` — the same two functions `bbox export`/`import` call, so
+              `scripts/deployment-archive.py` — the same two functions `dgo export`/`import` call, so
               this measures the product's path rather than a second implementation of it.
     Same key: the fingerprint of the restored volume equals the live one's.
 
     The restore runs with `COMPOSE_PROJECT_NAME` pointed at a scratch project, so it writes a
-    throwaway volume and cannot touch the live one. What this does NOT do: a whole `bbox import`,
+    throwaway volume and cannot touch the live one. What this does NOT do: a whole `dgo import`,
     which this host refuses by design (a second compose project on `traefik-network` collides on
     docker aliases) — the check says so instead of pretending to have run it.
     """
@@ -96,7 +96,7 @@ def c_backup():
     tmp = Path(tempfile.mkdtemp())
     tar = tmp / "dgo_identity.tar.gz"
     # The LIVE volume is named `<compose project>_dgo_identity`, and the project name is not in the
-    # environment everywhere this check runs (bbox exports it; a bare `python3 phase1.py` does not).
+    # environment everywhere this check runs (dgo exports it; a bare `python3 phase1.py` does not).
     # Asking the running container what it has mounted is the one answer that cannot drift.
     _, names = run(["docker", "ps", "--filter", "name=^dgo-extend-", "--format", "{{.Names}}"], 60)
     name = (names.splitlines() or [""])[0].strip()
@@ -214,19 +214,19 @@ def _computers_exec(machine: str, command: str, timeout: int = 90) -> tuple[int,
     return int(d.get("code") or 0), (d.get("stdout") or "") + (d.get("stderr") or "")
 
 
-@check("DGO-17/18 · `bbox dgo link` reports the link, and the tunnel is rendered")
+@check("DGO-17/18 · `dgo link` reports the link, and the tunnel is rendered")
 def c_tunnel():
     rows = offices()
     if not rows:
         return False, "no office is declared — nothing to link"
-    code, out = run(["./bbox", "dgo", "link", "status"], 120)
+    code, out = run(["./dgo", "link", "status"], 120)
     if code != 0:
-        return False, f"`bbox dgo link status` exited {code}: {out.strip()[:140]}"
+        return False, f"`dgo link status` exited {code}: {out.strip()[:140]}"
     doc = _link_doc()
     home = doc.get("home") or {}
     item = _link_item(doc)
     if not item:
-        return False, f"no declared link ({len(rows)} office(s) declared) — `bbox dgo link up <office>`"
+        return False, f"no declared link ({len(rows)} office(s) declared) — `dgo link up <office>`"
     files = sorted(k for k, v in ((doc.get("tunnel") or {}).get("tunnel") or {}).items()
                    if v.get("present"))
     # `both` is a direction since a link can be bidirectional; this read `in ("use", "serve")` and
@@ -295,7 +295,7 @@ def c_ping():
     step = ((run_doc.get("run") or {}).get("steps") or {}).get("link") or {}
     measured = ((step.get("result") or {}).get("links") or [{}])[0]
     if not measured:
-        return False, f"the last converge of {oid} has no `link` result — run `bbox dgo link up {oid}`"
+        return False, f"the last converge of {oid} has no `link` result — run `dgo link up {oid}`"
     # And a LIVE round trip both ways, through the same door: wg on both ends, and a ping from the
     # far machine to THIS office's tunnel address (the direction the link authorizes).
     my_addr = measured.get("self")
@@ -347,7 +347,7 @@ def c_delivery():
         return False, f"`serve:` is declared ({sorted(served)}) and no delivery rule is rendered"
     item = _link_item(doc)
     if not item:
-        return False, "no declared link, so no peer's address to deliver from (`bbox dgo link up <office>`)"
+        return False, "no declared link, so no peer's address to deliver from (`dgo link up <office>`)"
 
     # 3 · the listener, in the namespace where the tunnel address exists at all.
     snippet = (
@@ -471,7 +471,7 @@ def _wait_run(oid: str, timeout: int = 240) -> dict:
 
 @check("DGO-18/20 · revoke removes the peer on BOTH sides in one converge")
 def c_revoke():
-    """`bbox dgo link down <office>` IS the revoke: one converge that takes the far end's tunnel down,
+    """`dgo link down <office>` IS the revoke: one converge that takes the far end's tunnel down,
     removes this end's rendered plan, drops the link entry and revokes the vault's link tokens.
     Measured on both ends, then the link is put back — a gate that left the estate without a tunnel
     would be a gate that breaks what it measures."""
@@ -481,15 +481,15 @@ def c_revoke():
         return False, "no declared link to revoke"
     # NEVER A PAIR. This check takes a link DOWN and puts it back, which is a converge on a machine
     # this office installs. A paired office is taken apart by its owner from the pairing screen and
-    # by nothing else — on 2026-10-06 this line ran `bbox dgo link down macbook` against a live pair
+    # by nothing else — on 2026-10-06 this line ran `dgo link down macbook` against a live pair
     # (the app refused it; the gate must not have asked).
     if _paired(item):
         return None, (f"{item['office']} is a paired office: a pair is unpaired by its owner from the "
                       "pairing screen, and this gate does not press that")
     oid, machine = item["office"], item["machine"]
-    code, out = run(["./bbox", "dgo", "link", "down", oid], 120)
+    code, out = run(["./dgo", "link", "down", oid], 120)
     if code != 0:
-        return False, f"`bbox dgo link down {oid}` exited {code}: {out.strip()[:120]}"
+        return False, f"`dgo link down {oid}` exited {code}: {out.strip()[:120]}"
     run_res = _wait_run(oid)
     step = ((run_res.get("steps") or {}).get("unlink")) or {}
     if step.get("status") != "ok":
@@ -501,7 +501,7 @@ def c_revoke():
     gone_there = "NO-WG" in remote or not remote.strip()
     still_linked = any(i.get("declared") for i in (_link_doc().get("items") or []))
     # put it back: the acceptance is "one converge cleans both sides", not "the link is gone forever"
-    run(["./bbox", "dgo", "link", "up", oid], 120)
+    run(["./dgo", "link", "up", oid], 120)
     back = _wait_run(oid)
     up_again = ((back.get("steps") or {}).get("link") or {}).get("status") == "ok"
     ok = gone_here and gone_there and not still_linked and up_again

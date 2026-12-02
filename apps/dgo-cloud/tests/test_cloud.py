@@ -25,7 +25,7 @@ import hostinger  # noqa: E402
 import router as router_mod  # noqa: E402
 from accounts import Accounts  # noqa: E402
 from billing import Billing  # noqa: E402
-from provision import Provisioner  # noqa: E402
+from provision import Provisioner, grant_office  # noqa: E402
 from store import Refused, Store, later  # noqa: E402
 
 
@@ -40,8 +40,8 @@ class World:
         self.b = Billing(self.s, "https://front.test", on_paid=self.p.on_paid, on_stopped=self.p.on_stopped,
                          log=lambda *a: None)
 
-    def buyer(self, email="person15@example.com"):
-        return self.acc.signup(email, "דנה", "olive-grove-77", "93.184.216.7")
+    def buyer(self, email="dana@example.co.il"):
+        return self.acc.signup(email, "דנה", "olive-grove-77", "93.184.216.3")
 
     def pay_first(self, a, ok=True):
         r = self.b.checkout(a, "basic")
@@ -255,6 +255,33 @@ class TestServers(unittest.TestCase):
         with self.assertRaises(Refused):
             self.w.p.acme_present(n, "_acme-challenge.other.cloud.example.test.", "x")
 
+    def test_an_office_answers_acme_only_for_its_own_name(self):
+        """DGO-2614: an office the herd runs (not a node) gets its own DNS-01 challenge, and nothing of another's."""
+        g = grant_office(self.w.s, "Exampleu", "test")
+        self.assertEqual(g["target"], "_acme-challenge.exampleu.cloud.example.test")
+        o = self.w.p.office_by_secret(g["secret"])
+        self.assertEqual((o["name"], o["office"]), ("exampleu", True))
+        self.w.p.acme_present(o, "_acme-challenge.exampleu.cloud.example.test.", "tok1")
+        self.assertEqual(self.w.s.one("SELECT node_id, value FROM acme"), {"node_id": None, "value": "tok1"})
+        with self.assertRaises(Refused):
+            self.w.p.acme_present(o, "_acme-challenge.other.cloud.example.test.", "x")
+        # another office cannot clean this one's value away, though its rows carry no node id either
+        other = self.w.p.office_by_secret(grant_office(self.w.s, "examplex", "test")["secret"])
+        self.w.p.acme_cleanup(other, "_acme-challenge.exampleu.cloud.example.test", "tok1")
+        self.assertEqual(self.w.s.one("SELECT COUNT(*) AS n FROM acme")["n"], 1)
+        self.w.p.acme_cleanup(o, "_acme-challenge.exampleu.cloud.example.test", "tok1")
+        self.assertEqual(self.w.s.one("SELECT COUNT(*) AS n FROM acme")["n"], 0)
+        # granting again rotates the secret: the old one stops at once
+        self.assertIsNone(self.w.p.office_by_secret(grant_office(self.w.s, "exampleu", "test") and g["secret"]))
+
+    def test_an_office_never_takes_a_node_name_or_a_bad_label(self):
+        self.w.p.tick()
+        node = self.w.s.one("SELECT * FROM nodes")
+        for bad in (node["name"], "", "-x", "a.b", "a_b", "x" * 40):
+            with self.assertRaises(Refused):
+                grant_office(self.w.s, bad, "test")
+        self.assertEqual(self.w.s.one("SELECT COUNT(*) AS n FROM offices")["n"], 0)
+
     def test_unpaid_suspends_and_a_returning_buyer_gets_their_own_server_back(self):
         self.test_pool_claim_and_the_one_time_password()
         sub = self.w.s.one("SELECT * FROM subscriptions")
@@ -313,6 +340,19 @@ class TestDNS(unittest.TestCase):
         q = struct.pack("!HHHHHH", 0x1234, 0x0100, 1, 0, 0, 0) + dnsd._name(name.split(".")) + struct.pack("!HH", qtype, 1)
         r = self.z.answer(q)
         return struct.unpack("!HHHHHH", r[:12]), r
+
+    def test_an_office_gets_its_challenge_and_no_address(self):
+        """DGO-2614: the TXT its edge's lego asked for, followed through the office's CNAME — and no A record."""
+        grant_office(self.w.s, "exampleu", "test")
+        self.w.s.run("INSERT INTO acme(fqdn,value,node_id,created_at) VALUES "
+                     "('_acme-challenge.exampleu.cloud.example.test','w1',NULL,'2026-11-26')")
+        (_, flags, _, an, _, _), r = self.ask("_acme-challenge.exampleu.cloud.example.test", 16)
+        self.assertEqual((flags & 0xF, an), (0, 1))
+        self.assertIn(b"\x02w1", r)
+        (_, flags, _, an, _, _), _ = self.ask("exampleu.cloud.example.test")
+        self.assertEqual((flags & 0xF, an), (3, 0))                         # NXDOMAIN: an office is not a node
+        (_, flags, _, an, _, _), _ = self.ask("_acme-challenge.nobody.cloud.example.test", 16)
+        self.assertEqual((flags & 0xF, an), (3, 0))
 
     def test_names(self):
         (qid, flags, _, an, ns, _), r = self.ask("console.o-abc234.cloud.example.test")

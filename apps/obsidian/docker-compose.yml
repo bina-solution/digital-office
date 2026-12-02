@@ -17,7 +17,7 @@ services:
   obsidian:
     # Pinned: an update is a decision, never a surprise (gate G-image-pin). The image is multi-arch
     # (amd64 + arm64), so the same tag is the right one on this ARM64 host and on an x86 server.
-    image: nobbe/ignis:0.8.16
+    image: nobbe/ignis:0.8.16@sha256:a42b9dc9efb3304039f5cb4332b1aa2921325475a12e22b0dcd021b6b176d528
     container_name: obsidian-${DEPLOYMENT_NAME:-bina-deployment}
     hostname: obsidian
     restart: unless-stopped

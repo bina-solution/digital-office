@@ -283,9 +283,56 @@ def main() -> int:
     check("--data that is not a JSON object: exit 2", rc_ == 2, f"rc={rc_} err={err[-120:]!r}")
     rc_, out, err = cli("end", "ci-runner", "job", "a b", "1", "ok", "x")
     check("a span id that is not one word: exit 2", rc_ == 2, f"rc={rc_} err={err[-120:]!r}")
+    # the caller's own span (DGO-1885): a node adapter names the bar by its turn, so an `end` from a process that
+    # restarted mid-turn still meets this start
+    rc_, out, err = cli("start", "bina-claude", "turn", "סבב 3", "--span", "abc12345-cli-turn-3")
+    x = xadds()
+    check("start --span: that span is printed and sent", rc_ == 0 and out.split()[0] == "abc12345-cli-turn-3"
+          and json.loads(x[-1]["data"]).get("span") == "abc12345-cli-turn-3", f"rc={rc_} out={out!r} {x[-1:]!r}")
+    rc_, out, err = cli("start", "bina-claude", "turn", "x", "--span", "a b")
+    check("start --span that is not one word: exit 2", rc_ == 2, f"rc={rc_} err={err[-120:]!r}")
     rc_, out, err = cli("start", "ci-runner", "job", "x", env={**cli_env, "REDIS_PORT_INTERNAL": str(dead_port)})
     check("redis away: exit 1, said — and the span still printed, so the hook's end closes what it opened",
           rc_ == 1 and "not sent" in err and len(out.split()) == 2, f"rc={rc_} out={out!r} err={err!r}")
+
+    # 11. publish_now (the group's bot source, DGO-2578): the same event, written on the CALLER's connection before it
+    #     returns; a refused EXPIRE is not raised (the event is in); a refused event and a dead connection ARE raised,
+    #     so the caller asks for its input again instead of moving past it
+    sent: list[tuple] = []
+
+    def cmd(*a):
+        sent.append(a)
+        if a[0] == "EXPIRE":
+            raise ConnectionError("redis refused: READONLY")
+        return "7-0"
+
+    eid = fp.publish_now(cmd, "azaria-group", "message.new", "«קבוצה» · משה:   היי", {"text": "היי"})
+    x = sent[0] if sent else ()
+    f = dict(zip(x[6::2], x[7::2]))
+    check("publish_now: XADD on the caller's connection, capped ~1000, the stream id returned",
+          eid == "7-0" and list(x[:6]) == ["XADD", "dgo:flow:azaria-group", "MAXLEN", "~", "1000", "*"], repr(x[:6]))
+    check("…the contract's fields, as emit writes them", f.get("type") == "message.new" and f.get("app") == "azaria-group"
+          and f.get("title") == "«קבוצה» · משה: היי" and f.get("at", "").endswith("Z")
+          and json.loads(f.get("data", "{}")) == {"text": "היי"}, repr(f))
+    check("…then EXPIRE 30 days, its refusal not raised", [c[0] for c in sent] == ["XADD", "EXPIRE"]
+          and sent[1][1:] == ("dgo:flow:azaria-group", str(30 * 24 * 3600)), repr(sent))
+    for bad in (("ci:runner", "job.started"), ("drive", "notdotted")):
+        try:
+            fp.publish_now(cmd, bad[0], bad[1], "x")
+            raised = False
+        except ValueError:
+            raised = True
+        check(f"…an event the contract refuses raises ValueError, nothing sent: {bad}", raised and len(sent) == 2)
+
+    def dead(*a):
+        raise ConnectionError("redis closed the connection")
+
+    try:
+        fp.publish_now(dead, "drive", "file.uploaded", "x")
+        raised = False
+    except ConnectionError:
+        raised = True
+    check("…a dead connection is raised to the caller", raised)
 
     srv2.shutdown()
     print(f"\n{'all passed' if not FAILS else f'{len(FAILS)} failed'}")

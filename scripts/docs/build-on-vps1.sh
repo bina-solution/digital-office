@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build-on-vps1.sh <archive of this folder> <DOCS_BASE> <out dir> — run ON vps1 (piped through `bbox computers ssh`):
+# build-on-vps1.sh <archive of this folder> <DOCS_BASE> <out dir> — run ON vps1 (piped through `dgo computers ssh`):
 # builds the docs in a throwaway node container under the host's heavy lock and puts dist/ into <out dir>, keeping the
 # previous copy beside it. The Mac never builds (AGENTS.md: the Mac is the command centre).
 # The outside call: `npm ci`/`npm install` reads registry.npmjs.org (named on DGO-1788).

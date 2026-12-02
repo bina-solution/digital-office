@@ -45,11 +45,11 @@ jobs:
   # ── content-addressed apitools prebake (same scheme as indox-e2e) ──
   images:
     runs-on: [self-hosted, portable, ssd]
-    timeout-minutes: 90   # 45 for the job + up to 45 that ops/prejob_waitfree.sh may hold it (memory, heat, a fresh boot)
+    timeout-minutes: 90   # 45 for the job + up to 45 that apps/ci-runner/prejob.sh may hold it (memory, heat, a fresh boot)
     outputs:
       apitools_tag: ${{ steps.tags.outputs.apitools }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Compute content-addressed tag
         id: tags
@@ -60,7 +60,7 @@ jobs:
           echo "apitools tag: ${AP}"
 
       - name: Login GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -75,12 +75,12 @@ jobs:
           echo "apitools=$need_ap" >> "$GITHUB_OUTPUT"
           echo "build needed — apitools: $need_ap"
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         if: steps.need.outputs.apitools == '1'
 
       - name: Build + push apitools
         if: steps.need.outputs.apitools == '1'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: apps/apitools
           push: true
@@ -92,7 +92,7 @@ jobs:
   gate:
     needs: images
     runs-on: [self-hosted, portable, ssd]
-    timeout-minutes: 145   # 100 for the job + up to 45 that ops/prejob_waitfree.sh may hold it (memory, heat, a fresh boot)
+    timeout-minutes: 145   # 100 for the job + up to 45 that apps/ci-runner/prejob.sh may hold it (memory, heat, a fresh boot)
     env:
       EXPECTED_DOCS: "138"
       EXPECTED_VALUES: "527"
@@ -102,14 +102,14 @@ jobs:
       APITOOLS_HOST: ${{ vars.INDOX_E2E_RUNNER != '' && 'dind' || '127.0.0.1' }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Reset docker state (persistent-runner fresh-machine semantics)
         run: |
           docker rm -f apitools-gate 2>/dev/null || true
 
       - name: Login GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -151,7 +151,7 @@ jobs:
 
       - name: Upload gate log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: local-hebrew-doc-ex-log
           path: gate-output.log

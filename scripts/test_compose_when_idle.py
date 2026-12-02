@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """test_compose_when_idle.py — an `up` never recreates an app at work under its people (DGO-2129).
 
-On 2026-11-19 the HP's follow took dgo-stable, and its `bbox run` recreated bina-claude-desktop-hp at 18:39Z with
+On 2026-11-19 the HP's follow took dgo-stable, and its `dgo run` recreated bina-claude-desktop-hp at 18:39Z with
 every agent session of the office in it. An app that hosts such work says `"recreate": "when-idle"` in its app.json,
 and its hooks/busy says when it is at work (exit 0 and a line; exit 1 when idle).
 
@@ -63,13 +63,13 @@ set -uo pipefail
 say() { echo "[bbox] $*"; }; warn() { echo "[bbox] warn: $*"; }; die() { echo "die: $*"; exit 1; }
 cy=; cr=; c0=; BBOX_COMPOSE=/bin/true
 _dcx_exec_direct() { return 1; }; export_host_tz() { :; }; export_cert_resolver() { :; }
-compose_is_recreate() { return 1; }; ccr_clamp_nofile() { :; }; bbox_assert_engine_socket() { :; }
+compose_is_recreate() { return 1; }; ccr_clamp_nofile() { :; }; dgo_assert_engine_socket() { :; }
 deploy_ledger_gate() { return 0; }; compose_admit() { return 0; }
 compose_is_up() { local a; for a in "$@"; do case "$a" in up) return 0 ;; -*) ;; *) return 1 ;; esac; done; return 1; }
 filemount_refresh() { echo "$*" >> "$T/fm"; }; netns_rejoin() { :; }; cpu_caps_apply() { :; }; deploy_ledger_record() { :; }
 # run from the host, as follow is: the self guard (a command that would replace its own container) does not apply. This
 # test is often run from inside an agent's container, the very Claude Desktop it is about.
-bbox_self_service() { return 1; }
+dgo_self_service() { return 1; }
 docker() { [ "$1 $2" = "inspect -f" ] && cat "$T/start.$4" 2>/dev/null; return 0; }
 # compose: the services, the running ones, each one's container (an up makes a new one, a restart a new start), and
 # what was run

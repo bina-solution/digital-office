@@ -5,7 +5,7 @@
 
 G9 enforces "a base app may never name a layer-3 app" across platform-base/. It never looked at
 LAYER 0 — bbox, scripts/lib.sh, scripts/dc — and that is precisely where the layering broke worst
-and longest. bbox carried ensure_portainer_password (one gallery app's admin secret, minted on every
+and longest. dgo carried ensure_portainer_password (one gallery app's admin secret, minted on every
 run even though the app ships disabled), ensure_acme_perms (traefik's acme.json mode), and lib.sh
 carried ccr_warn_browser42, an entire function keyed to one layer-3 app id, in the library every
 entry point sources. G9 passed throughout, because it was not looking. A gate that cannot see the
@@ -30,24 +30,24 @@ throughout. That is the same failure mode the file opens with, one level in.
 
   1. The token set was LAYER 3 ONLY. It came from G9's layer3_tokens(), which reads apps/ and
      nothing else, because G9's rule is "platform-base may not name apps/". Inheriting that scope
-     turned G31's question into "does bbox name an INSTALLABLE app?" when the invariant is "bbox
+     turned G31's question into "does dgo name an INSTALLABLE app?" when the invariant is "bbox
      names NO app". So ensure_glitchtip_provisioned() — 19 lines in bbox, plus a dedicated
      four-service `dc up --wait` phase and a fallback re-run — was invisible, because glitchtip
      lives in platform-base. Enforcing the layering for gallery apps and not for core ones is
      precisely the blind spot G9 had before G31 existed. The tokens now come from apps/ AND
      platform-base/ (see app_tokens).
 
-  2. Heredoc bodies were exempt WHOLESALE. `bbox help` hardcoded `indox reset|demo|sync|test` and
+  2. Heredoc bodies were exempt WHOLESALE. `dgo help` hardcoded `indox reset|demo|sync|test` and
      `b42 dump|load|list`, and passed. The exemption's premise was "the menu necessarily names
      every command group" — which stopped being true when app_help_block() started GENERATING that
-     section from <root>/<id>/hooks/*. No app verb is typed into bbox any more, so a verb in a
+     section from <root>/<id>/hooks/*. No app verb is typed into dgo any more, so a verb in a
      heredoc is once again a real finding, and it is the finding that matters most: help text
      enumerating one app's verbs means adding an app requires editing the CLI, which IS the defect.
 
-WHAT A HEREDOC LINE MEANS NOW. `bbox help` is columnar — `<command>   <description>`. Every
+WHAT A HEREDOC LINE MEANS NOW. `dgo help` is columnar — `<command>   <description>`. Every
 instance of the bug was in the COMMAND column, never the description, so only the command column is
-scanned: everything up to the first run of two or more spaces. `bbox indox test   run the suites`
-fails; the one surviving hit in the tree, `bbox baseline   …→ci-verify→indox test→any-concurrency`,
+scanned: everything up to the first run of two or more spaces. `dgo indox test   run the suites`
+fails; the one surviving hit in the tree, `dgo baseline   …→ci-verify→indox test→any-concurrency`,
 is an English sentence in the description column saying what the baseline pipeline does, and stays
 legal. A heredoc line with no column break is a bare command or plain code, and is scanned whole.
 The `n8n` headings in that same heredoc are safe for a different reason: names of four characters
@@ -81,14 +81,14 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 #: implementation, so it is layer 0 by the same argument as the rest — and the two apps it speaks to
 #: (the link plane and the credential plane) are addressed the way this gate allows, by their own
 #: manifests' paths, with every endpoint read out of them.
-LAYER0 = ["bbox", "scripts/lib.sh", "scripts/dc", "scripts/onboarding", "scripts/remote.py",
+LAYER0 = ["dgo", "scripts/lib.sh", "scripts/dc", "scripts/onboarding", "scripts/remote.py",
           "scripts/apparmor-host.sh"]
 
 # Known debt: (file, substring identifying the line, task id in the release plan).
 #
 # It was EMPTY until 2026-11-10 (the entries below, each a WORD and not an app's knowledge), and empty is the
 # point of the ratchet rather than an accident of it. The last two entries before those
-# were the same remaining item — authentik's cold-start special-casing in `bbox run`: a head start
+# were the same remaining item — authentik's cold-start special-casing in `dgo run`: a head start
 # for its own four services, and a probe of its own postgres volume to choose the wait timeout.
 # Both moved into platform-base/authentik/hooks/prepare under G2.3, where the app starts what it
 # owns and waits on its own SSO sentinel, so layer 0 now carries no app-specific bring-up logic at
@@ -102,10 +102,10 @@ LAYER0 = ["bbox", "scripts/lib.sh", "scripts/dc", "scripts/onboarding", "scripts
 # Docker's containers by that word; `documents` is apps/documents (DGO-1630), and the backup's help says what
 # INDOX holds; `storage` is supabase's service, and Playwright's `storage_state` is not it. DGO-1754 closes
 # them (a name, or a rule that tells a word from an app) and deletes these lines.
-# 2026-11-10, batch 34: a fourth — `signal` is apps/signal (Signal Desktop, DGO-1264), and `bbox apparmor`'s help says
+# 2026-11-10, batch 34: a fourth — `signal` is apps/signal (Signal Desktop, DGO-1264), and `dgo apparmor`'s help says
 # what a stacked profile stops (processes that cannot signal each other). The same word, the same item.
 DEBT = [
-    ("bbox", "so a container's processes cannot signal each", "DGO-1754"),
+    ("dgo", "so a container's processes cannot signal each", "DGO-1754"),
     # …and hp-dgo's AppArmor probe (DGO-1604) keeps the signal it measured in a variable named `signal`
     ("scripts/apparmor-host.sh", "local out label label_ signal verdict", "DGO-1754"),
     ("scripts/apparmor-host.sh", '[ -n "${signal}" ] || signal="unknown"', "DGO-1754"),
@@ -113,22 +113,22 @@ DEBT = [
     ("scripts/apparmor-host.sh", "local label signal verdict raw reason", "DGO-1754"),
     ("scripts/apparmor-host.sh", 'signal="$(pick "${f}" signal)"', "DGO-1754"),
     ("scripts/apparmor-host.sh", 'case "${signal}" in', "DGO-1754"),
-    ("bbox", "foreign_containers", "DGO-1754"),
-    ("bbox", "remove just these containers", "DGO-1754"),
-    ("bbox", "stale_containers", "DGO-1754"),
-    ("bbox", "n8n workflows+credentials, documents, auth users", "DGO-1754"),
-    ("bbox", "storage_state for", "DGO-1754"),
+    ("dgo", "foreign_containers", "DGO-1754"),
+    ("dgo", "remove just these containers", "DGO-1754"),
+    ("dgo", "stale_containers", "DGO-1754"),
+    ("dgo", "n8n workflows+credentials, documents, auth users", "DGO-1754"),
+    ("dgo", "storage_state for", "DGO-1754"),
     ("scripts/lib.sh", "containers cannot be handed a socket", "DGO-1754"),
     ("scripts/lib.sh", "stale_containers() {", "DGO-1754"),
     ("scripts/lib.sh", "foreign_containers() {", "DGO-1754"),
     ("scripts/remote.py", "which containers are attached", "DGO-1754"),
-    # [2026-11-10] hp-dgo 7872dbd4 (taken in batch 33, DGO-969): `bbox status` called image_drift, shared_hosts and
+    # [2026-11-10] hp-dgo 7872dbd4 (taken in batch 33, DGO-969): `dgo status` called image_drift, shared_hosts and
     # shared_names, which lib.sh never defined; hp defined them. `_dbx_containers` is Docker's word again (DGO-1754),
     # and «the terminal» in remote.py's docstring is the word, not hp's `terminal` app.
     ("scripts/lib.sh", "_dbx_containers", "DGO-1754"),
     ("scripts/remote.py", "This CLI is the fourth face — the terminal and the agent", "DGO-1754"),
     # …but shared_hosts reads the EDGE's own knowledge (its service name, traefik.enable, its router rules) in layer 0:
-    # real debt. DGO-1766 moves it into the edge app's own hook, which bbox status runs generically.
+    # real debt. DGO-1766 moves it into the edge app's own hook, which dgo status runs generically.
     ("scripts/lib.sh", 'EDGE = re.compile(r"^traefik(-[A-Za-z0-9_]+)?$")', "DGO-1766"),
     ("scripts/lib.sh", 'if svc == "traefik" or EDGE.match(name):', "DGO-1766"),
     ("scripts/lib.sh", 'if str(labels.get("traefik.enable", "true")).strip().lower() == "false":', "DGO-1766"),
@@ -145,7 +145,7 @@ def app_tokens(aliases=None):
 
     The >4-character filter is G9's too, and it is load-bearing here in a way it is not there:
     layer 0 is prose-heavy (a whole help screen), and three- and four-letter ids collide with
-    English constantly. It is why `n8n` and `chat` are not tokens, and therefore why `bbox help`
+    English constantly. It is why `n8n` and `chat` are not tokens, and therefore why `dgo help`
     may keep its `n8n` section heading. A gate that fired on that word would be off within a week.
 
     A WORD IS NOT A NAME, and the length filter does not save it. An id that is an everyday English
@@ -157,7 +157,7 @@ def app_tokens(aliases=None):
     took the count back to the one known red below.
 
     `cli.alias` is the one thing exempt from that filter, and it has to be: browser42's alias is
-    `b42`, three characters, and `b42 dump|load|list` is HALF of what `bbox help` hardcoded. Catch
+    `b42`, three characters, and `b42 dump|load|list` is HALF of what `dgo help` hardcoded. Catch
     `browser42` but not `b42` and blind spot 2 is only half closed — the gate would have passed the
     exact text it exists to reject. An alias is safe to take unfiltered where a short id is not,
     because it is a token the CLI deliberately reserves rather than a name that happens to be
@@ -179,7 +179,7 @@ def app_tokens(aliases=None):
             # [2026-08-23] Aliases are collected SEPARATELY and matched only in verb
             # position (see alias_pat in scan). They cannot take the length rule that
             # guards ids: `b42` is three characters and the self-test requires it to be
-            # caught in `bbox b42 dump|load|list`. But matched bare they are worse than
+            # caught in `dgo b42 dump|load|list`. But matched bare they are worse than
             # short ids -- data-management's alias is `data`, so every `data = ...` in
             # layer-0 tooling read as a layer-3 reference. Position is the thing that
             # separates the two, not length.
@@ -238,8 +238,9 @@ def scan(overrides=None):
                      + r")(?![a-zA-Z0-9-])")
     # A whole-line heading: colour on, words, colour off. Nothing else on the line.
     HEADING = re.compile(r"^\$\{c\d+\}[^$]*\$\{c0\}$")
-    # An alias is a VERB, so it only counts where a verb goes: right after `bbox`.
-    alias_pat = re.compile(r"(?<![a-zA-Z0-9-])bbox\s+("
+    # An alias is a VERB, so it only counts where a verb goes: right after the command — `dgo`, or `bbox`, its name
+    # before 0.4 and its alias until cli-108 (DGO-2484).
+    alias_pat = re.compile(r"(?<![a-zA-Z0-9-])(?:dgo|bbox)\s+("
                            + "|".join(sorted(map(re.escape, aliases), key=len, reverse=True))
                            + r")(?![a-zA-Z0-9-])") if aliases else None
     heredoc_open = re.compile(r"<<-?\s*(['\"]?)(\w+)\1\s*$")
@@ -268,8 +269,8 @@ def scan(overrides=None):
                     term = None
                     continue
                 # A heredoc body is TEXT handed to a command, not shell code — but it used to be
-                # skipped ENTIRELY, and that is how `bbox help` came to hardcode one app's verbs
-                # (blind spot 2). Scan the COMMAND column only: `bbox indox test` is a verb someone
+                # skipped ENTIRELY, and that is how `dgo help` came to hardcode one app's verbs
+                # (blind spot 2). Scan the COMMAND column only: `dgo indox test` is a verb someone
                 # has to hand-edit when the app changes, while the description beside it is English.
                 code = column_break.split(s, 1)[0]
             else:
@@ -328,7 +329,7 @@ def unexecutable_hooks():
     This is the other half of the same invariant: moving an app's bootstrap into <id>/hooks/<verb>
     only works if the file actually runs. Seven hooks were committed 100644 — including the
     traefik and portainer `prepare` hooks written to REPLACE ensure_acme_perms and
-    ensure_portainer_password. The logic moved out of bbox into files that never executed, so
+    ensure_portainer_password. The logic moved out of dgo into files that never executed, so
     traefik's acme.json never got its 0600 and nothing said a word.
 
     It hid because of where the work was done: on WSL over /mnt/c, every file stats as 755, so
@@ -344,7 +345,7 @@ def unexecutable_hooks():
             rel = parts[3].strip()
             # A hooks/ directory holds two kinds of file, and only one of them is a hook.
             # `platform-base/data-management/hooks/_client.py` is a shared module its siblings
-            # import ("Shared transport for the `bbox data` verbs"); run_app_hooks would only
+            # import ("Shared transport for the `dgo data` verbs"); run_app_hooks would only
             # ever exec it for a verb literally named `_client.py`, which cannot happen. Marking
             # it +x to satisfy this gate would be a lie about what it is.
             #
@@ -373,18 +374,18 @@ SELF_TEST = [
     ("a BASE app's provisioning function", '  ensure_glitchtip_provisioned() {', True),
     ("a BASE app's own services, started by name",
                                            '  dc up -d glitchtip-worker glitchtip-migrate', True),
-    # Blind spot 2. The first is the shape `bbox help` used to carry (`indox reset|demo|sync|test`);
+    # Blind spot 2. The first is the shape `dgo help` used to carry (`indox reset|demo|sync|test`);
     # the second is the line still in it, which describes a pipeline rather than offering a verb.
     ("an app verb in a help heredoc",
-     '  cat <<EOF\n  bbox glitchtip provision      set up error tracking\n  EOF', True),
+     '  cat <<EOF\n  dgo glitchtip provision      set up error tracking\n  EOF', True),
     ("an app's ALIAS verb in a help heredoc",
-     '  cat <<EOF\n  bbox b42 dump|load|list       browser42 state\n  EOF', True),
+     '  cat <<EOF\n  dgo b42 dump|load|list       browser42 state\n  EOF', True),
     ("a heredoc description column naming what a pipeline runs",
-     '  cat <<EOF\n  bbox baseline      reset→build→up→indox test→ui-map→scorecard\n  EOF', False),
+     '  cat <<EOF\n  dgo baseline      reset→build→up→indox test→ui-map→scorecard\n  EOF', False),
     ("dispatch into the app's own tree",   '  bash "${REPO_ROOT}/apps/indox/hooks/test" "$@"', False),
     ("dispatch into a BASE app's own tree",
                                            '  run_hook "platform-base/glitchtip/hooks/prepare"', False),
-    ("an error message naming a group",    '  die "bbox indox: unknown subcommand"', False),
+    ("an error message naming a group",    '  die "dgo indox: unknown subcommand"', False),
     ("a case label routing a group",       '  indox) shift; indox_cmd "$@" ;;', False),
     ("a comment discussing an app",        '  # portainer used to be bootstrapped here', False),
     ("a trailing comment discussing an app",
@@ -400,10 +401,10 @@ SELF_TEST = [
 
 
 def self_test():
-    base = (REPO / "bbox").read_text(encoding="utf-8")
+    base = (REPO / "dgo").read_text(encoding="utf-8")
     bad = 0
     for label, snippet, should_catch in SELF_TEST:
-        found, _ = scan({"bbox": base + "\n" + snippet + "\n"})
+        found, _ = scan({"dgo": base + "\n" + snippet + "\n"})
         planted = {l.strip()[:110] for l in snippet.splitlines() if l.strip()}
         caught = any(text in planted for _, _, text, _ in found)
         if caught != should_catch:
@@ -459,7 +460,7 @@ def main():
             print(f"    {rel}:{i}  names '{app}'")
             print(f"        {s}")
         print("\n  The CLI must not carry an app's knowledge. Move it to")
-        print("  <root>/<id>/hooks/<verb> and let bbox invoke it generically (run_app_hooks),")
+        print("  <root>/<id>/hooks/<verb> and let dgo invoke it generically (run_app_hooks),")
         print("  or address the app's own directory instead of restating what it knows.")
         return 1
 

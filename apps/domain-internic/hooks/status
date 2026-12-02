@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: status — is the office browser signed in to InterNIC, is the credential there, which writes are the office's own:  ./bbox domain-internic status
+#: status — is the office browser signed in to InterNIC, is the credential there, which writes are the office's own:  ./dgo domain-internic status
 # Pipes the app's own CLI (apps/domain-internic/cli.py) into its container, or — on an office that does not
 # run it — into the credential plane's container, at the linked office's door (../where.sh).
 set -uo pipefail

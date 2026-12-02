@@ -224,7 +224,7 @@ def _step_preflight(office: dict, app: str, ctx: dict, emit) -> dict:
     if not ctx["prior_enabled"] and not ctx.get("allow_disabled"):
         raise MoveFailed(
             f"{app} אינה מופעלת בלשכה הזאת — אין מה להעביר, וההעברה תפעיל אותה ביעד",
-            f"הפעל אותה קודם (bbox apps enable {app}) או בחר אפליקציה אחרת. "
+            f"הפעל אותה קודם (dgo apps enable {app}) או בחר אפליקציה אחרת. "
             f"לעקיפה מודעת: allow_disabled=true.")
     # ── decision 11: both offices on the SAME commit, or no move ────────────────
     # The app's containers on the far side are built from the commit that office has checked out. Two
@@ -251,7 +251,7 @@ def _step_preflight(office: dict, app: str, ctx: dict, emit) -> dict:
         raise MoveFailed(
             f"האפליקציה עצמה {differs} בין הלשכות: {app_dir} בקומיט {declared[:12]} מול "
             f"{home_commit[:12]} בבית — ההעברה תעביר נתונים לאפליקציה אחרת",
-            f"הבא את {office['id']} לאותו קומיט (bbox dgo converge {office['id']} "
+            f"הבא את {office['id']} לאותו קומיט (dgo link converge {office['id']} "
             f"source.commit={home_commit[:12]}) והרץ שוב. לעקיפה מודעת: allow_mismatch=true.")
 
     dirty = _dirty_app_files(app, ctx.get("dirty_paths"))
@@ -624,7 +624,7 @@ def plan(office: dict, apps: list[str] | None = None) -> dict:
             "not_included": ["dgo_identity (dgo-extend)", "הכספת (connections)",
                              "הזיהוי וה-SSO (authentik)", "מסדי הנתונים של אפליקציות בלי volume מוצהר"],
             "note": "זהו תכנון בלבד. הרצה: POST /api/office/<oid>/move לכל אפליקציה; "
-                    "פקודה אחת לכל הלשכה טרם ממומשת (ראה ai/context/moving-an-office.md)."}
+                    "פקודה אחת לכל הלשכה טרם ממומשת (ראה context/dgo/moving-an-office.md)."}
 
 
 # ── the job ─────────────────────────────────────────────────────────────────────

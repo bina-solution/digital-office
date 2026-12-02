@@ -1,6 +1,6 @@
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
 WORKDIR /app
-RUN pip install --no-cache-dir flask==3.0.* requests==2.31.* gunicorn==23.0.* sentry-sdk
+RUN pip install --no-cache-dir flask==3.0.* requests==2.31.* gunicorn==23.0.* "sentry-sdk>=2,<3"
 COPY app.py fill_bff.py errors_he.py ./
 COPY static ./static
 EXPOSE 8000

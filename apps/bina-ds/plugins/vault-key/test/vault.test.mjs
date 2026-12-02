@@ -92,6 +92,47 @@ test('concurrent reads share one lease', async () => {
   assert.deepEqual(calls, ['deepseek-key'])
 })
 
+test('a failed lease is not remembered: the next read asks again', async () => {
+  // DGO-2758: one 500 from the broker was served from memory to all five retries of a turn
+  const { vault, calls } = source((_, n) => (n === 1 ? { ok: false, reason: 'HTTP 500' } : { ok: true, env: { DEEPSEEK_API_KEY: 'sk-1' } }))
+  await assert.rejects(() => vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), /HTTP 500/u)
+  assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1')
+  assert.deepEqual(calls, ['deepseek-key', 'deepseek-key'])
+  vault.forget('deepseek-key')
+})
+
+test('a grant with no value in it is not kept: the next read asks again', async () => {
+  // DGO-2758, 17:27:25Z: the broker answered 200 with an empty connection, and the kept grant read as «no API key»
+  const { vault, calls } = source((_, n) => (n === 1 ? { ok: true, env: {} } : { ok: true, env: { DEEPSEEK_API_KEY: 'sk-1' } }))
+  assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), undefined)
+  assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1')
+  assert.deepEqual(calls, ['deepseek-key', 'deepseek-key'])
+  vault.forget('deepseek-key')
+})
+
+test('a kept lease is renewed in the background, before a request needs it', async () => {
+  const { vault, calls } = source((_, n) => ({ ok: true, env: { DEEPSEEK_API_KEY: `sk-${n}` } }), { cacheSeconds: 0.04 })
+  assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1')
+  await new Promise((resolve) => setTimeout(resolve, 30))   // past half its life: the renewal ran
+  assert.deepEqual(calls, ['deepseek-key', 'deepseek-key'])
+  assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-2', 'served from the renewal, not asked again')
+  vault.forget('deepseek-key')
+})
+
+test('a forgotten lease is asked again, and an ask begun before it is not kept', async () => {
+  let release
+  const { vault, calls } = source((_, n) => (n === 2 ? new Promise((r) => { release = () => r({ ok: true, env: { DEEPSEEK_API_KEY: 'sk-old' } }) }) : { ok: true, env: { DEEPSEEK_API_KEY: `sk-${n}` } }))
+  assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-1')
+  vault.forget('deepseek-key')
+  const slow = vault.secret('DEEPSEEK_API_KEY', 'deepseek-key')        // ask 2, still on its way…
+  vault.forget('deepseek-key')                                            // …when the key sheet saves a new key
+  assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-3')
+  release()
+  assert.equal(await slow, 'sk-old')
+  assert.equal(await vault.secret('DEEPSEEK_API_KEY', 'deepseek-key'), 'sk-3', 'the older answer did not replace the new one')
+  assert.deepEqual(calls, ['deepseek-key', 'deepseek-key', 'deepseek-key'])
+  vault.forget('deepseek-key')
+})
 
 test('a fill-me-in value is not a key', () => {
   assert.equal(secretFrom({ DEEPSEEK_API_KEY: 'sk-your-deepseek-api-key' }, 'DEEPSEEK_API_KEY'), undefined)

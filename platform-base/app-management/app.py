@@ -124,7 +124,7 @@ def _app_lock(aid):
         return _APP_LOCKS.setdefault(aid, threading.Lock())
 
 # The catalog/install machinery is layer-1 MECHANISM and lives with the compiler, so the CLI
-# (`bbox app install`) and this control plane run the same code — not two implementations of
+# (`dgo app install`) and this control plane run the same code — not two implementations of
 # "install an app" that drift.
 sys.path.insert(0, os.path.join(REPO, "platform", "manager"))
 # ONE parser of a disposition. This module used to carry THREE inline copies (_dispo_of, the
@@ -263,9 +263,73 @@ def _services_of(manifest):
             with open(path, encoding="utf-8") as f:
                 doc = yaml.safe_load(f) or {}
             seen = _SERVICES[path] = ((st.st_mtime_ns, st.st_size), list((doc.get("services") or {}).keys()))
-        return list(seen[1])                 # the caller's own list: the remembered one is not handed out
+        # the caller's own list, and only what this office compiles: a service of a part it does not run is in no
+        # compose project here, and `scripts/dc up` naming one refuses every service it is given (DGO-2542)
+        off = _off_part_services(manifest)
+        return [s for s in seen[1] if s not in off]
     except Exception:
         return []
+
+
+_PARTS_OFF = {}    # .generated/parts.off -> ((mtime_ns, size), {part id})
+
+
+def _off_part_services(manifest) -> set:
+    """The services of the app's PARTS this office does not run (DGO-2542): the compiler lists those parts in
+    .generated/parts.off; none listed (or no file) is every part running."""
+    path = os.path.join(REPO, ".generated", "parts.off")
+    try:
+        st = os.stat(path)
+        seen = _PARTS_OFF.get(path)
+        if not seen or seen[0] != (st.st_mtime_ns, st.st_size):
+            with open(path, encoding="utf-8") as f:
+                seen = _PARTS_OFF[path] = ((st.st_mtime_ns, st.st_size), set(f.read().split()))
+        off = seen[1]
+    except OSError:
+        return set()
+    return {s for p in (manifest.get("parts") or []) if isinstance(p, dict) and p.get("id") in off
+            for s in (p.get("services") or []) if isinstance(s, str)}
+
+
+def _stop_off_parts(acted):
+    """Stop the running containers of every PART this office does not run now (.generated/parts.off, DGO-2542). A part
+    goes off with another app too — Meet switched off takes apitools' speech engine with it — and its services are in
+    no compose project any more, so a container of one still running is an orphan. Each stopped one is added to
+    `acted`; what could not be stopped is returned (a part's leftover never fails the change that made it one)."""
+    path = os.path.join(REPO, ".generated", "parts.off")
+    try:
+        with open(path, encoding="utf-8") as f:
+            off = set(f.read().split())
+    except OSError:
+        return []
+    if not off:
+        return []
+    svcs = [s for m in _load_manifests() for p in (m.get("parts") or [])
+            if isinstance(p, dict) and p.get("id") in off for s in (p.get("services") or []) if isinstance(s, str)]
+    errs = []
+    try:
+        found = _app_containers(svcs) if svcs and docker_sdk is not None else []
+    except Exception as e:                     # the engine not answering is no reason to fail the change itself
+        return [f"the containers of the parts this office does not run could not be listed: {e}"]
+    for c in found:
+        if c.status != "running":
+            continue
+        try:
+            c.stop(timeout=20); acted.append(c.name)
+        except Exception as e:
+            errs.append(f"docker stop {c.name}: {e}")
+    return errs
+
+
+def _compiled_compose(m):
+    """The compose file this office compiles for an app: the copy without the parts it does not run
+    (.generated/parts/<app>.yml, DGO-2542) when there is one, else the app's own. What an app asks of the machine and
+    of .env is read from it, so a part this office does not run is neither memory to find nor a key to make; an app
+    not compiled yet is read whole, which asks for more, never less."""
+    copy = os.path.join(REPO, ".generated", "parts", f"{m.get('id')}.yml")
+    if m.get("parts") and os.path.isfile(copy):
+        return copy
+    return os.path.join(m.get("_dir") or REPO, m.get("compose") or "")
 
 
 # ── live container state ────────────────────────────────────────────────────
@@ -631,7 +695,7 @@ def _env_value(name):
 
 def _herd_away():
     """{app: (office key, label)} for every app the herd runs on another office than this one (DGO-579) — read
-    through scripts/herd_enable_guard.py, the same reader `bbox apps enable` asks, from the repo this container
+    through scripts/herd_enable_guard.py, the same reader `dgo apps enable` asks, from the repo this container
     mounts. {} when this office is not one of the herd's, when it says another herd (DGO_HERD), or when the checkout
     has no guard: nothing is then refused, and the catalog says nothing.
 
@@ -702,6 +766,10 @@ def _catalog():
         # else opens its own host in a new tab. This is what lets the apps screen also be a launcher,
         # so the console's separate #/m/apps grid is redundant.
         host = r_ui.get("host")
+        # …and nothing, when that screen is a PART this office does not run (DGO-2542): supabase's tile is its
+        # Studio's, which a new office runs without — Open went to a host no router answers
+        if r_ui.get("service") in _off_part_services(m):
+            host = None
         launch = None
         if host:
             # `module.url` lets an app declare its own landing path. The schema always allowed it;
@@ -785,11 +853,11 @@ def _catalog():
 #
 # One change is, in order (`_apply`):
 #   1) the desired state (platform.state.yaml) — written by the compiler, the file's one writer,
-#   2) the compile (`reconcile.py render`) — so a later `bbox run` agrees with what was done here,
+#   2) the compile (`reconcile.py render`) — so a later `dgo run` agrees with what was done here,
 #   3) the containers — started or stopped over the socket when they exist; CREATED through
 #      scripts/dc when they do not (the repo is mounted at its host path so compose resolves the
 #      same build contexts and bind sources the CLI does),
-#   4) on enable, the rest of the bring-up `bbox run` gives an app: its `prepare` hook before (3),
+#   4) on enable, the rest of the bring-up `dgo run` gives an app: its `prepare` hook before (3),
 #      a wait until its containers answer, sign-in for a host it gates, then its `onboard` hook,
 #   5) its automations (n8n blueprints) in or out.
 # Nothing here needs a shell on the machine — which is what lets a linked office place an app on
@@ -869,7 +937,7 @@ def _install(aid):
     portainer its `--admin-password-file`, so a gallery-installed portainer booted into the
     unauthenticated "create initial admin" wizard.
 
-    appinstall.start_services() had it right and said why — "the same one `bbox run` uses, so an
+    appinstall.start_services() had it right and said why — "the same one `dgo run` uses, so an
     installed app is started exactly like every other app". Doing the same here also brings the
     control plane under gate G7; the docker-py path was outside it entirely.
 
@@ -935,11 +1003,11 @@ def _signin_refresh():
 
     A host that is declared and compiled is not yet a host a person can open: the sign-in layer
     keeps the set it loaded, and a new one answers 404 there until that app's `refresh` hook has
-    run (its header tells the whole story). `bbox run` runs it; this plane has to as well, or an app
+    run (its header tells the whole story). `dgo run` runs it; this plane has to as well, or an app
     switched on from the apps screen — or by a linked office — is up, healthy, and unreachable.
     Reached by the ROLE the app plays (`forward-auth`), never by its name, among the apps that RUN:
     an identity app pulled in only through the product's binding is as much the sign-in as an enabled
-    one, and a host switched on there went unserved until the next `bbox run` (DGO-999)."""
+    one, and a host switched on there went unserved until the next `dgo run` (DGO-999)."""
     pid = _capability_provider("forward-auth")
     m = _manifest(pid) if pid else None
     if not m:
@@ -992,7 +1060,7 @@ def _workflow_hooks():
 
 def _workflow_apps():
     """The apps whose n8n workflows THIS office holds, as the compiler lists them (`reconcile.py
-    blueprints`, the list `bbox n8n push` pushes): an app that runs here — enabled, or pulled in as a
+    blueprints`, the list `dgo n8n push` pushes): an app that runs here — enabled, or pulled in as a
     provider (DGO-1001) — unless its state row gives another office (`workflows: vps1`), and an app whose
     row says `workflows: here` although it runs in a linked office (DGO-945). (ids, None), or (None, why)
     when the compiler cannot answer — why is its ERROR line, as _hook_said reads a hook's."""
@@ -1063,10 +1131,10 @@ def reconcile_once():
 
     The control plane was entirely transition-driven: every mutation hung off an HTTP POST, so
     `_blueprint_apply` fired on enable/disable and never again. That is fine until actual state
-    changes underneath desired state — and it does. `bbox reset` wipes the volumes while
+    changes underneath desired state — and it does. `dgo reset` wipes the volumes while
     platform.state.yaml still says `enabled`, so n8n comes back EMPTY, every app reads as installed,
     and nothing anywhere notices: no transition happened, so no handler ran. Measured: 82 workflows
-    to 0, with `bbox status` still printing "blueprint clean" because that check only ever compared
+    to 0, with `dgo status` still printing "blueprint clean" because that check only ever compared
     git to git.
 
     A control plane converges desired to actual. This is that loop, made explicit and callable
@@ -1095,8 +1163,8 @@ def reconcile_once():
         dispo = _disposition(entry)   # third copy — same one parser
         if dispo != "enabled":
             # …BUT A DISABLED APP THAT IS STILL RUNNING IS NOT "MISSING", and this loop used to walk
-            # past it in silence: `bbox apps disable` writes the disposition and tells the operator to
-            # run `bbox run`, and the converge then said nothing about the containers that stayed up.
+            # past it in silence: `dgo apps disable` writes the disposition and tells the operator to
+            # run `dgo run`, and the converge then said nothing about the containers that stayed up.
             # Measured 2026-10-10 on hp-laptop: `supabase: {state: disabled, by: user}` with five
             # containers running for 26 hours, and the apps screen showing enabled=false, state=running.
             #
@@ -1104,14 +1172,14 @@ def reconcile_once():
             # removes or deactivates — and the same measurement is the reason: this office's state
             # file also declares `n8n: disabled` while its twelve n8n containers run, so a converge
             # that STOPPED what a disabled entry names would take the office's automations down on
-            # the next `bbox run`. Which of the two is the intent is a decision about this office's
+            # the next `dgo run`. Which of the two is the intent is a decision about this office's
             # own state (the owner's, and the subject of DGO-408), not something a sweep may decide.
             services = _services_of(m)
             up = [c for c in _app_containers(services) if c.status == "running"] if services else []
             report["skipped"].append({
                 "app": aid, "why": dispo,
                 **({"drift": f"{len(up)} container(s) still running while the state file says "
-                             f"{dispo}: `bbox apps enable {aid}` (or the apps screen) is what "
+                             f"{dispo}: `dgo apps enable {aid}` (or the apps screen) is what "
                              f"settles it"} if up else {})})
             continue
         report["checked"].append(aid)
@@ -1181,9 +1249,9 @@ def api_reconcile():
     return jsonify(ok=not rep["errors"], **rep), (200 if not rep["errors"] else 500)
 
 
-# ── the office's language (DGO-971, ai/context/platform-language.md) ──────────────────────────────
+# ── the office's language (DGO-971, context/dgo/platform-language.md) ──────────────────────────────
 # ONE variable for the whole office, and this is its write path for a screen: the console's /api/language
-# hands a POST here (the console is a layer-2 base app with no mount of the repo), and `bbox lang` does the
+# hands a POST here (the console is a layer-2 base app with no mount of the repo), and `dgo lang` does the
 # same from a terminal. The write is reconcile.py's (`lang`, set_language(): gate G33's one writer), then the
 # render, which rewrites .generated/registry/locale.json. No container is restarted: a language is a property
 # of the office, and every screen reads the file on its next request.
@@ -1240,11 +1308,11 @@ def api_language_set():
 def _run_hook(m, verb, timeout):
     """Run `<app dir>/hooks/<verb>` when the app ships one. None when it does not.
 
-    The same files `bbox run` and `bbox <app> <verb>` run — an app's bring-up is the app's own
+    The same files `dgo run` and `bbox <app> <verb>` run — an app's bring-up is the app's own
     business (`prepare` before its containers start, `onboard` once they answer), and this plane
     only decides WHEN. Best-effort like every caller of these hooks: a failed bootstrap is reported
     with its last words, never swallowed and never fatal to the lifecycle that called it."""
-    # An instance (DGO-1920) runs its TEMPLATE's hooks as itself, told who it is as bbox tells it — only when the
+    # An instance (DGO-1920) runs its TEMPLATE's hooks as itself, told who it is as dgo tells it — only when the
     # template says its code reads that (`multi_instance: true`): another's `uninstall` would clear the FIRST copy.
     of = m.get("instance_of")
     home = _manifest(of) if of else None
@@ -1463,7 +1531,7 @@ def _remove_store_folders(aid, m):
     """`uninstall --purge` of an app whose stores live in data/ (DGO-2019), store by store: a store another running
     container still reads is refused and named; otherwise its volume goes, and only once that is gone (or never was)
     its folder — so a purge that half-fails never leaves a volume full of data beside an empty folder, which the next
-    `bbox run` would move straight back. Only inside the app's own home, never through a symlinked home. When every
+    `dgo run` would move straight back. Only inside the app's own home, never through a symlinked home. When every
     store went, the data move's record of the app goes too (data/.moves/<app>/, its wait file, the copies set aside):
     a record left behind would read «moved» over an empty folder at the next install."""
     removed, failed, kept = [], [], []                 # kept: a store that did not go (its record stays with it)
@@ -1607,13 +1675,13 @@ def _frame_gate(aid, m, was_on, step):
 def _apply(aid, m, enable, step=lambda _name: None, patience=-1, restore=None):
     """One lifecycle change, start to finish. Returns (payload, http status).
 
-    ENABLING IS THE WHOLE BRING-UP of that app, in the order `bbox run` gives every app: the
+    ENABLING IS THE WHOLE BRING-UP of that app, in the order `dgo run` gives every app: the
     providers it cannot run without (started, or brought up when they have no container — DGO-1496), its
     `prepare` hook, its containers (created through scripts/dc when they do not exist), a wait until
     they answer, sign-in for its host, its `onboard` hook, its automations. It used to stop at
     "containers created", so an
     app installed from this screen — or by a linked office, through this API — was running and not
-    usable until somebody ran `bbox run` on the machine (measured 2026-10-05: the MacBook's agent
+    usable until somebody ran `dgo run` on the machine (measured 2026-10-05: the MacBook's agent
     could enable project-pln on hp-laptop over the link and could not bootstrap it, and asked the
     owner for SSH). A machine nobody can type on is exactly where this plane is the only hand.
 
@@ -1647,18 +1715,27 @@ def _apply(aid, m, enable, step=lambda _name: None, patience=-1, restore=None):
         # writes either form, so an entry already migrated to `{ state: ... }` is updated too
         if not _set_disposition(aid, "enabled" if enable else "disabled"):
             # the desired state did not change hands, so nothing after this may: containers started for an app
-            # the state file still calls disabled run until it is switched off (here or `bbox apps disable`) —
-            # `bbox run` starts what is on and stops nothing (`bbox status` names them as drift)
+            # the state file still calls disabled run until it is switched off (here or `dgo apps disable`) —
+            # `dgo run` starts what is on and stops nothing (`dgo status` names them as drift)
             return {"error": "the desired state could not be written (see this service's log)", "id": aid}, 500
         try:
             _render()
         except Exception as e:
             return {"error": f"recompile failed: {e}", "id": aid}, 500
+        # the app's services as THIS compile has them: the parts it does not run are known only once it is compiled
+        # (.generated/parts.off names the parts of compiled apps alone), and an enable that waited on the list taken
+        # before waited its whole allowance for services no compose project has (DGO-2542, the second reader). A
+        # switch-off finds every service of it: an app this compile left out has no part in parts.off any more.
+        services = _services_of(m)
+        # …and a part this compile switched off along with it (Meet's going takes apitools' speech engine) is stopped
+        # now: its container is in no compose project any more (DGO-2542, the third reader)
+        for e in _stop_off_parts(acted):
+            app.logger.warning("%s: %s", aid, e)
         if not enable:
             step("containers")
             # SWITCHED OFF IS NOT STOPPED when an enabled app requires this one. The compiler keeps a
             # required provider's services in the compiled office whatever its own line says (drive
-            # requires supabase's object store), and the next `bbox run` starts them again — so
+            # requires supabase's object store), and the next `dgo run` starts them again — so
             # stopping them here only broke the app that needs them until somebody ran it. The line is
             # written, the containers stay, and the answer says who keeps them.
             needed = _required_by(aid)
@@ -1671,12 +1748,12 @@ def _apply(aid, m, enable, step=lambda _name: None, patience=-1, restore=None):
                     return {"error": f"docker stop {c.name}: {e}", "id": aid}, 500
     finally:
         _LIFECYCLE.release()
-    # THE PROVIDERS FIRST, as `bbox run` and `bbox update` order them: an app whose provider is down
+    # THE PROVIDERS FIRST, as `dgo run` and `dgo update` order them: an app whose provider is down
     # cannot answer, and its own `prepare` may need it. A stopped one is started; one that has no
-    # container is brought up by the bring-up `bbox update` runs (DGO-1496, `_bring_up_providers`).
+    # container is brought up by the bring-up `dgo update` runs (DGO-1496, `_bring_up_providers`).
     # OUTSIDE the lock: a provider's bring-up is as long as its first start (its images, its wait, its
     # hooks), and holding the lock that long kept every other change out — a switch-off answered 409,
-    # `bbox run`'s converge timed out. `bbox update` brings a provider up with no lock at all. Before
+    # `dgo run`'s converge timed out. `dgo update` brings a provider up with no lock at all. Before
     # c49b19fb this step came after a healthy wait, so it never ran for exactly the app that needed it
     # (Exampleu, 2026-11-08: the wizard enabled drive, supabase had never been created, drive waited its
     # 600 s, and the job named nothing).
@@ -1690,7 +1767,7 @@ def _apply(aid, m, enable, step=lambda _name: None, patience=-1, restore=None):
             step("signin")
             hooks["signin"] = _signin_refresh()
         # its automations come with it, as the app's own come with the app below (`reconcile_once` imports
-        # what is missing only when `bbox run` asks it to) — the workflows THIS office holds, by the rule the
+        # what is missing only when `dgo run` asks it to) — the workflows THIS office holds, by the rule the
         # converge follows (`_workflow_apps`: a provider whose row gives them to another office keeps them there)
         # …not while the app is held: a provider's workflows may call the one that did not come up
         held_here = _workflow_apps()[0] if providers_up and not errs else None
@@ -1970,8 +2047,7 @@ def _app_need(m):
         return {"memory": res["memory"], "cpus": res.get("cpus") or 0}
     mem = cpus = 0.0
     try:
-        doc = yaml.safe_load(open(os.path.join(m.get("_dir") or REPO, m.get("compose") or ""),
-                                  encoding="utf-8")) or {}
+        doc = yaml.safe_load(open(_compiled_compose(m), encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError):
         return None
     for svc in (doc.get("services") or {}).values():
@@ -2040,7 +2116,8 @@ def api_archive(aid):
         return needed
 
     client = docker_sdk.from_env()
-    services = _services_of(m)
+    # a removal finds a container a part switched off earlier left behind too (DGO-2542)
+    services = _services_of(m) + sorted(_off_part_services(m))
     removed_c, removed_i, errs = [], [], []
     with _LIFECYCLE:
         _blueprint_apply(aid, False)          # automations follow the app out
@@ -2179,7 +2256,7 @@ def api_apply(aid):
     if not m:
         return jsonify(error="unknown app", id=aid), 404
     if m.get("_root") == "platform-base":
-        return jsonify(error="core platform app — it is applied by `bbox run`", id=aid), 403
+        return jsonify(error="core platform app — it is applied by `dgo run`", id=aid), 403
     if docker_sdk is None:
         return jsonify(error="docker socket unavailable"), 503
     if _disposition(_load_state().get(aid)) != "enabled":
@@ -2188,7 +2265,6 @@ def api_apply(aid):
     busy = _being_brought_up(aid)
     if busy:
         return busy
-    services = _services_of(m)
     if not _LIFECYCLE.acquire(timeout=BRINGUP_WAIT_S):
         return jsonify(error="another app is being brought up — try again when it is done", id=aid), 409
     try:
@@ -2196,6 +2272,11 @@ def api_apply(aid):
             _render()
         except Exception as e:
             return jsonify(error=f"recompile failed: {e}", id=aid), 500
+        # read after the compile: a service of a part it no longer runs is in no compose project, and `scripts/dc up`
+        # naming one refuses every service it is given (DGO-2542) — and such a part's container is stopped
+        services = _services_of(m)
+        for e in _stop_off_parts([]):
+            app.logger.warning("%s: %s", aid, e)
         failed = _compose_up(services) if services else None
     finally:
         _LIFECYCLE.release()
@@ -2232,7 +2313,7 @@ def _closure_services(aid):
 
 
 def _providers_of(aid):
-    """The providers this app pulls in, grouped as `bbox update` reads them (scripts/app-update-plan.py, the
+    """The providers this app pulls in, grouped as `dgo update` reads them (scripts/app-update-plan.py, the
     compiler's own resolution): [(root, app id, seconds its first start may take, [its services])], in dependency
     order. [] when the plan cannot be had — then nothing is brought up, and what has no container is only named."""
     try:
@@ -2254,7 +2335,7 @@ def _providers_of(aid):
 
 
 def _compiled_services():
-    """The services compose runs on THIS office (`scripts/dc config --services`), the question `bbox update` asks
+    """The services compose runs on THIS office (`scripts/dc config --services`), the question `dgo update` asks
     before it brings a provider up: a provider the plan names that runs on a linked office, or not at all, is not
     compiled here. None when compose cannot say — then no provider is brought up."""
     try:
@@ -2273,7 +2354,7 @@ PROVIDER_UP_SLACK = 3600
 
 
 def _provider_up(root, pid, seconds, services):
-    """Bring ONE provider up with scripts/provider-up.sh — the bring-up `bbox update` sources for a provider the
+    """Bring ONE provider up with scripts/provider-up.sh — the bring-up `dgo update` sources for a provider the
     checkout newly requires (DGO-1583): its prepare hook, these services alone (`--no-deps`), a wait as long as its
     first start may take, its onboard hook. What comes BEFORE differs by door: the update also builds its images
     from the checkout it applies and runs env-secrets first, which makes an empty key of an app that keeps no
@@ -2316,10 +2397,10 @@ def _bring_up_providers(aid, own, step):
 
     Every service of its hard closure that is not its own (the compiler's `services --for`), provider by provider in
     the plan's dependency order: a provider whose services all EXIST has its stopped ones STARTED — fast and safe
-    (c49b19fb); one with a service that has NO container is brought up with its own bring-up, the one `bbox update`
+    (c49b19fb); one with a service that has NO container is brought up with its own bring-up, the one `dgo update`
     runs (`_provider_up`), for its services that do not run (compose starts them in their own order; a sibling that
     runs is never recreated). The enable brings up MORE than the update does, and that is the point: the update
-    applies a checkout and brings up only what the checkout added (a provider taken down with `bbox stop` stays down
+    applies a checkout and brings up only what the checkout added (a provider taken down with `dgo stop` stays down
     there); switching an app on is the owner's ask that it RUN, which a provider it cannot answer without
     overrides — Exampleu's wizard enabled drive while supabase had never been created, and the enable could only
     name it. Not brought up, and named in `down`: a service the plan claims for no app (or no plan could be had),
@@ -2361,13 +2442,13 @@ def _bring_up_providers(aid, own, step):
             start(mine); done.update(mine)
             res["down"] += [s for s in mine if s in absent]
             continue
-        # its own keys first: `bbox run` and `bbox update` make an empty one (scripts/env-secrets.py) before they
+        # its own keys first: `dgo run` and `dgo update` make an empty one (scripts/env-secrets.py) before they
         # bring an app up; this plane runs as root and does not write the owner's .env, so it names them
         lacking = _empty_keys_of(_manifest(pid) or {})
         if lacking:
             done.update(mine)
             res["errs"].append(f"{pid}, which {aid} needs, has no value yet in this office's .env for "
-                               f"{', '.join(lacking)} — `bbox run` makes them (scripts/env-secrets.py, which "
+                               f"{', '.join(lacking)} — `dgo run` makes them (scripts/env-secrets.py, which "
                                f"names any it cannot); switch {aid} on again after it")
             res["down"] += not_up(mine)
             break
@@ -2431,7 +2512,7 @@ def _empty_keys_of(m):
     if not fname:
         return []
     try:
-        with open(os.path.join(m.get("_dir") or REPO, fname), encoding="utf-8") as f:
+        with open(_compiled_compose(m), encoding="utf-8") as f:
             names = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)(?![A-Z0-9_]|:?-)", f.read()))
         with open(os.path.join(REPO, ".env"), encoding="utf-8") as f:
             env = {}
@@ -2532,7 +2613,7 @@ def api_network_put():
             # COMPILED from this block, so the compile is part of the same act — exactly as
             # `PUT /api/remote` renders when a withdrawal has to take a tile away. Without it the
             # screen would report "applied" over a door that is still shut until somebody runs
-            # `bbox run`, which is the kind of lie this platform spends its comments on.
+            # `dgo run`, which is the kind of lie this platform spends its comments on.
             try:
                 _render()
                 rendered = True
@@ -2744,9 +2825,9 @@ def api_uninstall(aid):
             _render()   # drops the app from the compiled compose, SSO providers, tiles, DSNs
         except Exception as e:
             return jsonify(error=f"recompile failed: {e}"), 500
-        # stop + REMOVE the containers (uninstall, not just disable)
+        # stop + REMOVE the containers (uninstall, not just disable) — every service's, a part's switched off too
         removed_containers = []
-        for c in _app_containers(_services_of(m)):
+        for c in _app_containers(_services_of(m) + sorted(_off_part_services(m))):
             try:
                 c.remove(force=True); removed_containers.append(c.name)
             except Exception as e:

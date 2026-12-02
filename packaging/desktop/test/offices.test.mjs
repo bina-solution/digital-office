@@ -53,7 +53,7 @@ test('camera, microphone and the screen go to the office\'s meetings only', () =
 });
 
 test('a link that leaves the office goes to the system browser or mail, never to a file or a program', () => {
-  for (const u of ['https://example.com', 'http://example.com', 'mailto:person87@example.com', 'tel:+972500000000']) assert.ok(o.mayOpenOutside(u), u);
+  for (const u of ['https://example.com', 'http://example.com', 'mailto:person46@example.com', 'tel:+972500000000']) assert.ok(o.mayOpenOutside(u), u);
   for (const u of ['file:///C:/Windows/System32/calc.exe', 'smb://host/share', 'ms-msdt:/id', 'javascript:alert(1)', 'x']) {
     assert.ok(!o.mayOpenOutside(u), u);
   }
@@ -99,4 +99,14 @@ test('a probe tells an office from anything else', () => {
   assert.equal(o.readProbe(vps, { status: 404 }).kind, 'not-office');
   assert.equal(o.readProbe(vps, { status: 200, json: null }).kind, 'not-office');            // a page, not the record
   assert.equal(o.readProbe(vps, { status: 200, json: { hello: 1 } }).kind, 'not-office');
+});
+
+test("a sign-in's way back is this origin, compared whole — never a longer name or another port that starts the same", () => {
+  const at = (rd) => ({ status: 302, location: `http://auth.localhost/login?rd=${encodeURIComponent(rd)}` });
+  assert.equal(o.readProbe('http://console.localhost', at('http://console.localhost/api/office')).kind, 'signin');
+  assert.equal(o.readProbe('http://console.localhost:8080', at('http://console.localhost:8080/api/office')).kind, 'signin');
+  assert.equal(o.readProbe('http://console.localhost', at('http://console.localhost:8080/api/office')).kind, 'not-office');
+  assert.equal(o.readProbe('http://console.localhost', at('http://console.localhost.example.com/')).kind, 'not-office');
+  assert.equal(o.readProbe('https://console.example.co.il', at('https://console.example.co.il.evil.example/x')).kind, 'not-office');
+  assert.equal(o.readProbe('http://console.localhost', at('/api/office')).kind, 'not-office');   // no origin of its own
 });

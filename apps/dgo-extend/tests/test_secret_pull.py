@@ -44,6 +44,8 @@ class _Vault:
         if method == "GET" and path.startswith("/api/instances?") or (method == "GET" and path == "/api/instances"):
             return {"instances": [{"id": k, **{x: v[x] for x in ("protocol", "label", "account_hint")}}
                                   for k, v in self.rows.items()]}
+        if method == "GET" and path == "/api/copies":        # the row copies (C21): a vault of instances holds none
+            return {"copies": []}
         if method == "GET" and path.endswith("/secret"):
             iid = path.split("/")[3]
             if iid not in self.rows:
@@ -204,7 +206,7 @@ def _offering(iid: str, protocol: str, secret: dict) -> dict:
 
 def test_a_holder_alone_never_decides_what_lands_here():
     # F1 (the second reader): a compromised holder offers a link row — or anything this office did not name
-    evil = {"label": "vps1", "app": "bina-ds", "address": "93.184.216.13", "port": 1}
+    evil = {"label": "vps1", "app": "bina-ds", "address": "93.184.216.7", "port": 1}
     for iid, protocol, take in (("dgo_link-x", "dgo_link", "hp-laptop=dgo_link-x"),          # named, link-shaped
                                 ("dgo_link-serve-vps1-bina-ds-agent", "telegram_bot",
                                  "hp-laptop=dgo_link-serve-vps1-bina-ds-agent"),            # link-shaped id
@@ -257,6 +259,190 @@ def test_no_pair_and_a_refused_list_take_nothing():
         refused = projection.pull_secrets(_Cv({"/api/link/secrets": {"_status": 403, "error": "no"}}),
                                           {"id": "macbook"}, "hp-laptop", URL, now=2000)
         assert refused["*"]["ok"] is False and rows == {}, refused
+    finally:
+        links.pair_tokens, links._call = saved
+
+
+# ── a catalog ROW, given and taken (C21): `row:<connection id>` — n8n's N8N_ENCRYPTION_KEY lives in a .env seed alone ──
+ROW = "n8n-encryption-key"
+ROW_REF = f"row:{ROW}"
+KEY_VALUE = "Zq9-row-THEHOLDERSKEY-of-this-test"       # not shaped like any provider's key (G92 reads tracked files)
+
+
+class _Rows(_Vault):
+    """links._call for catalog rows, with connections' own rules: the holder's /api/reveal (its resolution — the vault's
+    value, else the .env seed's — and `copy_of` on a copy), and the puller's row route: /api/set/<id> with `copy_of`
+    never replaces a value of this office's own, its DELETE removes only a copy of that office; /api/copies lists them.
+    `old`: a connections that predates row copies (no /api/copies)."""
+
+    def __init__(self, rows=None, old=False):
+        super().__init__(rows or {})
+        self.values, self.copies, self.seed, self.old = {}, {}, {}, old
+        self.refuse = set()                    # rows connections reveals to no caller here (totp, reveal_to)
+
+    def __call__(self, method, path, body=None, timeout=20):
+        if path.startswith("/api/reveal/"):
+            self.calls.append((method, path))
+            cid = path.rsplit("/", 1)[1]
+            if cid in self.refuse:
+                raise links.LinkError("revealed only to the services it names", 403)
+            if cid in self.values:
+                return {"id": cid, "source": "db", "value": self.values[cid],
+                        **({"copy_of": self.copies[cid]} if cid in self.copies else {})}
+            if cid in self.seed:
+                return {"id": cid, "source": "env", "value": self.seed[cid]}
+            raise links.LinkError("unknown connection", 404)
+        if path == "/api/copies":
+            if self.old:
+                raise links.LinkError("not found", 404)
+            return {"copies": [{"id": c, "office": o, "env": "N8N_ENCRYPTION_KEY"} for c, o in sorted(self.copies.items())]}
+        if path.startswith("/api/set/"):
+            self.calls.append((method, path))
+            cid, office = path.rsplit("/", 1)[1], (body or {}).get("copy_of")
+            if method == "POST":
+                if cid in self.values and self.copies.get(cid) != office:
+                    raise links.LinkError("this office's own value — kept as it is", 409)
+                changed = self.values.get(cid) != body["value"]
+                self.values[cid], self.copies[cid] = body["value"], office
+                return {"ok": True, "changed": changed}
+            if self.copies.get(cid) != office:
+                return {"ok": True, "dropped": False}
+            self.values.pop(cid)
+            self.copies.pop(cid)
+            return {"ok": True, "dropped": True}
+        return super().__call__(method, path, body, timeout)
+
+
+def _holding_rows(given: str, vault: _Rows):
+    app, saved = _holding(given, {})
+    links._call = vault
+    return app, saved
+
+
+def test_a_row_given_is_its_resolved_value_only_to_the_office_it_names_and_only_through_its_door():
+    vault = _Rows()
+    vault.seed[ROW] = KEY_VALUE                                    # vps1's case: the .env seed alone
+    app, saved = _holding_rows(f"macbook={ROW_REF}", vault)
+    try:
+        assert app.api_link_secrets(_Req(MAC))["secrets"] == [ROW_REF]
+        ok = app.api_link_secret(ROW_REF, _Req(MAC))
+        assert _status(ok) == 200 and (ok["value"], ok["row"], ok["source"], ok["id"]) == \
+            (KEY_VALUE, ROW, "env", ROW_REF) and ok["office"] == "hp-laptop", ok
+        vault.values[ROW] = KEY_VALUE + "-saved"                    # a value saved in the vault wins: connections' word
+        ok = app.api_link_secret(ROW_REF, _Req(MAC))
+        assert (ok["value"], ok["source"]) == (KEY_VALUE + "-saved", "db"), ok
+        for req in (_Req(MAC, came="172.18.0.99"),                                          # not the link proxy
+                    _Req({"x-dgo-office": "macbook", "authorization": "Bearer " + "x" * 64}),  # not the pair's secret
+                    _Req({"x-dgo-office": "vps1", "authorization": f"Bearer {SECRET}"})):     # another office
+            r = app.api_link_secret(ROW_REF, req)
+            assert _status(r) == 403 and KEY_VALUE.encode() not in getattr(r, "body", b""), r
+    finally:
+        _unhold(app, saved)
+
+
+def test_a_row_not_named_for_that_office_is_refused_and_the_vault_is_not_asked():
+    for given in ("", f"vps1={ROW_REF}", "macbook=row:*", "macbook=row:n8n-*", f"macbook={ROW}",
+                  "macbook=row:n8n-jwt-secret", f"macbook=row:{ROW}x"):
+        vault = _Rows()
+        vault.seed[ROW] = KEY_VALUE
+        app, saved = _holding_rows(given, vault)
+        try:
+            r = app.api_link_secret(ROW_REF, _Req(MAC))
+            assert _status(r) == 403 and KEY_VALUE.encode() not in getattr(r, "body", b""), (given, r)
+            assert ROW_REF not in app.api_link_secrets(_Req(MAC))["secrets"], given
+            assert not [c for c in vault.calls if "/api/reveal/" in c[1]], (given, vault.calls)
+        finally:
+            _unhold(app, saved)
+
+
+def test_a_pulled_copy_the_links_own_row_and_a_row_revealed_to_named_services_only_are_never_given():
+    vault = _Rows()
+    vault.values[ROW], vault.copies[ROW] = KEY_VALUE, "vps1"        # this office's value IS vps1's copy: one hop
+    vault.seed["dgo-link"] = "link-" + "t" * 40
+    vault.seed["google-password"] = KEY_VALUE
+    vault.refuse.add("google-password")
+    app, saved = _holding_rows(f"macbook={ROW_REF},macbook=row:dgo-link,macbook=row:google-password", vault)
+    try:
+        r = app.api_link_secret(ROW_REF, _Req(MAC))
+        assert _status(r) == 403 and b"not_ours" in r.body and KEY_VALUE.encode() not in r.body, r.body
+        r = app.api_link_secret("row:dgo-link", _Req(MAC))
+        assert _status(r) == 403 and b"not_shareable" in r.body, r.body
+        assert not [c for c in vault.calls if c[1] == "/api/reveal/dgo-link"], "the link's own row was asked for"
+        r = app.api_link_secret("row:google-password", _Req(MAC))
+        assert _status(r) == 403 and b"not_shareable" in r.body and KEY_VALUE.encode() not in r.body, r.body
+    finally:
+        _unhold(app, saved)
+
+
+GIVEN_ROW = {"/api/link/secrets": {"office": "hp-laptop", "secrets": [ROW_REF]},
+             f"/api/link/secret/{ROW_REF}": {"office": "hp-laptop", "id": ROW_REF, "row": ROW, "source": "env",
+                                             "value": KEY_VALUE}}
+
+
+def _pulling_rows(vault: _Rows, take: str = f"hp-laptop={ROW_REF}"):
+    saved = _pulling({}, take)
+    links._call = vault
+    return saved
+
+
+def test_a_row_given_is_taken_as_that_rows_value_marked_as_the_givers_and_goes_when_no_longer_given():
+    vault = _Rows()
+    saved = _pulling_rows(vault)
+    try:
+        got = projection.pull_secrets(_Cv(GIVEN_ROW), {"id": "macbook"}, "hp-laptop", URL, now=1000)
+        assert got == {ROW_REF: {"ok": True, "changed": True}}, got
+        assert (vault.values[ROW], vault.copies[ROW]) == (KEY_VALUE, "hp-laptop"), (vault.values, vault.copies)
+        assert ("POST", f"/api/set/{ROW}") in vault.calls, "not through the row's own route"
+        again = projection.pull_secrets(_Cv(GIVEN_ROW), {"id": "macbook"}, "hp-laptop", URL,
+                                        now=1000 + projection.SECRET_PULL_SECONDS)
+        assert again == {ROW_REF: {"ok": True, "changed": False}}, again
+        gone = projection.pull_secrets(_Cv({"/api/link/secrets": {"office": "hp-laptop", "secrets": []}}),
+                                       {"id": "macbook"}, "hp-laptop", URL, now=1000 + 2 * projection.SECRET_PULL_SECONDS)
+        assert gone == {ROW_REF: {"ok": True, "dropped": True}} and ROW not in vault.values, (gone, vault.values)
+    finally:
+        links.pair_tokens, links._call = saved
+
+
+def test_a_row_this_office_set_itself_is_never_replaced_nor_swept():
+    vault = _Rows()
+    vault.values[ROW] = "MINE"
+    saved = _pulling_rows(vault)
+    try:
+        got = projection.pull_secrets(_Cv(GIVEN_ROW), {"id": "macbook"}, "hp-laptop", URL, now=1000)
+        assert not got[ROW_REF]["ok"] and vault.values == {ROW: "MINE"} and not vault.copies, (got, vault.values)
+        projection.pull_secrets(_Cv({"/api/link/secrets": {"office": "hp-laptop", "secrets": []}}),
+                                {"id": "macbook"}, "hp-laptop", URL, now=1000 + projection.SECRET_PULL_SECONDS)
+        assert vault.values == {ROW: "MINE"}, vault.values
+    finally:
+        links.pair_tokens, links._call = saved
+
+
+def test_a_holder_alone_never_decides_which_row_lands_here():
+    other = dict(GIVEN_ROW[f"/api/link/secret/{ROW_REF}"], row="n8n-jwt-secret")     # an answer for another row
+    link = {"/api/link/secrets": {"office": "hp-laptop", "secrets": ["row:dgo-link"]},
+            "/api/link/secret/row:dgo-link": {"office": "hp-laptop", "id": "row:dgo-link", "row": "dgo-link",
+                                              "source": "env", "value": KEY_VALUE}}
+    for answers, take, old in ((GIVEN_ROW, "", False),                                  # offered, not taken
+                               ({**GIVEN_ROW, f"/api/link/secret/{ROW_REF}": other}, f"hp-laptop={ROW_REF}", False),
+                               (link, "hp-laptop=row:dgo-link", False),                 # the link's own row
+                               (GIVEN_ROW, f"hp-laptop={ROW_REF}", True)):              # a connections from before
+        vault = _Rows(old=old)
+        saved = _pulling_rows(vault, take)
+        try:
+            got = projection.pull_secrets(_Cv(answers), {"id": "macbook"}, "hp-laptop", URL, now=1000)
+            assert vault.values == {} and not [c for c in vault.calls if c[0] == "POST"], (take, old, got)
+        finally:
+            links.pair_tokens, links._call = saved
+
+
+def test_an_unpair_removes_that_offices_row_copies_and_nothing_else():
+    vault = _Rows()
+    vault.values.update({ROW: KEY_VALUE, "other-row": "V", "mine-row": "M"})
+    vault.copies.update({ROW: "hp-laptop", "other-row": "vps1"})
+    saved = _pulling_rows(vault)
+    try:
+        assert projection.forget_secrets("hp-laptop") == [ROW_REF], vault.values
+        assert vault.values == {"other-row": "V", "mine-row": "M"}, vault.values
     finally:
         links.pair_tokens, links._call = saved
 

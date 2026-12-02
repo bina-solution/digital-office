@@ -2,13 +2,13 @@
 
 > **Status 2026-09-17 — what runs today (Phase 2a).** The native `.app` below is still the
 > target; what exists now is the same engine shape as Windows, delivered with Lima:
-> `./bbox run` on a Mac fetches a pinned, checksum-verified Lima (Apache-2.0, ~45 MB, into
+> `./dgo run` on a Mac fetches a pinned, checksum-verified Lima (Apache-2.0, ~45 MB, into
 > `~/.bbox/macos`), boots an Ubuntu 24.04 arm64 guest on Apple's Virtualization.framework with
 > **Docker CE 28.5.2 pinned** (`apt-mark hold`) and the same `10-bbox-endpoint.conf` drop-in the
 > VPS has, mounts `$HOME` into the guest so the checkout is at the SAME path, and hands every bbox
-> verb across as root — the exact design of `bbox.cmd → WSL`. No admin, no Docker Desktop, no
+> verb across as root — the exact design of `dgo.cmd → WSL`. No admin, no Docker Desktop, no
 > Homebrew. Files: [`engine.yaml`](macos/engine.yaml) (the guest, pinned image digest + provisioning),
-> [`engine.sh`](macos/engine.sh) (`bbox engine start|stop|status|shell|socket|doctor|destroy`),
+> [`engine.sh`](macos/engine.sh) (`dgo engine start|stop|status|shell|socket|doctor|destroy`),
 > [`fetch-runtime.sh`](macos/fetch-runtime.sh) (the Lima pin). Two costs, both from this spec's
 > "honest :80/:443 answer": the edge is on **`http://<app>.localhost:8080`** (an unprivileged
 > process cannot bind :80 on macOS — measured), and amd64-only images need Rosetta, which is
@@ -18,9 +18,9 @@
 >
 > **The port is not cosmetic.** authentik's proxy outpost matches a request to its provider by the
 > full `Host` header, port included, so every browser-facing `*_BASE_URL` (and `AUTH_EXTERNAL_URL`)
-> must read `<host>.localhost:8080` on this engine. `bbox run` generates exactly that `.env` when
+> must read `<host>.localhost:8080` on this engine. `dgo run` generates exactly that `.env` when
 > none exists (`scripts/ci-env.sh` with `CI_DEPLOYMENT_NAME=local CI_EDGE_PORT=8080`); a hand-written
-> `.env` with bare hosts gives a 404 on every SSO-gated app while `bbox status` reports all green.
+> `.env` with bare hosts gives a 404 on every SSO-gated app while `dgo status` reports all green.
 > Measured first run on an 8 GB M-series Mac, baseline of 37 services: ~5 min warm, ~4.2 GiB of
 > the 5 GiB guest in use, 33/33 healthy.
 
@@ -108,7 +108,7 @@ collide with a local Postgres or Redis on a developer's Mac.
 short: the edge (guest 80/443 → host 8080/8443) and the **pair tunnel's UDP port** (51830 → 51830 on
 `0.0.0.0`, `proto: udp`). The tunnel rule is what makes mac↔mac and mac↔Windows(NAT) pair at all —
 before it, a Mac office could only DIAL, and the contract's screens said so
-([`ai/context/dgo-pairing-contract.md`](../ai/context/dgo-pairing-contract.md) §C). Two facts about
+([`context/dgo/dgo-pairing-contract.md`](../context/dgo/dgo-pairing-contract.md) §C). Two facts about
 that rule are easy to get wrong and are therefore written down in `engine.yaml` next to it: Lima
 binds `127.0.0.1` unless `hostIP` says otherwise, and **UDP is only supported by the GRPC
 forwarder** (the default since Lima v1.1.0, so the pinned 2.2.0 has it; `LIMA_SSH_PORT_FORWARDER=true`
@@ -122,24 +122,24 @@ rule → the office publishes the port → something in the guest listens → Li
 (`hostagent.go`: only a `static: true` rule is bound at startup, and that path is `forwardTCP`, TCP
 only; every other rule reaches the forwarder through a guest port event). Gating the hand-off on the
 socket is therefore a closed loop — no hand-off, no declaration, nothing listening, no socket — and a
-fresh Mac would stay `engine-guest` forever. The socket is a **measurement**: `./bbox engine forwards`
+fresh Mac would stay `engine-guest` forever. The socket is a **measurement**: `./dgo engine forwards`
 prints the whole chain (declared · guest listening · Mac socket) and names the one link that is open,
-and after a Mac `bbox run` the same check runs once, warning only when `.env` already publishes the
+and after a Mac `dgo run` the same check runs once, warning only when `.env` already publishes the
 port and the guest is up but the Mac holds nothing — which is when the two real candidates (macOS
 incoming-connection consent, `LIMA_SSH_PORT_FORWARDER`) apply.
 `apps/dgo-extend/hooks/prepare` consumes the two variables; with nothing handed over the guest stays
 `DGO_WG_DIAL_ONLY=engine-guest`, exactly as before.
 
 ```bash
-./bbox engine forwards           # the chain — declared · guest listening · Mac socket — and the open link
-./bbox engine forwards --apply   # an engine created before the rule: stop → edit → start → bbox run
-./bbox engine doctor             # the same facts beside versions and sizing
+./dgo engine forwards           # the chain — declared · guest listening · Mac socket — and the open link
+./dgo engine forwards --apply   # an engine created before the rule: stop → edit → start → dgo run
+./dgo engine doctor             # the same facts beside versions and sizing
 ```
 
 `--apply` converges the DECLARATION and nothing else, so an instance that already declares the rule
 costs no downtime at all. It must be run from the Mac's own Terminal: it stops the guest, and the
 office (agents included) lives inside it. Nothing in this stack declares a restart policy, so no
-container comes back on its own — that is why the same run ends with `bbox run`.
+container comes back on its own — that is why the same run ends with `dgo run`.
 
 ## Guest image — Alpine, and the licensing that decides it
 
@@ -246,8 +246,8 @@ Podman) keeps the Mac awake; OrbStack even pauses containers on sleep.
   locked/display off, lid closed) × power source (AC, battery), "keep working" or "sleep"; plus a
   battery floor and a thermal guard. Stored in `data/power/policy.json` through the machine service
   (`/api/power`, the owner of host facts).
-- **Enforcement** — `packaging/macos/power-agent.py`, started by `bbox engine start` (and any
-  `./bbox …` hand-off), tied to the engine's host-agent PID; `./bbox engine power status|start|stop`.
+- **Enforcement** — `packaging/macos/power-agent.py`, started by `dgo engine start` (and any
+  `./dgo …` hand-off), tied to the engine's host-agent PID; `./dgo engine power status|start|stop`.
   Screen lock / display off: a `caffeinate -i` assertion (no admin). Lid closed: macOS sleeps no
   matter what an assertion says; the only switch is `pmset -a disablesleep 1` (root), used only if
   the owner installs the narrow sudoers rule the card shows (plus a boot job that clears it, since it

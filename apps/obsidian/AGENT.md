@@ -9,7 +9,7 @@ redistributed — runs here and is served to the browser. Tile `/a/obsidian/`; h
 - **The vault is at `/workspace/vault`** (DGO-1642), mounted read-write into `bina-ds` and `bina-claude`.
   **Read it first in a session:** `00 - START HERE.md` is this office's compiled map; then `Apps/<app>.md`.
 - **A note with `generated: true` is the compiler's.** To change it, change its SOURCE (`vault.yaml` says
-  which) and run `./bbox obsidian sync`. An edit to a generated note is kept, never overwritten, and
+  which) and run `./dgo obsidian sync`. An edit to a generated note is kept, never overwritten, and
   reported `skip-edited` — it is not the truth.
 - **The notes are the owner's, except `Operatives/`.** `Notes/`, `Projects/`, `Sessions/`, `Memory/`,
   `_Hooks/` are his. `Operatives/` is the office's memory of its recurring jobs, and keeping it is yours
@@ -32,8 +32,8 @@ not (an upstream limit, not a container tweak).
 ## Operating it
 
 ```bash
-./bbox obsidian sync                    # compile the vault and carry what changed into it
-./bbox obsidian sync --no-render        # the same, without re-running the compiler
+./dgo obsidian sync                    # compile the vault and carry what changed into it
+./dgo obsidian sync --no-render        # the same, without re-running the compiler
 ./scripts/dc logs --tail 100 obsidian   # the truth about a failed start
 ./scripts/dc up -d --no-deps --no-build obsidian
 ```
@@ -44,10 +44,10 @@ Compiled, never kept by hand:
 - **declaration** `apps/obsidian/vault.yaml`: `notes:` (verbatim `ai/context` docs), `herd_docs:` (the
   business's offices), `generated:` (index, inventory, one note per installed app, diagrams), `excluded:`
   (each with a `why`);
-- **compiler** `reconcile.render_vault()` → `.generated/vault/` on every `bbox run`, deterministic;
-- **carrier** `apps/obsidian/vault-sync.sh` (`hooks/prepare`, `bbox obsidian sync`): writes only what
+- **compiler** `reconcile.render_vault()` → `.generated/vault/` on every `dgo run`, deterministic;
+- **carrier** `apps/obsidian/vault-sync.sh` (`hooks/prepare`, `dgo obsidian sync`): writes only what
   changed, never overwrites a person's edit, never deletes (a gone source is listed in `.office/stale.txt`);
-- **gate** G112 `vault-sources-lint`: every `ai/context/**/*.md` is declared or excluded BY NAME.
+- **gate** G112 `vault-sources-lint`: every `context/**/*.md` is declared or excluded BY NAME.
 
 Publish a doc: add it to `notes:` and sync. Keep one out: `excluded:` with a reason.
 

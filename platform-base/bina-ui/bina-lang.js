@@ -163,7 +163,7 @@
     ORDER: ORDER,
     DIRS: DIRS,
     pick: pick,
-    /* write (view only — the OFFICE's language is written by the console, through `bbox lang`) */
+    /* write (view only — the OFFICE's language is written by the console, through `dgo lang`) */
     set: set,
     apply: apply,
     /* called after a switch, for a renderer that builds its own markup without the attributes */

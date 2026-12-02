@@ -31,9 +31,9 @@ An app in layer 3 does not touch another app directly. It asks for a capability,
 | Way | What it is | Where it is declared |
 |---|---|---|
 | Screen | A tile in the centre, and the app at the address `/a/<app>/` | `routing` in `app.json` |
-| Command line | `./bbox <app> <verb>` runs `hooks/<verb>` | A file in the `hooks/` folder |
+| Command line | `./dgo <app> <verb>` runs `hooks/<verb>` | A file in the `hooks/` folder |
 | API | The app's actions over HTTP | `capabilities` in `app.json` |
-| Event stream | What happened, the moment it happened: `./bbox <app> flow` shows the latest events and stays open | `hooks/flow`, and the stream `dgo:flow:<app>` |
+| Event stream | What happened, the moment it happened: `./dgo <app> flow` shows the latest events and stays open | `hooks/flow`, and the stream `dgo:flow:<app>` |
 
 The first three are someone asking. The fourth is the app telling, so that agents and automations listen instead of asking again and again.
 Not every app has all four today. [The architecture](/en/architecture) counts how many each one has.
@@ -43,8 +43,8 @@ Not every app has all four today. [The architecture](/en/architecture) counts ho
 `platform.state.yaml` says which apps are on in the office. You turn them on and off from the «App Management» screen, or with a command:
 
 ```bash
-./bbox apps enable drive
-./bbox apps disable drive
+./dgo apps enable drive
+./dgo apps disable drive
 ```
 
 The data of an app that was turned off is kept.

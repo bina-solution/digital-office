@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#: log — the emulator's own output since its last start, the last 64 KB (why a booted phone shows a black screen):  ./dgo android-emulator log
+# Asks the app's own door (server/server.py GET /api/log) from inside its container — the container's log holds only Xvnc.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T android-emulator python3 -c '
+import sys, urllib.error, urllib.request
+try:
+    sys.stdout.buffer.write(urllib.request.urlopen("http://127.0.0.1:8080/api/log", timeout=30).read())
+except urllib.error.HTTPError as e:
+    print(e.read().decode("utf-8", "replace"), file=sys.stderr); sys.exit(1)'

@@ -71,7 +71,7 @@ func repoRoot(t *testing.T) string {
 	t.Helper()
 	d, _ := os.Getwd()
 	for {
-		if isFile(filepath.Join(d, "bbox")) && isFile(filepath.Join(d, "scripts", "lib.sh")) {
+		if isFile(filepath.Join(d, "dgo")) && isFile(filepath.Join(d, "scripts", "lib.sh")) {
 			return d
 		}
 		parent := filepath.Dir(d)
@@ -124,6 +124,8 @@ func healthyHost(via, root string) map[string]reply {
 		at("systemctl cat docker.service"):                                              ok("# /lib/systemd/system/docker.service\n[Unit]\nDescription=Docker Application Container Engine\n"),
 		at("test -f /root/.ccr/ca-bundle.crt"):                                          no(""),
 		at("stat -L -c %F /run/bbox-docker.sock"):                                       ok("socket\n"),
+		at("stat -L -c %F /run/dgo-docker.sock"):                                        no(""), // cli-105: only the former path is a socket here
+		at("cat " + dropInConf):                                                         no(""), // …and its drop-in says nothing to the doctor
 		at("docker -H unix:///run/bbox-docker.sock info --format {{.OperatingSystem}}"): ok("Ubuntu 22.04.3 LTS\n"),
 		at("docker -H unix:///run/bbox-docker.sock version --format {{.Server.Version}} {{.Server.APIVersion}} {{.Server.MinAPIVersion}}"): ok("28.5.2 1.51 1.24\n"),
 		at("test -x /usr/libexec/docker/cli-plugins/docker-compose"):                                                                       ok(""),
@@ -137,7 +139,7 @@ func healthyHost(via, root string) map[string]reply {
 	r[at("docker -H unix:///run/bbox-docker.sock volume ls -q"+label)] = ok("")
 	r[at("sh -c "+movedDataSh+" sh "+root)] = ok("10\n") // …and no store that moved to its data/ holds data (DGO-2019)
 	if via != "" {
-		r[at("test -f "+root+"/bbox")] = ok("")
+		r[at("test -f "+root+"/dgo")] = ok("")
 		r[at("cat /proc/meminfo")] = ok(meminfo(10188772))
 	}
 	return r
@@ -365,6 +367,7 @@ func brokenCases() []broken {
 			r.cmds["wsl.exe -d Ubuntu -e wslpath -a "+winRoot] = no("wslpath: " + winRoot + ": Invalid argument")
 		}, []string{line(fail, "checkout", "could not resolve this directory inside the WSL distro 'Ubuntu'"), wslFix}},
 		{"windows: C: not mounted in the distro", windowsBox, func(r *rec) {
+			r.cmds[winVia+" test -f "+winIn+"/dgo"] = no("")
 			r.cmds[winVia+" test -f "+winIn+"/bbox"] = no("")
 		}, []string{line(fail, "checkout", winIn+" is not visible inside the distro")}},
 		{"darwin: guest stopped", macBox, func(r *rec) {
@@ -409,7 +412,7 @@ func brokenCases() []broken {
 		{"linux: no compose plugin", linuxBox, func(r *rec) {
 			r.cmds["test -x /usr/libexec/docker/cli-plugins/docker-compose"] = no("")
 		}, []string{line(fail, "compose", "no compose plugin at /usr/libexec/docker/cli-plugins/docker-compose"),
-			"fix: compose plugin missing at /usr/libexec/docker/cli-plugins/docker-compose — run: bbox install debian (installs docker-compose-plugin)"}},
+			"fix: compose plugin missing at /usr/libexec/docker/cli-plugins/docker-compose — run: ./dgo install debian (installs docker-compose-plugin)"}},
 		{"linux: a tcp engine and the socket path a directory", linuxBox, func(r *rec) {
 			r.env["BBOX_DOCKER_HOST"] = "tcp://10.0.0.5:2375"
 			r.cmds["stat -L -c %F /run/bbox-docker.sock"] = ok("directory\n")
@@ -509,6 +512,19 @@ func TestDoctorNamesEachBrokenFactWithBboxsOwnFix(t *testing.T) {
 			t.Errorf("%s: one fact broke, so one fails:\n%s", c.name, out)
 		}
 	}
+}
+
+// A checkout on code from before cli-102 holds the command as bbox, with no dgo, and a dgo binary may be newer than
+// it: the guest check asks for dgo, then bbox, and the checkout is there — the rest of the healthy box stands.
+func TestTheGuestFindsACheckoutOnOlderCodeByItsBbox(t *testing.T) {
+	box := windowsBox(t)
+	box.cmds[winVia+" test -f "+winIn+"/dgo"] = no("")
+	box.cmds[winVia+" test -f "+winIn+"/bbox"] = ok("")
+	out, code := box.answer(t, "doctor")
+	if code != 0 {
+		t.Errorf("exit %d, want 0:\n%s", code, out)
+	}
+	has(t, out, line(pass, "checkout", `C:\Users\u\MyDGO is visible inside the distro at /mnt/c/Users/u/MyDGO`), "\nhealthy\n")
 }
 
 // A fresh Debian or WSL host — docker.service answering on /var/run/docker.sock, no drop-in yet — is
@@ -690,7 +706,9 @@ func TestPlanOnWindowsIsBboxCmdThenNeedDockerInTheDistro(t *testing.T) {
 		"bbox loads scripts/lib.sh, and lib.sh picks the engine right there", "— here: unix:///run/bbox-docker.sock",
 		"— here: /usr/bin/docker",
 		"— here: nothing to do, /run/bbox-docker.sock is a socket",
-		"'ExecStart=/usr/bin/dockerd -H fd:// -H unix:///run/bbox-docker.sock --containerd=/run/containerd/containerd.sock' | tee /etc/systemd/system/docker.service.d/10-bbox-endpoint.conf",
+		// cli-105: both sockets, in the drop-in of the same name; the step that moves an office on the former alone
+		"'ExecStart=/usr/bin/dockerd -H fd:// -H unix:///run/dgo-docker.sock -H unix:///run/bbox-docker.sock --containerd=/run/containerd/containerd.sock' | tee /etc/systemd/system/docker.service.d/10-bbox-endpoint.conf",
+		"the socket's new name (migrate_engine_name, cli-105)", "\""+migrateSaid+"\" — no restart — here: nothing to do",
 		"      systemctl restart docker.service",
 		"— here: PERFORMANCE_PROFILE=wsl-10g is in .env",
 		"after the run, the firewall again")
@@ -718,7 +736,7 @@ func TestPlanOnMacOSFollowsTheGuestsState(t *testing.T) {
 	out, _ := macBox(t).answer(t, "plan")
 	has(t, out, "bash packaging/macos/engine.sh exec -- ./bbox run", "— here: it has landed", "the guest bbox — here: Running, nothing to start",
 		lima+" shell --workdir /Users/u/MyDGO bbox -- sudo --preserve-env=OVERLAYS,BBOX_DOCKER_HOST,BBOX_WITH_BROWSER42,FORCE,PERFORMANCE_PROFILE"+
-			" env BBOX_IN_GUEST=1 BBOX_HOST_LAN_ADDR=192.168.1.20 BBOX_HOST_UDP_PORT=51830 ./bbox run",
+			" env DGO_IN_GUEST=1 BBOX_HOST_LAN_ADDR=192.168.1.20 BBOX_HOST_UDP_PORT=51830 ./bbox run",
 		"cd /Users/u/MyDGO && CI_DEPLOYMENT_NAME=local CI_EDGE_PORT=8080 bash scripts/ci-env.sh",
 		"— here: PERFORMANCE_PROFILE=ci-small comes with the .env scripts/ci-env.sh writes, so it is kept", "post_run_udp_note")
 	hasNot(t, out, " start --name=")
@@ -732,7 +750,7 @@ func TestPlanOnMacOSFollowsTheGuestsState(t *testing.T) {
 	has(t, out, "create the guest bbox — here: it does not exist",
 		lima+" start --name=bbox --tty=false --cpus=4 --memory=5 --disk=60 --mount=/Users/u:w '--set=.vmOpts.vz.rosetta.enabled=true | .vmOpts.vz.rosetta.binfmt=true' /Users/u/MyDGO/packaging/macos/engine.yaml",
 		lima+" shell --workdir / bbox sudo docker version --format '{{.Server.Version}}'",
-		" env BBOX_IN_GUEST=1 ./bbox run") // nothing forwarded yet, so nothing handed over
+		" env DGO_IN_GUEST=1 ./bbox run") // nothing forwarded yet, so nothing handed over
 	hasNot(t, out, "— here: /usr/bin/docker") // the guest was not asked: every branch, with its condition
 
 	box = macBox(t)
@@ -746,7 +764,7 @@ func TestPlanOnTheCloudSandboxStartsDockerdAndGeneratesTheEnv(t *testing.T) {
 	has(t, out, "— here: none answers yet", "— here: it runs, and bbox starts dockerd itself",
 		// the sandbox pulls Docker Hub through mirror.gcr.io, as bbox's need_docker does there (d5d803b6)
 		"\"no docker daemon — starting dockerd on /run/bbox-docker.sock (DOCKER_MIN_API_VERSION=1.24, mirror https://mirror.gcr.io)…\"",
-		"setsid env DOCKER_MIN_API_VERSION=1.24 dockerd -H unix:///run/bbox-docker.sock -H unix:///var/run/docker.sock --registry-mirror https://mirror.gcr.io >\"$BBOX_TMP/dockerd.log\" 2>&1 </dev/null &",
+		"setsid env DOCKER_MIN_API_VERSION=1.24 dockerd -H unix:///run/dgo-docker.sock -H unix:///run/bbox-docker.sock -H unix:///var/run/docker.sock --registry-mirror https://mirror.gcr.io >\"$BBOX_TMP/dockerd.log\" 2>&1 </dev/null &",
 		"— here: nothing answers now, so bbox run takes this way",
 		// nothing answers before bbox starts dockerd: the question is asked then, as the doctor says
 		"and bbox run starts over — here: bbox run asks once its engine answers — none: it runs (a secretless cloud .env); some: refused",

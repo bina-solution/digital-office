@@ -16,10 +16,10 @@ whenToUse: כשמבקשים לבדוק מצב, להרים, לכבות, לעדכ�
 | לוגים של שירות | `./scripts/dc logs --tail 100 <service>` |
 | הפעלה מחדש של שירות | `./scripts/dc restart <service>` |
 | בנייה והרמה של שירות אחד | `./scripts/dc up -d --build <service>` |
-| הרמה של כל הלשכה למצב בריא | `./bbox run` |
-| הפעלת אפליקציה (מצב רצוי) | `./bbox apps enable <id>` ואז `./scripts/dc up -d <id>` |
-| כיבוי אפליקציה | `./bbox apps disable <id>` ואז `./scripts/dc stop <id>` |
-| הרשימה המלאה | `./bbox help` |
+| הרמה של כל הלשכה למצב בריא | `./dgo run` |
+| הפעלת אפליקציה (מצב רצוי) | `./dgo apps enable <id>` ואז `./scripts/dc up -d <id>` |
+| כיבוי אפליקציה | `./dgo apps disable <id>` ואז `./scripts/dc stop <id>` |
+| הרשימה המלאה | `./dgo help` |
 | מה מופעל | `python3 platform/manager/reconcile.py enabled-apps` |
 | הגרף והאבחונים | `python3 platform/manager/reconcile.py plan` |
 | shell בתוך קונטיינר | `docker exec -it <container> sh` (שם הקונטיינר: `<service>-${DEPLOYMENT_NAME}`) |
@@ -90,9 +90,9 @@ git config --global "url.$base/git/gh/$acc/.insteadOf" "https://github.com/"
 מנהל האפליקציות, ה-API), וסוכן של לשכה אחת מדבר עם הסוכן של השנייה דרך הקישור:
 
 ```bash
-./bbox agent --office macbook list               # הסשנים של הסוכן בלשכה המקושרת
-./bbox agent --office macbook send <id> "…"      # ואותם פעלים בדיוק, עם אותה סמנטיקה
-./bbox agent --office macbook whoami             # לאן זה מצביע ומאיפה האסימון
+./dgo agent --office macbook list               # הסשנים של הסוכן בלשכה המקושרת
+./dgo agent --office macbook send <id> "…"      # ואותם פעלים בדיוק, עם אותה סמנטיקה
+./dgo agent --office macbook whoami             # לאן זה מצביע ומאיפה האסימון
 ```
 
 - הזהות והפורט מגיעים מהבלוק `remote:` (או `serve:` הישן) ב-`platform.state.yaml` — הוא נכתב על ידי
@@ -101,7 +101,7 @@ git config --global "url.$base/git/gh/$acc/.insteadOf" "https://github.com/"
   אסימון מקומי — לא מהסביבה ולא משורת פקודה.
 - מתוך הקונטיינרים אותה אפליקציה היא `http://<alias>.<office>:<port>` (למשל
   `http://bina.macbook:3081/v1/sessions`) — אותו חוזה `agent.v1`, כתובת אחרת.
-- לשכה שאינה מגיבה: `./bbox dgo` ו-`GET /api/link` של `dgo-extend` אומרים מה מצב הקישור, ואריח בקונסול
+- לשכה שאינה מגיבה: `./dgo link` ו-`GET /api/link` של `dgo-extend` אומרים מה מצב הקישור, ואריח בקונסול
   שאינו נטען אומר את זה בעברית במקום מסגרת ריקה.
 
 ### אפליקציות של לשכה אחרת (מקומי ומרוחק, מ-CLI ומ-API)
@@ -113,17 +113,17 @@ git config --global "url.$base/git/gh/$acc/.insteadOf" "https://github.com/"
 | אפליקציה מקומית (למשל בינה) | `http://bina:3081` (UI: `http://bina:3080`) |
 | אותה אפליקציה בלשכה המקושרת | `http://bina.<office>:3081` — למשל `http://bina.macbook:3081` |
 
-- **מה קיים:** `./bbox remote` — הלשכות המקושרות והאפליקציות שכל אחת מציגה (מ-`/api/link` של
-  `dgo-extend`), `./bbox remote <office>` ללשכה אחת, `./bbox remote <office> <alias>` לשני השערים
-  ולשם הכספת. `./bbox apps list` מציג את שתיהן באותה רשימה, עם עמודת לשכה — אפליקציה בשתי הלשכות
+- **מה קיים:** `./dgo remote` — הלשכות המקושרות והאפליקציות שכל אחת מציגה (מ-`/api/link` של
+  `dgo-extend`), `./dgo remote <office>` ללשכה אחת, `./dgo remote <office> <alias>` לשני השערים
+  ולשם הכספת. `./dgo apps list` מציג את שתיהן באותה רשימה, עם עמודת לשכה — אפליקציה בשתי הלשכות
   מופיעה פעמיים (`bina` כאן, `bina.macbook` שם), ושתי השורות נכונות.
-- **קריאה בפועל:** `./bbox remote <office> <alias> /healthz`, ו-`--api` לשער ה-API, `-X POST -d '<json>'`
+- **קריאה בפועל:** `./dgo remote <office> <alias> /healthz`, ו-`--api` לשער ה-API, `-X POST -d '<json>'`
   לכתיבה. הכתובת נגזרת מהכינוי (alias) והפורט שהלשכה שמגישה פירסמה — לא מהמארח ולא מכתובת המנהרה.
 - **אימות:** האסימון נקרא מהכספת לפי *השם שהקטלוג מצהיר* (`api.auth` → `bearer:vault:<instance>`),
   הנפילה הראשונה היא `dgo_link-<office>`; האסימון לא מופיע ב-URL ולא בשורת פקודה. מתוך קונטיינר (כמוך)
   הבקשה יוצאת מכאן; מהמארח ה-CLI מריץ אותה בתוך קונטיינר שמחובר לרשת, כי `<alias>.<office>` הוא
   network alias של Docker ולא נפתר בשום מקום אחר.
-- **לשכה שלא עונה:** `state=down`/`unknown` ב-`./bbox remote` ובאריח המסומן בקונסול; כשהקישור למטה
+- **לשכה שלא עונה:** `state=down`/`unknown` ב-`./dgo remote` ובאריח המסומן בקונסול; כשהקישור למטה
   הבקשה נכשלת בכתובת — לא ב-401.
 
 ## כתובות
@@ -156,7 +156,7 @@ git config --global "url.$base/git/gh/$acc/.insteadOf" "https://github.com/"
 
 ## גבולות
 
-- גיבוי לפני מחיקה: `./bbox data backup` (ראה `bbox help`) לפני `down -v`, מחיקת volume או שינוי סכימה.
+- גיבוי לפני מחיקה: `./dgo data backup` (ראה `dgo help`) לפני `down -v`, מחיקת volume או שינוי סכימה.
 - קומיט ודחיפה הם חלק מהעבודה: קומיט לפי אפליקציה עם מספר הפריט בהודעה, ודחיפה דרך ה-proxy
   („דחיפה ל-GitHub מכאן”). `git status` ו-`git diff` תמיד מותרים. בלי force, בלי ענפים חדשים,
   בלי שכתוב היסטוריה.

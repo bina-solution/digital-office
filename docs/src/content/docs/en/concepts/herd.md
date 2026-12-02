@@ -25,7 +25,7 @@ A herd is several offices of the same business, each on a different computer, li
 The roles are written in one file, `apps/computers/herd.yaml`. This command compares it to what really runs: what runs where, what should move, what is left over, and what runs twice.
 
 ```bash
-./bbox computers herd
+./dgo computers herd
 ```
 
 ### A limit

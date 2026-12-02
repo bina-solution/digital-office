@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: status — does the computer's files engine answer, and which drives it holds:  ./dgo drive-host status
+# Pipes the engine's own status.py into its container. The files themselves are worked on through «קבצים»:
+# ./dgo drive -p dgo ls / · ./dgo drive -p host ls / (apps/drive/hooks/cli).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+[ -n "$(cn drive-host)" ] || die "[drive-host] the engine does not run on this office — «קבצים» brings it up (./dgo run drive)"
+dcx exec -T drive-host python3 - 8972 < "$(npath "${REPO_ROOT}")/apps/drive-host/status.py"

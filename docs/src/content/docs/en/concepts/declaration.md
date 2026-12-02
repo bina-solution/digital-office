@@ -17,7 +17,7 @@ Whoever wires services by hand, with addresses, sign-ins, secrets and a start or
 
 ### The compiler builds what runs from them
 
-`./bbox run` runs the compiler, `platform/manager/reconcile.py`. The compiler:
+`./dgo run` runs the compiler, `platform/manager/reconcile.py`. The compiler:
 
 1. Reads every `app.json` and the office's state.
 2. Checks every declaration against the contract.
@@ -28,14 +28,14 @@ Three commands show the work without running the office:
 
 | Command | What it does |
 |---|---|
-| `./bbox reconcile validate` | Checks every `app.json` against the contract |
-| `./bbox reconcile plan` | Shows what will be resolved and what will change, without writing |
-| `./bbox reconcile render` | Writes `.generated/` only |
+| `./dgo reconcile validate` | Checks every `app.json` against the contract |
+| `./dgo reconcile plan` | Shows what will be resolved and what will change, without writing |
+| `./dgo reconcile render` | Writes `.generated/` only |
 
 ### Do not edit `.generated/`
 
 The folder is written again from the declarations on every run. A change made in it by hand is erased on the next run.
-Make the change in the declaration: in `app.json`, or in a decision about an app (`./bbox apps enable` and `./bbox apps disable` write to `platform.state.yaml`).
+Make the change in the declaration: in `app.json`, or in a decision about an app (`./dgo apps enable` and `./dgo apps disable` write to `platform.state.yaml`).
 
 ## What this makes possible
 

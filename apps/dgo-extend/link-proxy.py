@@ -794,7 +794,7 @@ class Door(threading.Thread):
             if alias:
                 table.setdefault(alias, (upstream, port, ident))
                 # …and `<alias>.<this office>`, the name every consuming office resolves it by (the
-                # network alias on its link proxy, which `where.sh` and `bbox remote` address): a
+                # network alias on its link proxy, which `where.sh` and `dgo remote` address): a
                 # two-label name is answered exactly or not at all (`route`).
                 if me:
                     table.setdefault(f"{alias}.{me}", (upstream, port, ident))

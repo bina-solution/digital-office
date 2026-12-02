@@ -26,10 +26,10 @@ description: מה המחשב צריך לפני שמתקינים את הלשכה 
 docker version
 ```
 
-`./bbox install debian` בודק את הגרסה: אם מותקן Docker שאינו 28, הוא נעצר ואומר זאת. כדי להחליף אותו (הקונטיינרים נעצרים, הנתונים נשמרים):
+`./dgo install debian` בודק את הגרסה: אם מותקן Docker שאינו 28, הוא נעצר ואומר זאת. כדי להחליף אותו (הקונטיינרים נעצרים, הנתונים נשמרים):
 
 ```bash
-BBOX_REPLACE_DOCKER=1 ./bbox install debian
+BBOX_REPLACE_DOCKER=1 ./dgo install debian
 ```
 
 ## זיכרון ודיסק
@@ -46,21 +46,21 @@ BBOX_REPLACE_DOCKER=1 ./bbox install debian
 לבדוק:
 
 ```bash
-./bbox apparmor status
+./dgo apparmor status
 ```
 
 לתקן (זה שינוי מדיניות של המחשב, ובעל המחשב מחליט עליו):
 
 ```bash
-sudo ./bbox apparmor install
+sudo ./dgo apparmor install
 ```
 
 ## מחשב נייד עם לינוקס
 
-מחשב נייד יכול להתחמם, להירדם או לקפוא. `./bbox run` אומר זאת כשהוא מזהה סוללה. לבדוק:
+מחשב נייד יכול להתחמם, להירדם או לקפוא. `./dgo run` אומר זאת כשהוא מזהה סוללה. לבדוק:
 
 ```bash
-./bbox host-power status
+./dgo host-power status
 ```
 
 ## ראו גם

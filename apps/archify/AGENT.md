@@ -23,8 +23,8 @@ Every file starts `{"schema_version": 1, "diagram_type": "<type>", "meta": {"tit
 **The loop.**
 
 ```bash
-./bbox archify validate            # every source, with the validator's own sentences; exit 1 if any fails
-./bbox archify validate app-move   # one diagram
+./dgo archify validate            # every source, with the validator's own sentences; exit 1 if any fails
+./dgo archify validate app-move   # one diagram
 ```
 
 Then open the tile (or `GET http://archify:8080/api/diagrams`): a source that validates is rendered

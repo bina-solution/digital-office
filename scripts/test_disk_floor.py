@@ -19,6 +19,8 @@ never asked anything, and nothing of it is pruned):
     those two prunes ran (no volume, no tagged image, no container);
   * the prune after a take (disk_reclaim without --cache) gives back the dangling images only: the build cache keeps
     its weekly prune;
+  * between two serial builds (ccr_room_before) under CCR_DISK_MIN_GB, the build cache above its cap goes back — the
+    Dell's / filled inside one take on 2026-11-30 while that branch pruned dangling cache only;
   * the floor is BBOX_DISK_MIN_GB from the environment or .env; else 20 for a checkout on a Windows drive under WSL
     (/mnt/<drive>/…, where the drive also holds the .vhdx) and 5 anywhere else; 0 turns it off; a nested heavy step
     passes on BBOX_DISK_ADMITTED; a disk that cannot be read admits.
@@ -142,6 +144,11 @@ out, calls = case(3, 865, dotenv="BBOX_BUILD_CACHE_GB=4\n")
 check("the build cache cap from .env (4 GB)", "builder prune -f --keep-storage 4GB" in calls, "\n".join(calls))
 out, calls = case(50, 865, script='disk_reclaim')
 check("the prune after a take: dangling images only, the build cache kept", prunes(calls) == ["image prune -f"], "\n".join(calls))
+out, calls = case(3, 865, script='ccr_room_before web')
+check("between serial builds, short of room: the build cache above its cap goes back, not the dangling cache only",
+      "builder prune -f --keep-storage 10GB" in calls and "builder prune -f" not in calls, "\n".join(calls))
+out, calls = case(50, 865, script='ccr_room_before web')
+check("between serial builds, with room: nothing pruned", not prunes(calls), "\n".join(calls))
 
 out, calls = case(3, 865, env=ENFORCE,
                   script='disk_admit "a build" >/dev/null 2>&1; BBOX_DISK_ADMITTED=1 disk_admit "its nested build"; echo "rc=$?"')

@@ -33,6 +33,9 @@ services:
     # hour later. docker-init as PID 1 reaps them; it costs nothing and changes nothing else.
     init: true
     environment:
+      # where the voice plugin transcribes (plugins/voice/lib/index.js): empty is this office's own apitools-asr; the
+      # HP names the Dell's door (`http://speech.portable-ubuntu:9004`, C24 — transcription on the Dell, always)
+      - SPEECH_URL=${SPEECH_URL:-}
       # who the office agent is to `computers` when it runs a command on a machine (its AGENT.md curl;
       # the writes answer only a known caller — DGO-1304)
       - COMPUTERS_EXEC_TOKEN=${COMPUTERS_EXEC_TOKEN:-}
@@ -42,8 +45,8 @@ services:
       - DSH_HOME=/data/dsh
       - DSH_PROFILE=bina
       - DSH_PORT=3080
-      # agent.v1 adapter (ai/context/agent-contract.md): its port, and where its action token lives —
-      # `bbox agent` reads the token from this file through the engine; it is never an .env value.
+      # agent.v1 adapter (context/dgo/agent-contract.md): its port, and where its action token lives —
+      # `dgo agent` reads the token from this file through the engine; it is never an .env value.
       - BINA_DS_ADAPTER_PORT=3081
       - AGENT_TOKEN_FILE=/data/dsh/api-token
       - DSH_PROFILE_DIR=/opt/bina/harness/profile
@@ -81,10 +84,10 @@ services:
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - TZ=${TZ:-Asia/Jerusalem}
-      # Where the checkout is mounted (see volumes) and which socket bbox should use in here.
+      # Where the checkout is mounted (see volumes) and which socket dgo should use in here.
       - BBOX_REPO_HOST=${BBOX_REPO_HOST:-/workspace/office}
       - BBOX_DOCKER_SOCK=/var/run/docker.sock
-      # …and the host's own socket path and zone, for what the agent's `./bbox` compiles into other
+      # …and the host's own socket path and zone, for what the agent's `./dgo` compiles into other
       # containers (the two lines every service that brings containers up carries —
       # app-management's compose file says why).
       - BBOX_HOST_DOCKER_SOCK=${BBOX_DOCKER_SOCK:-/var/run/docker.sock}
@@ -100,13 +103,19 @@ services:
       # survives the container; rotated daily and pruned by age.
       - BINA_TIMELINE_DIR=/data/dsh/timeline
       - BINA_TIMELINE_KEEP_DAYS=${BINA_TIMELINE_KEEP_DAYS:-14}
+      # The office redis, for flowpub only: the same plugin tells every turn on dgo:flow:bina-ds through the office's
+      # ONE flow.v1 publisher, mounted below (plugins/timeline-lanes/lib/flow.js, DGO-1885). The checkout this
+      # container already mounts holds .env, so this is no new reach.
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
       - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
       - DEPLOYMENT_DOMAIN=${DEPLOYMENT_DOMAIN:-localhost}
     volumes:
       - bina_ds_home:/data/dsh
+      # the office's ONE flow.v1 publisher, read-only (plugins/timeline-lanes/lib/flow.js, DGO-1885)
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
       # The deployment checkout, read-write, at its HOST path — the same absolute path the engine
       # sees, because every compose file bind-mounts host paths and dockerd resolves them from the
-      # engine's side. That is what lets `./bbox` and `./scripts/dc` run from inside this container
+      # engine's side. That is what lets `./dgo` and `./scripts/dc` run from inside this container
       # exactly as they run in the engine (the Lima guest / the WSL distro / the VPS shell).
       # /workspace/office is kept as a symlink to it (entrypoint.sh) for a short, ASCII spelling.
       - type: bind
@@ -123,7 +132,7 @@ services:
       # one that does not gets the project's own `obsidian_vault` volume, created on first use.
       # An office with no Obsidian still starts: the mount is a named volume that docker creates.
       - ${OBSIDIAN_VAULT_HOST:-obsidian_vault}:/workspace/vault
-    # The agent.v1 adapter, published on the docker HOST's loopback only — the one door `bbox agent`
+    # The agent.v1 adapter, published on the docker HOST's loopback only — the one door `dgo agent`
     # uses from any host: on Linux directly, on the macOS engine through Lima's loopback forward
     # (measured 2026-09-30: a guest 127.0.0.1 port answers on the Mac's 127.0.0.1 with no config).
     # Never 0.0.0.0: the token is the only gate, and a VPS must not offer it to the internet.

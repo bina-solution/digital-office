@@ -24,7 +24,7 @@ bag and a flat or overheated one. Clearing it does not make a closed lid sleep b
 release with the lid closed is followed by `pmset sleepnow`.
 It writes what it saw and did to data/power/status.json for the settings view.
 
-LIFETIME. Started by `bbox engine start` (packaging/macos/engine.sh), one per Mac. It watches the
+LIFETIME. Started by `dgo engine start` (packaging/macos/engine.sh), one per Mac. It watches the
 engine's host-agent PID: when the engine stops, it releases everything it holds and exits. On
 SIGTERM/SIGINT it releases too. It never leaves `disablesleep 1` behind on a normal exit.
 
@@ -49,9 +49,16 @@ PMSET = "/usr/bin/pmset"
 # `engine.sh recover` (dockerd stopped gently, the disk synced, the VM booted again) in a session of its own,
 # because the recovery stops the engine and this agent with it. At most once per ENGINE_RECOVER_GAP_S, so a
 # freeze that comes back is said, not looped on; the policy's engine_recover "off" only says it.
+# A home share that stalls under a live systemd reads «stalled» (status 4; 2026-11-27, DGO-1838: macOS held it behind
+# a privacy prompt from 11:11Z, thousands of tasks waited on it in D, and «ok» was read all night). Twice in a row, this
+# agent runs the prep's move, `engine.sh freeze-for-recovery` (kill -ABRT 1 in the guest: systemd's crash path freezes
+# it), and the «frozen» path above recovers it at the next two checks. At most once per ENGINE_RECOVER_GAP_S (its stamp,
+# data/power/engine-freeze.json, written before the verb runs: no freeze without it), and only when that recovery may
+# follow: a freeze that no recovery boots leaves the engine frozen AND stalled. engine_recover "off" only says it.
 ENGINE_SH = os.environ.get("BBOX_ENGINE_SH") or str(Path(__file__).resolve().parent / "engine.sh")
 ENGINE_CHECK_S = 300
 ENGINE_RECOVER_GAP_S = 6 * 3600
+ENGINE_FREEZE_S = 120   # the verb's limit: its own look (a guest call of ≤ 25 s), the signal (≤ 25 s), and a look after
 SUDOERS_FILE = "/private/etc/sudoers.d/digital-office-power"
 # SleepDisabled persists across reboots (powerd re-applies it at boot), so the one-time setup also
 # installs a boot job that clears it; this agent sets it again only if the policy still wants it.
@@ -271,6 +278,7 @@ class Agent:
         self.dir = repo / "data" / "power"
         self.watch_pid = watch_pid
         self.engine_checked, self.frozen_checks, self.pid1, self.recovering = 0.0, 0, None, None
+        self.stalled_checks = 0
         self.interval = interval
         self.caffeinate = None
         self.set_disablesleep = False   # we turned disablesleep on, so we must turn it off
@@ -340,19 +348,62 @@ class Agent:
             return False
 
     def check_engine(self, policy, now):
-        """Every ENGINE_CHECK_S: is the guest's systemd alive? Frozen twice in a row → recover (see ENGINE_SH)."""
+        """Every ENGINE_CHECK_S: is the guest's systemd alive? Frozen twice in a row → recover (see ENGINE_SH);
+        stalled twice in a row → freeze it for that recovery."""
         if now - self.engine_checked >= ENGINE_CHECK_S:
             self.engine_checked = now
             code, out = run_group(["/bin/bash", ENGINE_SH, "health"], timeout=60)
             lines = out.strip().splitlines()
             self.pid1 = lines[-1] if lines else "unknown: engine.sh health said nothing (exit %d)" % code
             self.frozen_checks = self.frozen_checks + 1 if code == 3 else 0
+            self.stalled_checks = self.stalled_checks + 1 if code == 4 else 0
             if self.frozen_checks >= 2:
                 self.recover(policy, now)
+            elif self.stalled_checks >= 2:
+                self.freeze_for_recovery(policy, now)
         last = read_json(self.dir / "engine-recover.json")
+        froze = read_json(self.dir / "engine-freeze.json")
         return {"pid1": self.pid1, "checked_at": int(self.engine_checked) or None,
-                "frozen_checks": self.frozen_checks, "recover": policy["engine_recover"],
-                "last_recover": last or None}
+                "frozen_checks": self.frozen_checks, "stalled_checks": self.stalled_checks,
+                "recover": policy["engine_recover"], "last_recover": last or None, "last_freeze": froze or None}
+
+    def freeze_for_recovery(self, policy, now):
+        """The home share stalled under a live systemd, twice: `engine.sh freeze-for-recovery`, so the «frozen» path
+        boots the engine at the next checks. Each refusal is said; none is retried before ENGINE_RECOVER_GAP_S."""
+        hours = ENGINE_RECOVER_GAP_S // 3600
+        if policy["engine_recover"] != "auto":
+            self.notes.append("the engine's home share is stalled and engine_recover is off: nothing that reads the "
+                              "checkout finishes until the share answers, or `dgo engine freeze-for-recovery` and "
+                              "`dgo engine recover`")
+            return
+        if self.recovery_running():
+            self.notes.append("the engine's home share is stalled and a recovery is under way")
+            return
+        # the recovery that has to follow the freeze is held off by its own stamp: no freeze it would not boot
+        if now - (read_json(self.dir / "engine-recover.json").get("started_at") or 0) < ENGINE_RECOVER_GAP_S:
+            self.notes.append("the engine's home share is stalled within %d h of the last recovery: its systemd is "
+                              "not frozen, since no recovery would follow; `dgo engine freeze-for-recovery` and "
+                              "`dgo engine recover` do it by hand" % hours)
+            return
+        if now - (read_json(self.dir / "engine-freeze.json").get("started_at") or 0) < ENGINE_RECOVER_GAP_S:
+            self.notes.append("the engine's home share is still stalled within %d h of the last freeze for a "
+                              "recovery: not freezing in a loop; `dgo engine recover --force` does it by hand" % hours)
+            return
+        try:
+            atomic_write(self.dir / "engine-freeze.json", {"started_at": int(now), "why": self.pid1})
+        except OSError as error:
+            self.notes.append("the engine's home share is stalled, and data/power/engine-freeze.json could not be "
+                              "written (%s): not freezing its systemd without it" % error)
+            return
+        code, out = run_group(["/bin/bash", ENGINE_SH, "freeze-for-recovery"], timeout=ENGINE_FREEZE_S)
+        lines = out.strip().splitlines()
+        said = lines[-1] if lines else "said nothing"
+        with open(self.dir / "engine-recover.log", "ab") as log:   # the recovery's own log: the whole story in one
+            log.write(("\n== %s %s\n%s" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), self.pid1,
+                                           out.rstrip("\n") + "\n" if out.strip() else "")).encode())
+        self.notes.append("the engine's home share is stalled: freezing its systemd for a recovery (engine.sh "
+                          "freeze-for-recovery, exit %d: %s); a «frozen» engine is recovered at the next two checks"
+                          % (code, said))
 
     def recover(self, policy, now):
         # The stamp is engine.sh's own, written when a recovery stops the engine: a run that found nothing to do
@@ -360,14 +411,14 @@ class Agent:
         last = read_json(self.dir / "engine-recover.json")
         if policy["engine_recover"] != "auto":
             self.notes.append("the engine's systemd is frozen and engine_recover is off: nothing can start in "
-                              "the engine until `bbox engine recover`")
+                              "the engine until `dgo engine recover`")
             return
         if self.recovery_running():
             self.notes.append("the engine's systemd is frozen and a recovery is under way")
             return
         if now - (last.get("started_at") or 0) < ENGINE_RECOVER_GAP_S:
             self.notes.append("the engine's systemd is frozen again within %d h of the last recovery: not "
-                              "recovering in a loop; `bbox engine recover` does it by hand" % (ENGINE_RECOVER_GAP_S // 3600))
+                              "recovering in a loop; `dgo engine recover` does it by hand" % (ENGINE_RECOVER_GAP_S // 3600))
             return
         self.dir.mkdir(parents=True, exist_ok=True)
         with open(self.dir / "engine-recover.log", "ab") as log:

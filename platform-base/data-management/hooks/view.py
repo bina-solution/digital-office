@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#: bbox data view [--app ID] [--json] [--archive DIR] [--gaps-only] — every byte of state this deployment owns
+#: dgo data view [--app ID] [--json] [--archive DIR] [--gaps-only] — every byte of state this deployment owns
 """Render the data inventory in a terminal.
 
     This is a CLIENT of the data-management API and computes nothing. The same JSON renders the
@@ -46,7 +46,7 @@ def render_app(d, app_id):
     a = next((x for x in (d.get("by_app") or []) if x["id"] == app_id), None)
     if not a:
         known = ", ".join(x["id"] for x in (d.get("by_app") or []) if x.get("store_count"))
-        sys.exit(f"[bbox data view] no app '{app_id}'. Apps that own data: {known}")
+        sys.exit(f"[dgo data view] no app '{app_id}'. Apps that own data: {known}")
     print("=" * 98)
     print(f" {a['id']}   layer {a.get('layer')}   {human(a['bytes'])} in {a['store_count']} store(s)"
           + ("" if a.get("enabled") is not False else "   [DISABLED — data kept]"))
@@ -197,7 +197,7 @@ def render_archive(m):
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="bbox data view")
+    ap = argparse.ArgumentParser(prog="dgo data view")
     ap.add_argument("--json", action="store_true", help="raw API response")
     ap.add_argument("--archive", metavar="DIR", help="describe an archive instead of the live host")
     ap.add_argument("--gaps-only", action="store_true", help="only what will NOT be backed up")
@@ -216,7 +216,7 @@ def main():
     d = call("GET", path)
 
     if not a.archive and not d.get("complete"):
-        print(f"[bbox data] WARNING: inventory incomplete ({d.get('error') or d.get('state')}) — "
+        print(f"[dgo data] WARNING: inventory incomplete ({d.get('error') or d.get('state')}) — "
               f"sections read: {', '.join(d.get('ready') or []) or 'none'}", file=sys.stderr)
 
     if a.json:

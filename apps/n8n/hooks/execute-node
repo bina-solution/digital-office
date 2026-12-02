@@ -3,7 +3,7 @@ set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 # n8n-execute-node — run ONE node against a set of input items and print what it returns.
 #
-#   bbox n8n execute -n tmp/node.json tmp/input.json [--ex-link] [--keep]
+#   dgo n8n execute -n tmp/node.json tmp/input.json [--ex-link] [--keep]
 #
 # Why this exists: n8n has no per-node run endpoint outside the editor (the public API and the
 # internal REST both 404), so the only honest way to exercise one node's real code is to give it
@@ -49,12 +49,12 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "${NODE_FILE}" ] && [ -n "${INPUT_FILE}" ] || {
-  echo "usage: bbox n8n execute -n <node.json> <input.json> [--ex-link] [--keep] [--name X]" >&2; exit 2; }
+  echo "usage: dgo n8n execute -n <node.json> <input.json> [--ex-link] [--keep] [--name X]" >&2; exit 2; }
 [ -f "${NODE_FILE}" ]  || { echo "no such file: ${NODE_FILE}" >&2; exit 2; }
 [ -f "${INPUT_FILE}" ] || { echo "no such file: ${INPUT_FILE}" >&2; exit 2; }
 
 API_KEY="$(read_env N8N_API_KEY)"
-[ -n "${API_KEY}" ] || { echo "Error: N8N_API_KEY not in .env — run any 'bbox n8n push <app>' once (it mints one)." >&2; exit 1; }
+[ -n "${API_KEY}" ] || { echo "Error: N8N_API_KEY not in .env — run any 'dgo n8n push <app>' once (it mints one)." >&2; exit 1; }
 # The host reaches n8n on its published loopback port; an agent INSIDE the office (bina-ds, which
 # runs the same `bbox`) reaches that instance by its service name — so the base is overridable, and
 # the default is exactly what it was for a host-side run.

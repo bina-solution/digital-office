@@ -7,11 +7,11 @@ description: "Who reaches the office and where it reaches out, and blocking addr
 
 «Security» (`security`) shows who reaches the office and where the office reaches out, and it has a mechanism that blocks addresses that attack. It is for administrators only, and is in the «Security» tile in the «Main» group.
 
-In the default file it is off. `./bbox onboarding` turns it on by itself on a computer that has a public address. Elsewhere, turn it on from the command line: `apps enable` only writes the decision, and `./bbox run` brings it up:
+In the default file it is off. `./dgo onboarding` turns it on by itself on a computer that has a public address. Elsewhere, turn it on from the command line: `apps enable` only writes the decision, and `./dgo run` brings it up:
 
 ```bash
-./bbox apps enable security
-./bbox run
+./dgo apps enable security
+./dgo run
 ```
 
 It runs in two parts: the screen and the service behind it, which are behind the sign-in, and a sensor that reads the computer's traffic. The sensor has no address that can be reached.
@@ -28,13 +28,13 @@ It runs in two parts: the screen and the service behind it, which are behind the
 
 | Command | What it does |
 |---|---|
-| `./bbox security summary` | The numbers of the last 24 hours: requests, addresses, blocks and outgoing calls |
-| `./bbox security inbound` | Who came in, by address |
-| `./bbox security outbound` | Where the office reached out, and who made the call |
-| `./bbox security ip <address>` | One address: its requests, sign-ins and blocks |
-| `./bbox security bans` | The mode, the rules and the active blocks |
-| `./bbox security herd` | The summary of every linked office |
-| `./bbox security verify` | The app answers, the sensor writes, and the edge router's log is read |
+| `./dgo security summary` | The numbers of the last 24 hours: requests, addresses, blocks and outgoing calls |
+| `./dgo security inbound` | Who came in, by address |
+| `./dgo security outbound` | Where the office reached out, and who made the call |
+| `./dgo security ip <address>` | One address: its requests, sign-ins and blocks |
+| `./dgo security bans` | The mode, the rules and the active blocks |
+| `./dgo security herd` | The summary of every linked office |
+| `./dgo security verify` | The app answers, the sensor writes, and the edge router's log is read |
 
 `summary`, `inbound` and `outbound` take a number of hours.
 

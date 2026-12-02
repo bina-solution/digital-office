@@ -636,7 +636,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual((status, json.loads(body)["ok"]), (200, True))
 
     def test_a_hand_off_whose_tab_is_still_being_opened_waits_and_wakes_nothing(self):
-        """`bbox b42 open` records the hand-off before it wakes the browser: the person arrives first."""
+        """`dgo b42 open` records the hand-off before it wakes the browser: the person arrives first."""
         with tempfile.TemporaryDirectory() as directory, patch.object(MODULE, "DATA", Path(directory)), \
                 patch.object(MODULE, "perform", side_effect=AssertionError("nothing to front yet")), \
                 patch.object(MODULE.WAKER, "ensure", side_effect=AssertionError("the opener wakes it, not the route")):
@@ -782,7 +782,7 @@ class WiringTests(unittest.TestCase):
                         "/handoff.py list"):
             self.assertIn(spelled, ender)
         waiter = (HERE / "hooks" / "await").read_text(encoding="utf-8")
-        self.assertNotIn("bbox b42 open whatsapp-pair", waiter, "a tab to await on is a group, never a hand-off")
+        self.assertNotIn("dgo b42 open whatsapp-pair", waiter, "a tab to await on is a group, never a hand-off")
         runner = (HERE / "task-runner.py").read_text(encoding="utf-8")
         self.assertIn('== "/v1/handoffs"', runner)
 

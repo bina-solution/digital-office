@@ -67,7 +67,7 @@
 # selection in the browser's own storage. This plugin is the app's half of the console's existing
 # contract — it opens `?s=<sessionId>` off its own URL when the shell hands one over, and reports
 # the open conversation back so the shell writes it into the address bar. The id is the session's
-# durable identity (the same one `bbox agent list` prints). Owner request 2026-10-12.
+# durable identity (the same one `dgo agent list` prints). Owner request 2026-10-12.
 - insert:
     - id: session-link
       name: '@bina/dsh-client-session-link'
@@ -134,9 +134,12 @@
 # The shipped credential service is replaced by this office's own (`plugins/vault-key`), which keeps
 # the file-backed layer exactly and adds ONE value shape: a reference whose stored value is
 # `vault:<connection-id>` is a POINTER at a connection in the credential plane (`connections`), and
-# the value behind it is fetched at the moment it is used — per request, in this container's own name,
-# through the broker (`POST /api/broker/lease`), cache 30 s. So a key picked in the vault never lands
-# in $DSH_HOME/.credentials.yaml, and rotating it reaches the next request with no restart. The
+# the value behind it is fetched in this container's own name through the broker (`POST
+# /api/broker/lease`), kept 300 s and renewed in the background every 150 s, so no turn waits on the
+# broker (DGO-2758: one lease took 1.8–3.2 s on the HP, and with 30 s of life every message after a
+# quiet half-minute paid it before the model was asked). So a key picked in the vault never lands in
+# $DSH_HOME/.credentials.yaml; one rotated in the vault reaches the agent within 150 s, and one saved on
+# the key sheet reaches the next request (the sheet's re-binding forgets the kept lease). The
 # browser half puts «בחר מהסודות» on the Models page's provider card, through the page's own
 # extension seat `settings.models.provider-card`. Owner, 2026-11-03: «שאפלקציית בינה יכולה לבחור מתוך
 # אפלקציית סודות … ולהזרים את המפתח מהסודות». See plugins/vault-key/README.md.
@@ -148,7 +151,16 @@
       config:
         vaultUrl: http://connections:8990
         service: bina-ds
-        cacheSeconds: 30
+        cacheSeconds: 300
+# ── no git snapshots around a turn (DGO-2758) ─────────────────────────────────────────────────
+# dsh-web-app mounts `workspace-changes`, which runs git over the whole session folder at every turn's
+# start and AWAITS another snapshot before the turn may end (`agent/turn-stopping`), each command allowed
+# 30 s. Here that folder is the office checkout on the HP's C: mount, where one `git status` takes minutes
+# and fails with I/O errors under memory pressure. Measured on the owner's conversation: the answer was
+# written and the turn stayed open 7.9 s, then 24.1 s; a door test at 16:17Z, 25 s. What it feeds — the
+# changed-files card of the harness's own screen — is not on the office's screen (web/app.js).
+- id: workspace-changes
+  disabled: true
 # ── the automatic goal round loop: OFF (owner, 2026-11-03) ────────────────────────────────────
 # A goal used to keep itself going: the harness's round driver gave an active goal one more round
 # every time its agent went idle, and nothing in that loop asked whether the round it just paid for
@@ -184,9 +196,8 @@
 # 0.2.x mounts two things the office has already ruled on. The plugin manager installs plugins from the
 # screen into the data volume — and the office's plugins are DECLARED in this profile and nowhere else
 # (entrypoint.sh moves a stray patch file aside for the same reason). The scheduler is a timer inside
-# this container — and the office's clock is n8n, declared with this app (blueprint/n8n; the owner,
-# 2026-10-14: «use n8n automation blueprinted inside bina-ds app … keep clean and official»). Both are
-# off, the agent's tools for them too. EXU-64.
+# this container, and the office's n8n clock (the סדרים) was removed on 2026-11-26 (the owner, msgs 1954–1955).
+# Both are off, the agent's tools for them too. EXU-64.
 - id: ui-plugin-manager
   disabled: true
 - id: ui-schedule

@@ -14,7 +14,7 @@ THREE SCANS, ONE RULE (was two — see 2026-07-31 below)
     Python side — printed OK the whole time, because its n8n scanner only ever
     knew about `settings`/`companies`/`tag_rules`. The bug and the gate lived in
     the same file family and never met. Not a hypothetical: this is the exact
-    claim K-series review work (`ai/context/review-claims-verdicts.md`) would
+    claim K-series review work (`context/private/docs/review-claims-verdicts.md`) would
     have called CONFIRMED had anyone asked it about n8n JSON instead of only
     `apps/drive/**/*.py`.
   * drive's own source — same `drive_files` -> `profile` rule, applied to the

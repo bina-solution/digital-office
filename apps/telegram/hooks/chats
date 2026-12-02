@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: chats — the account's chats, and whether the office listens to each:  ./bbox telegram chats [query] [N]
+#: chats — the account's chats, and whether the office listens to each:  ./dgo telegram chats [query] [N]
 # Pipes the app's own CLI (apps/telegram/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -65,5 +65,16 @@ class NoProfileCopy(unittest.TestCase):
         self.assertIn("# 4h. (RETIRED 2026-11-24, DGO-2188", text)
 
 
+class PhoneKeyboard(unittest.TestCase):
+    """The keyboard module §4b injects, run in node against a phone keyboard's replayed edits (test_keyboard.mjs)."""
+
+    @unittest.skipUnless(shutil.which("node"), "node is not on this machine — the rule is stated in the module's header")
+    def test_a_rewritten_word_never_types_the_filler(self):
+        run = subprocess.run([shutil.which("node"), str(SCRIPT.with_name("test_keyboard.mjs"))],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("10 cases ok", run.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

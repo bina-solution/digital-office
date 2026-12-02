@@ -96,7 +96,7 @@ function officesOut() {
 
 // ── the bridge the app's screens talk to (src/preload-shell.js), answered here ───────────────────────────────────
 window.dgoSim = {
-  locale: 'he', version: '0.1.0',
+  locale: q.get('lang') || 'he', version: '0.3.7',
   offices: async () => officesOut(),
   async probe(address) {
     let tries;
@@ -113,21 +113,54 @@ window.dgoSim = {
   async back() { sim.adding = false; render(); },
   local: {
     status: async () => localOut(),
-    async start() {
-      sim.local.starting = true; emit('local-state', localOut());
-      for (const line of SIM_LINES) { await sleep(450); emit('local-line', line); }
-      sim.local.starting = false; sim.local.running = true; emit('local-state', localOut()); render();
-      return localOut();
-    },
-    async install() { alert('נפתח בדפדפן: https://digital-office.co.il/ — הורדת הלשכה למחשב הזה'); },
+    async start() { return run('start'); },
+    async install() { return run('install'); },
+    async open() { return window.dgoSim.connect(HERE); },
   },
   on(ev, cb) { (listeners[ev] = listeners[ev] || []).push(cb); },
 };
-// what `dgo run` prints is the platform's; these lines only stand in for it in the simulation
-const SIM_LINES = ['$ dgo run', '[bbox] the engine: up', '[bbox] the office: 38 services, compiled from apps/*/app.json',
-  '[bbox] waiting for the console…', '[bbox] the console answers — ready'];
-const HERE = O.candidates('localhost')[0];      // this computer's office, by the app's own address rule (local.js)
-const localOut = () => ({ ...sim.local, origin: HERE });
+// THE INSTALL, SIMULATED (DGO-2510): the phases main.js reports, each with the kind of lines the real step prints. The
+// lines and the seconds stand in for the platform's; the screens that show them are the app's own. `?fail=office`
+// stops the run in that phase, to show the stop screen.
+const PHASES = {
+  install: [
+    ['check', ['the computer: macOS 15.1 · Apple M2 · 8 GB · 212 GB free']],
+    ['files', ['downloading the office 0.3.7: https://github.com/bina-solution/digital-office/archive/refs/tags/v0.3.7.tar.gz', '… 40 MB', 'unpacked into ~/DigitalOffice']],
+    ['engine', ['[engine] fetching the pinned Lima 2.2.0 (45 MB, checksum verified)', '[engine] booting the guest: Ubuntu 24.04 arm64, 4 cpus, 5 GiB',
+      '[engine] docker 28.5.2 is up in the guest']],
+    ['office', ['[dgo] no .env: a local office (every app at <name>.localhost:8080)', '[dgo] compiled: 37 services from apps/*/app.json',
+      '[dgo] pulling images… 21/37', '[dgo] pulling images… 37/37', '[dgo] starting the services…']],
+    ['start', ['[dgo] waiting for the console…', '[dgo] the console answers — ready']],
+  ],
+};
+PHASES.start = PHASES.install.slice(2, 3).concat([['office', ['[dgo] starting the services…']], PHASES.install[4]]);
+async function run(kind) {
+  const failAt = q.get('fail');
+  Object.assign(sim.local, { installing: kind === 'install', starting: kind === 'start', failed: null, startedAt: Date.now(), pct: 0 });
+  const steps = PHASES[kind];
+  const total = steps.reduce((n, [, lines]) => n + lines.length, 0);
+  let done = 0;
+  for (const [phase, lines] of steps) {
+    sim.local.phase = phase; emit('local-state', localOut());
+    for (const line of lines) {
+      await sleep(Number(q.get('pace') || 700));
+      emit('local-line', line); done += 1;
+      sim.local.pct = Math.round((done / total) * 100); emit('local-state', localOut());
+      if (phase === failAt && line === lines[lines.length - 1]) {
+        emit('local-line', 'error: the step did not finish (simulated)');
+        Object.assign(sim.local, { installing: false, starting: false, failed: { phase, during: kind } });
+        emit('local-state', localOut()); return localOut();
+      }
+    }
+  }
+  Object.assign(sim.local, { installing: false, starting: false, installed: true, running: true, phase: '' });
+  emit('local-state', localOut()); render();
+  return localOut();
+}
+const HERE = O.candidates('localhost:8080')[0]; // this computer's office on the simulated Mac (local.js originFor('darwin'))
+const CHECKS = { folder: { value: '~/DigitalOffice' }, disk: { ok: true, value: '212 GB' }, memory: { ok: true, value: '8 GB' },
+  system: { ok: true, value: 'macOS 15.1 · Apple M2' } };
+const localOut = () => ({ ...sim.local, origin: HERE, checks: CHECKS, canInstall: true });
 
 function open(origin) {
   sim.current = origin; sim.adding = false; render();
@@ -170,28 +203,36 @@ function drawMenu() {
 function loadWelcome() { $('welcome').src = '../src/ui/welcome.html'; }
 
 // ── the scenes ───────────────────────────────────────────────────────────────────────────────────────────────────
+const welcomeLoaded = async () => {
+  await new Promise((r) => $('welcome').addEventListener('load', r, { once: true }));
+  await sleep(300);
+  return $('welcome').contentDocument;
+};
 const SCENES = {
-  first: { label: '1 · הפעלה ראשונה', run() { reset(); loadWelcome(); } },
-  connect: { label: '2 · התחברות ללשכה', async run() {
-    reset(); loadWelcome();
-    await new Promise((r) => $('welcome').addEventListener('load', r, { once: true }));
-    await sleep(300);
-    const d = $('welcome').contentDocument;
+  first: { label: '1 · התקנה', run() { reset(); loadWelcome(); } },
+  installing: { label: '2 · מתקין', async run() {
+    reset(); loadWelcome(); const d = await welcomeLoaded(); d.getElementById('primaryBtn').click();
+  } },
+  done: { label: '3 · מוכנה', async run() {
+    reset(); sim.local.installed = true; sim.local.running = true; loadWelcome();
+  } },
+  connect: { label: '4 · עוד לשכה', async run() {
+    reset(); sim.local.installed = true; sim.local.running = true; loadWelcome(); const d = await welcomeLoaded();
     d.getElementById('addr').value = 'staging.digital-office.co.il';
     d.getElementById('connect').click();
   } },
-  offices: { label: '3 · שלוש לשכות', run() { reset(); threeOffices(); render(); } },
-  tray: { label: '4 · המגש', run() { reset(); threeOffices(); render(); $('menu').hidden = false; } },
-  local: { label: '5 · הלשכה במחשב הזה', async run() {
-    reset(); loadWelcome();
-    await new Promise((r) => $('welcome').addEventListener('load', r, { once: true }));
-    await sleep(400);
-    $('welcome').contentDocument.getElementById('localBtn').click();
+  failed: { label: '5 · עצירה', async run() {
+    reset(); Object.assign(sim.local, { failed: { phase: 'engine', during: 'install' } }); loadWelcome(); const d = await welcomeLoaded();
+    for (const line of PHASES.install[0][1].concat(PHASES.install[1][1], ['[engine] fetching the pinned Lima 2.2.0 (45 MB)',
+      'error: the guest did not boot: Virtualization.framework said «not enough memory» (simulated)'])) emit('local-line', line);
+    emit('local-state', localOut()); void d;
   } },
+  offices: { label: '6 · שלוש לשכות', run() { reset(); threeOffices(); render(); } },
+  tray: { label: '7 · המגש', run() { reset(); threeOffices(); render(); $('menu').hidden = false; } },
 };
 function reset() {
   Object.assign(sim, { offices: [], current: null, adding: false, badges: {}, signedIn: new Set() });
-  sim.local = { running: false, installed: true, starting: false };
+  sim.local = { running: false, installed: false, starting: false, installing: false, failed: null };
   $('menu').hidden = true;
   render();
 }

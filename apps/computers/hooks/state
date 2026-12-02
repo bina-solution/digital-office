@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what this app holds, one `<name> <value>` per line:  ./bbox computers state
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo computers state
 #: The office's own SSH key to the herd's computers (its fingerprint — the public half, never the key) and how many
 #: hosts it already knows. The data move (platform/manager/datahome.py, DGO-2019) reads it before it moves
 #: data/computers/state and again after, and sends the store back to its volume when the key is no longer the same: a

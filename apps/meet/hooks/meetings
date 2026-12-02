@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: meetings [N] — the newest N meetings that have a meet-flow page (default 10):  ./bbox meet meetings
+#: meetings [N] — the newest N meetings that have a meet-flow page (default 10):  ./dgo meet meetings
 # Runs the app's own CLI inside meet-start (apps/meet/start/cli.py), so it needs no address or key.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

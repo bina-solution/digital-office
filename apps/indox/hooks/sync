@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #: per-sync state, reset, and the sync-v3 ledger tools
 #
-# sync — INDOX's sync command tree. `bbox indox sync <verb>` reaches this generically.
+# sync — INDOX's sync command tree. `dgo indox sync <verb>` reaches this generically.
 #
 #   sync state | status      per-pipe sync item counts (discovered/claimed/delivered/failed/review)
 #   sync reset [args]        re-drive sync items from our rows (RESET op) — no source moves
@@ -27,5 +27,5 @@ case "${verb}" in
   # is invoked by a path relative to the root.
   coverage)       cd "${REPO_ROOT}" && exec python3 apps/indox/hooks/sync-coverage.py "$@" ;;
   -h|--help)      sed -n '4,8p' "${BASH_SOURCE[0]}" | sed 's/^# \?//'; exit 0 ;;
-  *) die "unknown: bbox indox sync ${verb}  (state|reset|coverage)" ;;
+  *) die "unknown: dgo indox sync ${verb}  (state|reset|coverage)" ;;
 esac

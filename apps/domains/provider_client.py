@@ -1,4 +1,4 @@
-"""provider_client — the generic domains app's door to its PROVIDER APPS (ai/context/provider-apps.md).
+"""provider_client — the generic domains app's door to its PROVIDER APPS (context/dgo/provider-apps.md).
 
 The owner, 2026-11-08 (DGO-1473): «every implementation of a specific provider becomes an application
 solving interaction with that provider», and the generic app «organising and serving all». So this app

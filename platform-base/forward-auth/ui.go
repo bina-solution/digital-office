@@ -14,11 +14,13 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"html"
 	"html/template"
+	"io"
 	"net/http"
 )
 
-//go:embed ui/page.css ui/bina-wall.svg ui/pages.html ui/return.js
+//go:embed ui/page.css ui/bina-wall.svg ui/pages.html ui/return.js ui/reveal.js
 var uiFiles embed.FS
 
 var (
@@ -27,15 +29,19 @@ var (
 	// the sign-in form's one script: a deep link's `#…` put back on the return-to (ui/return.js, DGO-569) — a
 	// file of this host's, never inline, so the page can still be held to `script-src 'self'`
 	returnJS = uiFile("ui/return.js")
+	// every password field's eye: shown, hidden again (ui/reveal.js, msg 1980) — a file of this host's, like return.js
+	revealJS = uiFile("ui/reveal.js")
 	// The stylesheet's address carries its own hash: it is cached for a day, and a binary with a new
-	// sheet asks for a new address instead of being served yesterday's. The script's the same way.
+	// sheet asks for a new address instead of being served yesterday's. The scripts the same way.
 	pageCSSVersion  = version(pageCSS)
 	returnJSVersion = version(returnJS)
+	revealJSVersion = version(revealJS)
 	pages           = template.Must(template.New("pages").
 			Funcs(template.FuncMap{
-			"css":  func() string { return pageCSSVersion },
-			"js":   func() string { return returnJSVersion },
-			"head": func(title, base string) pageHead { return pageHead{Title: title, Base: base} },
+			"css":    func() string { return pageCSSVersion },
+			"js":     func() string { return returnJSVersion },
+			"reveal": func() string { return revealJSVersion },
+			"head":   func(title, base string) pageHead { return pageHead{Title: title, Base: base} },
 		}).
 		ParseFS(uiFiles, "ui/pages.html"))
 )
@@ -62,6 +68,23 @@ func renderPage(w http.ResponseWriter, status int, name string, data any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = pages.ExecuteTemplate(w, name, data)
+}
+
+// renderFramedSignIn is what a FRAME gets where the sign-in form would be (handlers.go login): no form, no field — one
+// sentence and one link that opens the very same sign-in as the whole page (target=_top). It may be framed, being only
+// a link to this office's own sign-in; nothing on it can be typed into or clicked into acting. DGO-2623.
+func renderFramedSignIn(w http.ResponseWriter, signIn string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">`+
+		`<meta name="viewport" content="width=device-width,initial-scale=1"><title>כניסה</title>`+
+		`<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;`+
+		`font-family:system-ui,sans-serif;background:#f3f5f7;color:#1f2a17}main{max-width:22rem;padding:1.5rem;text-align:center}`+
+		`a{display:inline-block;margin-top:1rem;padding:.75rem 1.5rem;border-radius:.6rem;background:#475734;color:#fff;`+
+		`text-decoration:none;font-weight:600}</style></head><body><main>`+
+		`<p>כדי לפתוח את המסך הזה צריך להיכנס שוב ללשכה.</p>`+
+		`<a href="`+html.EscapeString(signIn)+`" target="_top">כניסה</a></main></body></html>`)
 }
 
 // problem is a failure a person can meet on this app, said as the office says one: what it is (Title),
@@ -103,6 +126,9 @@ func serveUI(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	case "/ui/return.js":
 		body = returnJS
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	case "/ui/reveal.js":
+		body = revealJS
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	case "/bina-wall.svg":
 		body = wallSVG

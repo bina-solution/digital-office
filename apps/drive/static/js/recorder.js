@@ -12,6 +12,15 @@
   const { html, hooks, state, set, L, ic, fmtWhen, fmtDur, api, tell, ask } = F;
   const U = F.ui;
   const FOLDER = "/הקלטות", SYSTEM = "הקלטות";
+  // «קבצים» at `route`, from wherever this page is: under a prefix (/rec/, the console's /a/recorder/) it is the
+  // sibling path; on a host of its own — a linked office's tile, framed at / on `recorder.<office>.console.…`
+  // (DGO-2628) — it is the same office's files host, never this page again
+  const filesHref = (route) => {
+    const sib = F.BASE.replace(/[^/]+\/$/, "drive/");
+    if (sib !== F.BASE) return sib + route;
+    const host = location.host.replace(/^recorder\./, "drive.");
+    return (host !== location.host ? location.protocol + "//" + host + "/" : F.BASE) + route;
+  };
 
   /* ── the takes kept on this device while they are recorded ────────────────── */
   let dbp = null;
@@ -39,32 +48,42 @@
   /* ── the recording engine (one take at a time) ─────────────────────────────── */
   // the container the browser can record, and what the server makes of it on arrival
   const KINDS = [["audio/webm;codecs=opus", "webm", "webm"], ["audio/mp4", "m4a", "mp4"], ["audio/webm", "webm", "webm"], ["audio/ogg;codecs=opus", "ogg", ""]];
+  // A VIDEO TAKE (the owner, msg 2062: «להקליט לו קול או סרטון ישר מהמסך הראשי», DGO-1883): the same engine, the same
+  // keeping on the device and the same way into «קבצים» — the camera added to the microphone, shown while it records
+  // (Sheet), and a video container. Safari records mp4, Chrome and Firefox webm; the server keeps every stream it
+  // carries when it fixes the container (apps/drive/app.py _remux_recording).
+  const VKINDS = [["video/webm;codecs=vp9,opus", "webm", "webm"], ["video/webm;codecs=vp8,opus", "webm", "webm"],
+    ["video/mp4", "mp4", "mp4"], ["video/webm", "webm", "webm"]];
   const eng = { stream: null, rec: null, ctx: null, an: null, take: null, n: 0, mem: [], acc: 0, since: 0, levels: [], wake: null, persist: false, raf: 0 };
   const elapsed = () => eng.acc + (eng.rec && eng.rec.state === "recording" ? performance.now() - eng.since : 0);
   const two = (n) => String(n).padStart(2, "0");
-  function takeName(ext, at) {
+  function takeName(ext, at, video) {
     const d = new Date(at);
-    return `${L("הקלטה", "Recording")} ${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()} ${two(d.getHours())}.${two(d.getMinutes())}.${ext}`;
+    return `${video ? L("סרטון", "Video") : L("הקלטה", "Recording")} ${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()} ${two(d.getHours())}.${two(d.getMinutes())}.${ext}`;
   }
   const rset = (p) => set({ rec: { ...state.rec, ...p } });
 
-  async function start() {
+  // start() is a sound take; start("video") a video one (the camera the person faces, as a phone's front camera)
+  async function start(kind) {
+    const video = kind === "video";
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return rset({ phase: "unsupported" });
-    rset({ phase: "asking", error: "" });
+    rset({ phase: "asking", video, error: "" });
     let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: video ? { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } : false });
     } catch (e) {
       const name = e && e.name;
-      return rset({ phase: name === "NotFoundError" || name === "OverconstrainedError" ? "nomic" : name === "NotAllowedError" || name === "SecurityError" ? "denied" : "failed",
-        error: String((e && e.message) || e) });
+      return rset({ phase: name === "NotFoundError" || name === "OverconstrainedError" ? (video ? "nocam" : "nomic") : name === "NotAllowedError" || name === "SecurityError" ? "denied" : "failed",
+        video, error: String((e && e.message) || e) });
     }
-    const [mime, ext, remux] = KINDS.find(([m]) => MediaRecorder.isTypeSupported(m)) || ["", "webm", "webm"];
+    const [mime, ext, remux] = (video ? VKINDS : KINDS).find(([m]) => MediaRecorder.isTypeSupported(m)) || ["", "webm", "webm"];
     let rec;
-    try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 96000 } : undefined); }
+    try { rec = new MediaRecorder(stream, mime ? (video ? { mimeType: mime, audioBitsPerSecond: 96000, videoBitsPerSecond: 2500000 } : { mimeType: mime, audioBitsPerSecond: 96000 }) : undefined); }
     catch (e) { stream.getTracks().forEach((t) => t.stop()); return rset({ phase: "failed", error: String(e.message || e) }); }
     const at = Date.now();
-    const take = { id: "t" + at.toString(36), name: takeName(ext, at), mime: (rec.mimeType || mime || "audio/webm").split(";")[0], remux, at, duration: 0 };
+    const take = { id: "t" + at.toString(36), name: takeName(ext, at, video), mime: (rec.mimeType || mime || (video ? "video/webm" : "audio/webm")).split(";")[0],
+      remux, at, duration: 0, video };
     Object.assign(eng, { stream, rec, take, n: 0, mem: [], acc: 0, since: performance.now(), levels: [] });
     try { await keep.take(take); eng.persist = true; } catch (e) { eng.persist = false; }
     rec.ondataavailable = (e) => {
@@ -74,7 +93,7 @@
       if (eng.persist) keep.piece(take.id, n, e.data).catch(() => { eng.persist = false; });
     };
     rec.onerror = (e) => rset({ phase: "failed", error: String((e.error && e.error.message) || e.type) });
-    stream.getAudioTracks().forEach((t) => (t.onended = () => { if (eng.rec === rec && rec.state !== "inactive") stop(); }));
+    stream.getTracks().forEach((t) => (t.onended = () => { if (eng.rec === rec && rec.state !== "inactive") stop(); }));
     rec.start(1000);
     meter(stream);
     awake(true);
@@ -256,6 +275,17 @@
     return html`<canvas class="rc-live" ref=${ref} aria-hidden="true"></canvas>`;
   }
 
+  // the camera, live, while a video take records — what the person sees is what is kept (mirrored on the screen only,
+  // as a phone's front camera shows itself; the take itself is not mirrored)
+  function CamView() {
+    const v = hooks.useRef();
+    hooks.useEffect(() => {
+      if (v.current && eng.stream) { v.current.srcObject = eng.stream; v.current.play().catch(() => {}); }
+      return () => { if (v.current) v.current.srcObject = null; };
+    }, []);
+    return html`<video class="rc-cam" ref=${v} muted playsInline autoplay aria-label=${L("המצלמה", "The camera")}></video>`;
+  }
+
   function Sheet() {
     const r = F.useStore((s) => s.rec);
     const paused = r.phase === "paused", saving = r.phase === "saving";
@@ -263,6 +293,7 @@
       <div class="rc-sheet-h"><span class=${"rc-dot" + (paused ? " paused" : "")}></span>
         <b>${saving ? L("שומר…", "Saving…") : paused ? L("מושהה", "Paused") : L("מקליט", "Recording")}</b>
         <span class="rc-name" dir="auto">${r.take && r.take.name.replace(/\.[^.]+$/, "")}</span></div>
+      ${r.take && r.take.video && html`<${CamView} />`}
       <${Clock} />
       <${LiveWave} />
       ${!r.persist && html`<div class="rc-note">${ic("alert", "sm")}${L("הדפדפן לא מאפשר לשמור את ההקלטה במכשיר תוך כדי — אל תסגרו את החלון עד הסיום", "This browser cannot keep the take on the device while recording — keep this window open until you stop")}</div>`}
@@ -279,16 +310,22 @@
     const r = F.useStore((s) => s.rec);
     if (r.phase === "recording" || r.phase === "paused" || r.phase === "saving") return html`<${Sheet} />`;
     const msg = {
-      denied: L("אין גישה למיקרופון. אפשר לאשר אותה מהסמל שבשורת הכתובת של הדפדפן, ואז ללחוץ שוב.", "No access to the microphone. Allow it from the icon in the browser's address bar, then press again."),
+      denied: r.video
+        ? L("אין גישה למצלמה או למיקרופון. אפשר לאשר אותן מהסמל שבשורת הכתובת של הדפדפן, ואז ללחוץ שוב.", "No access to the camera or the microphone. Allow them from the icon in the browser's address bar, then press again.")
+        : L("אין גישה למיקרופון. אפשר לאשר אותה מהסמל שבשורת הכתובת של הדפדפן, ואז ללחוץ שוב.", "No access to the microphone. Allow it from the icon in the browser's address bar, then press again."),
       nomic: L("לא נמצא מיקרופון במכשיר הזה.", "No microphone was found on this device."),
+      nocam: L("לא נמצאה מצלמה במכשיר הזה.", "No camera was found on this device."),
       unsupported: L("הדפדפן הזה לא יודע להקליט. אפשר להקליט ב-Chrome, Edge או Safari עדכניים.", "This browser cannot record. Use a current Chrome, Edge or Safari."),
       failed: L("ההקלטה לא התחילה: ", "The recording did not start: ") + (r.error || ""),
     }[r.phase];
+    const asking = r.phase === "asking";
     return html`<footer class="rc-dock">
       ${msg && html`<div class="rc-msg" role="alert">${ic("alert", "sm")}<span>${msg}</span></div>`}
-      <button class=${"rc-rec" + (r.phase === "asking" ? " busy" : "")} onClick=${start} disabled=${r.phase === "asking"}
+      <button class=${"rc-rec" + (asking && !r.video ? " busy" : "")} onClick=${() => start()} disabled=${asking}
         title=${L("הקלטה חדשה", "New recording")} aria-label=${L("הקלטה חדשה", "New recording")}><span></span></button>
-      <div class="rc-hint">${r.phase === "asking" ? L("מבקש גישה למיקרופון…", "Asking for the microphone…") : L("הקלטה חדשה", "New recording")}</div>
+      <div class="rc-hint">${asking ? (r.video ? L("מבקש גישה למצלמה…", "Asking for the camera…") : L("מבקש גישה למיקרופון…", "Asking for the microphone…")) : L("הקלטה חדשה", "New recording")}</div>
+      <button class="btn ghost rc-vid" onClick=${() => start("video")} disabled=${asking}
+        title=${L("סרטון חדש: המצלמה והמיקרופון", "New video: the camera and the microphone")}>${ic("video", "sm")}${L("סרטון", "Video")}</button>
     </footer>`;
   }
 
@@ -307,7 +344,7 @@
     const inFiles = () => {
       const route = "folder/" + encodeURIComponent(it.folder || "") + "/file/" + encodeURIComponent(it.id);
       try { if (window.top !== window && top.location.hash.startsWith("#/m/")) { top.location.hash = "#/m/drive/" + route; return; } } catch (e) { /* not the console */ }
-      location.href = F.BASE.replace(/[^/]+\/$/, "drive/") + route;
+      location.href = filesHref(route);
     };
     const after = (fn) => async () => { await fn(); load(true); };
     return html`<div class=${"rc-row" + (open ? " open" : "") + (mine && p.playing ? " playing" : "")}>
@@ -434,7 +471,7 @@
     const shown = tiny ? files.slice(0, fit) : files;
     const toFiles = () => {
       try { if (window.top !== window && top.location.hash.startsWith("#/m/")) { top.location.hash = "#/m/drive/" + (list.folder ? "folder/" + encodeURIComponent(list.folder.id) : "files"); return; } } catch (e) { /* not the console */ }
-      location.href = F.BASE.replace(/[^/]+\/$/, "drive/") + (list.folder ? "folder/" + encodeURIComponent(list.folder.id) : "files");
+      location.href = filesHref(list.folder ? "folder/" + encodeURIComponent(list.folder.id) : "files");
     };
     if (face) return html`<div class="rc" ref=${root} data-tiny="" data-face="">
       <div class="wg"><${F.widget.PlayerFace} onMin=${() => set({ recFace: false })} /></div><${F.widget.Publish} /></div>`;
@@ -466,6 +503,14 @@
     F.render(html`<${Recorder} />`, document.getElementById("app"));
     document.getElementById("app").removeAttribute("aria-busy");
     document.title = L("הקלטות", "Recordings");
+    // `go` (DGO-1892): the console's raised middle button opens «הקלטות» at /go — the office's main action, so the
+    // take starts at once. The address goes back to the list first, so a reload never starts a second take.
+    // `video` (msg 2062): the same, a video take — the camera beside the mic on the home's bar (DGO-1883)
+    const at = location.pathname.slice(F.BASE.length);
+    if (/^(go|video)\/?$/.test(at)) {
+      history.replaceState(null, "", F.BASE + location.search);
+      start(at.startsWith("video") ? "video" : undefined);
+    }
   }
   F.recorder = { boot, start, stop, pause, resume, discard, load, eng };
 })();

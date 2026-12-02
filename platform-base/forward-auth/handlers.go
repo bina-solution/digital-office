@@ -48,6 +48,17 @@ type server struct {
 	firstRun *setup
 	// invites is the owner's pending invitations (invite.go, DGO-1751); nil: `/invite` is not served.
 	invites *invites
+	// access is the address gate (access.go, v040-106); nil — no FORWARD_AUTH_ACCESS_FILE — is no gate.
+	access *accessGate
+	// doors is the door codes (device.go, v040-107); nil: `/door` is not served.
+	doors *doorCodes
+	// enters is the agent's one-time sign-in links (enter.go, DGO-2623); nil: `/enter` is not served.
+	enters *enterCodes
+	// codes is signing in with a code mailed to the account's own address (code.go, DGO-2632); nil, or no relay
+	// and sender: `/code` is not served and the sign-in card offers no code.
+	codes *mailCodes
+	// uses writes a person's use of a host once a minute (usage.go, v040-117)
+	uses useNotes
 }
 
 // store is the users as they stand now: the file re-read when it changed, or the fixed set a test
@@ -129,15 +140,21 @@ func (s *server) gate(w http.ResponseWriter, r *http.Request, admins bool) {
 		for k, v := range ids {
 			w.Header().Set(k, v)
 		}
+		s.uses.note(ids["X-authentik-username"], r.Header.Get("X-Forwarded-Host"), time.Now()) // a minute of use
 		w.WriteHeader(http.StatusOK)
 		return
 	}
 	users := s.store() // one snapshot: who the cookie names, and whether that person is an admin
 	sess, err := s.sessionIn(r, users)
 	if err != nil {
+		s.noteRefusal(r, users) // why, in this gate's own log, when the browser carried a cookie (refusal.go, EXU-157)
 		if s.redeemCode(w, r) {
 			return
 		}
+		// Not judged here by address (access.go, v040-106): this host holds no cookie of the sign-in host,
+		// so a person signed in THERE, on an address not on the list, would be shut out of every app they
+		// had not opened yet. The challenge sends them to the sign-in host, whose /login decides — a
+		// session there hands them back; a stranger meets the card there and never the sign-in page.
 		s.challenge(w, r)
 		return
 	}
@@ -160,6 +177,7 @@ func (s *server) gate(w http.ResponseWriter, r *http.Request, admins bool) {
 	for k, v := range identityHeaders(who) {
 		w.Header().Set(k, v)
 	}
+	s.uses.note(who.Name, r.Header.Get("X-Forwarded-Host"), time.Now()) // a minute of use (usage.go)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -205,7 +223,7 @@ var started = time.Now()
 // edgeIdentity is the family a signature covers, in its order (EdgeSigned in the core's edge).
 var edgeIdentity = []string{"X-authentik-username", "X-authentik-groups", "X-authentik-email", "X-authentik-name", "X-authentik-uid"}
 
-// fromCore is a request the phone's native core sent (DGO-1090, ai/context/research/android-path.md
+// fromCore is a request the phone's native core sent (DGO-1090, context/dgo/research/android-path.md
 // "the machine on demand"): this forward-auth is the machine's, behind the core, whose edge has asked the
 // core's own forward-auth already and writes the identity it answered — and signs that request with the
 // token this machine was given at its boot, outside its network: HMAC-SHA256(token, when, method, host,
@@ -389,6 +407,14 @@ func (s *server) returnTo(r *http.Request) (string, bool) {
 	if !strings.HasPrefix(uri, "/") || strings.HasPrefix(uri, "//") || strings.HasPrefix(uri, "/\\") {
 		return "", false
 	}
+	// A route that strips a mount before this middleware (the console's /a/<app>/… passthroughs: their stripPrefix
+	// runs first) hands over the path WITHOUT it, and traefik says what it took in X-Forwarded-Prefix — set inside the
+	// edge, never a client's (the entrypoint drops those). Put it back, or the person returns from the sign-in to a
+	// path the console does not serve: the hand-off link /a/browser42/handoff/<slug> came back as /handoff/<slug>,
+	// «אין מסכים זמינים» (DGO-1765). Only clean path segments, so it can never reach another authority.
+	if pre := strings.TrimRight(r.Header.Get("X-Forwarded-Prefix"), "/"); pre != "" && mountPrefix(pre) {
+		uri = pre + uri
+	}
 	proto := "http"
 	for _, p := range strings.Split(r.Header.Get("X-Forwarded-Proto"), ",") {
 		if p = strings.TrimSpace(p); p == "https" {
@@ -464,6 +490,25 @@ func (s *server) allowedHost(host string) bool {
 	return false
 }
 
+// mountPrefix: a stripped mount as traefik names it — one or more `/segment`s of URL-safe characters, none of them
+// starting with a dot (no `..`), no `//`, no backslash, no comma (two strips), nothing that could name a host.
+func mountPrefix(p string) bool {
+	if !strings.HasPrefix(p, "/") {
+		return false
+	}
+	for _, seg := range strings.Split(p[1:], "/") {
+		if seg == "" || seg[0] == '.' {
+			return false
+		}
+		for _, c := range seg {
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' || c == '~') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // okReturnTo validates a return-to that arrived as DATA rather than as a trusted header — the `rd`
 // query parameter and the form field. Same allowlist, different entry point, and it must stay the
 // same function: two copies of a URL check is how the weaker one becomes the reachable one.
@@ -486,10 +531,12 @@ type loginForm struct {
 	ReturnTo string
 	State    string
 	Error    string
+	CodeOn   bool // the card offers «כניסה עם קוד במייל» (code.go)
 }
 
 func (s *server) renderLogin(w http.ResponseWriter, status int, f loginForm) {
 	// The one screen an anonymous caller reaches: never framed, never kept by a shared proxy (renderPage).
+	f.CodeOn = s.codes.on()
 	renderPage(w, status, "login", f)
 }
 
@@ -511,15 +558,33 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		}
 		// Already signed in on this (the auth) host, and sent here by another app host: nothing to
 		// ask — back to it at once, with a code for it (F1). Without a return-to there is nowhere to
-		// send a code, and the form is shown as before.
+		// send a code, and the form is shown as before. Before the address gate: the session is the proof.
 		if rd != "" {
 			if sess, err := s.session(r); err == nil {
+				if _, ok := s.deviceAt(r, time.Now()); !ok {
+					s.setDevice(w, time.Now()) // signed in before devices existed: marked now (the third reader)
+				}
 				s.sendBack(w, r, sess.User.Name, rd, st)
 				return
 			}
 		}
+		// the address gate (access.go, v040-106): the one page a stranger must not see
+		if !s.accessOK(w, r) {
+			return
+		}
+		// Inside a frame (the console opening an app host whose own cookie is not there yet, while the person's session
+		// on THIS host is gone): the form is never framed (renderPage), so the person saw only the browser's broken-page
+		// icon — on the hub's console, half the HP's tiles (2026-11-27, DGO-2623). A frame gets one sentence and one link
+		// instead: the same sign-in, opened as the whole page, coming back to the app it was for.
+		if r.Header.Get("Sec-Fetch-Dest") == "iframe" {
+			renderFramedSignIn(w, s.external+"/login?"+r.URL.RawQuery)
+			return
+		}
 		s.renderLogin(w, http.StatusOK, loginForm{ReturnTo: rd, State: st})
 	case http.MethodPost:
+		if !s.accessOK(w, r) {
+			return
+		}
 		s.doLogin(w, r)
 	default:
 		w.Header().Set("Allow", "GET, HEAD, POST")
@@ -568,6 +633,7 @@ func (s *server) doLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("forward-auth: signed in: user=%q ip=%q", u.Name, clientIP(r))
 	s.sign.set(w, u.Name, s.secureCookie, s.cookieDomain)
+	s.setDevice(w, time.Now()) // this browser may see the sign-in page again from any address (device.go)
 	if rd == "" {
 		rd = s.external + "/"
 	}
@@ -688,10 +754,15 @@ func (s *server) routes() *http.ServeMux {
 	m.HandleFunc("/whoami", s.whoami)
 	m.HandleFunc("/login", s.login)
 	m.HandleFunc("/setup", s.setupHandler)
-	m.HandleFunc("/invite", s.inviteHandler) // a person the owner invited chooses their password (invite.go)
+	m.HandleFunc("/invite", s.inviteHandler)         // a person the owner invited chooses their password (invite.go)
+	m.HandleFunc("/access/request", s.accessRequest) // «בקש אישור» on the card a stranger's address meets (access.go)
+	m.HandleFunc("/door", s.door)                    // a door code approves this browser as a device (device.go)
+	m.HandleFunc("/enter", s.enter)                  // a sign-in link signs this browser in as the office's agent (enter.go)
+	m.HandleFunc("/code", s.codeHandler)             // a code mailed to the account's own address signs it in (code.go)
 	m.HandleFunc("/logout", s.logout)
 	m.HandleFunc("/ui/page.css", serveUI)   // the pages' look (ui.go)
 	m.HandleFunc("/ui/return.js", serveUI)  // the sign-in form keeps a deep link's `#…` (ui/return.js, DGO-569)
+	m.HandleFunc("/ui/reveal.js", serveUI)  // every password field shows and hides (ui/reveal.js, DGO-2632)
 	m.HandleFunc("/bina-wall.svg", serveUI) // the logo wall, at the path THE card asks for on every surface
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {

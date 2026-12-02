@@ -14,7 +14,7 @@ GALLERY="browser42 redisinsight portainer supabase"
 
 echo "=== enable ==="
 for a in ${GALLERY}; do
-  ./bbox apps enable "${a}" 2>&1 | head -1
+  ./dgo apps enable "${a}" 2>&1 | head -1
 done
 
 echo "=== state ==="

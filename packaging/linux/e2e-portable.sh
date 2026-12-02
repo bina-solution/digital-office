@@ -57,7 +57,7 @@ for h in console apps n8n drive mail my-docs incoming-documents; do
 done
 
 step "7. ui-map"
-# Deliberately NOT in the installed tree. bbox derives its denominator from application source, and
+# Deliberately NOT in the installed tree. dgo derives its denominator from application source, and
 # stage-control ships the runtime tree only — a customer never screenshots their own platform. The
 # stack under test comes from the executable; the mapper comes from a repo copy:
 #

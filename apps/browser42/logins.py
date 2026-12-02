@@ -58,7 +58,7 @@ CRYPTO (why this is short)
     ⚠ Stated plainly, because it is a property of this design: with the basic store, anything running
     in this container can read the saved passwords, and so can a copy of the profile. That is why the
     profile volume is treated as a credential store (snapshot + backup coverage) and why
-    `bbox b42 state dump` encrypts whatever leaves the machine. A real keyring (gnome-keyring + a
+    `dgo b42 state dump` encrypts whatever leaves the machine. A real keyring (gnome-keyring + a
     session bus + `--password-store=gnome-libsecret`) is possible and is the next hardening step; it
     trades this simplicity for a daemon to supervise and a new way for passwords to look "missing".
 
@@ -66,7 +66,7 @@ WHAT IS NEVER PRINTED
     A password. Not on success, not on failure, not in a diff, and not in the state file. Output
     carries sites, origins, username LENGTHS and decisions.
 
-USAGE (host wrapper: ./bbox b42 logins <verb> [args])
+USAGE (host wrapper: ./dgo b42 logins <verb> [args])
     list                 what Chrome holds (origins + username lengths; passwords never read)
     sources              what the plane offers, and how each entry maps to an origin
     sync                 both directions, with the conflict rules above
@@ -686,7 +686,7 @@ def save_state(state: dict) -> None:
 
 
 def sync_lock() -> None:
-    """One sync at a time: the boot sync, a `bbox b42 logins sync` and a retried one never read and write the state
+    """One sync at a time: the boot sync, a `dgo b42 logins sync` and a retried one never read and write the state
     and the two stores together (the fifth reader). Held until the process ends; a second asks and is refused."""
     if _LOCKS:
         return                             # this process holds it already (a verb that syncs twice)
@@ -735,7 +735,7 @@ def fingerprint(state: dict, value: str) -> str:
 # keeps its session in IndexedDB (DGO-573), and a wrong "no" is worse than a "not a cookie" — it
 # sends the owner to redo a sign-in that already worked.
 COOKIE_DB = os.path.join(PROFILE, "Default", "Cookies")
-# In UTC, explicitly: a naive 1601-01-01 is read in the container's LOCAL time, and bbox hands every
+# In UTC, explicitly: a naive 1601-01-01 is read in the container's LOCAL time, and dgo hands every
 # container the host's zone — in Israel 1601 is local mean time, +2:25:12, so every "is this cookie
 # still live" was off by 8,712 seconds (test_now_is_in_this_century, red on any machine not in UTC).
 _WEBKIT_EPOCH = datetime.datetime(1601, 1, 1, tzinfo=datetime.timezone.utc)
@@ -754,11 +754,11 @@ SERVICES = {
     "slack":     {"title": "Slack", "host": "slack.com", "proof": ["d"]},
     "whatsapp":  {"title": "WhatsApp", "host": "web.whatsapp.com", "proof": [],
                   # Paired 2026-10-14, and this jar still cannot see it: the session is IndexedDB.
-                  # The answer lives on the page — `bbox b42 await <slug> 'storage:last-wid-md'`
+                  # The answer lives on the page — `dgo b42 await <slug> 'storage:last-wid-md'`
                   # (or `selector:#pane-side`) — which is what DGO-573 added and what `task await`
-                  # /`bbox b42 await` are for.
+                  # /`dgo b42 await` are for.
                   "note": "session is IndexedDB, not a cookie — measure it on the page: "
-                          "bbox b42 await <slug> 'storage:last-wid-md' (DGO-573)"},
+                          "dgo b42 await <slug> 'storage:last-wid-md' (DGO-573)"},
 }
 
 #: Name fragments that mark a cookie as a SESSION rather than a preference. Used only for the hosts
@@ -1226,11 +1226,11 @@ def cmd_sessions() -> None:
 
 
 def cmd_await(which: str, seconds: str) -> None:
-    """Wait for the owner to finish a sign-in, and report what PROVED it — never that it "should" be
+    """Wait for a person to finish a sign-in, and report what PROVED it — never that it "should" be
     done. The profile's cookie jar is the source: it is written by Chrome itself, it survives the
     page moving on, and it is the same fact `sessions` reports before and after."""
     if not which:
-        fail("usage", "await needs a service or a host, e.g. `bbox b42 logins await google`")
+        fail("usage", "await needs a service or a host, e.g. `dgo b42 logins await google`")
     try:
         budget = float(seconds) if seconds else DEFAULT_AWAIT_SECONDS
     except ValueError:
@@ -1276,7 +1276,7 @@ def main() -> None:
     elif verb == "harvest":
         cmd_sync(materialize=False, harvest=True)
     elif verb == "export":
-        cmd_export(arg or fail("usage", "export needs a site, e.g. `bbox b42 logins export facebook`"))
+        cmd_export(arg or fail("usage", "export needs a site, e.g. `dgo b42 logins export facebook`"))
     elif verb in ("run-queued", "sync-at-boot"):
         cmd_run_queued()
     else:

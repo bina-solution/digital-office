@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #: project — write what linked offices give into this office's desired state, from the machine itself
 #
-#   ./bbox dgo project            # pull each linked office's catalog now; write the `remote:` block if it changed
-#   ./bbox dgo project --check    # say what would change and write nothing (exit 1 when it differs)
-#   ./bbox dgo project --quiet    # the first form with one line of output — what `bbox run` calls
+#   ./dgo link project            # pull each linked office's catalog now; write the `remote:` block if it changed
+#   ./dgo link project --check    # say what would change and write nothing (exit 1 when it differs)
+#   ./dgo link project --quiet    # the first form with one line of output — what `dgo run` calls
 #
 # WHY THIS EXISTS
 #   A linked office's apps become tiles and routes here through ONE file: the `remote:` block of
@@ -15,7 +15,7 @@
 #
 #   The app now writes it through the control plane (no door to the machine is involved), so on a
 #   healthy office this verb finds the file already right. It stays because it IS on the machine —
-#   `bbox run` runs it there: it asks the app which block the projection wants (`desired`) and hands
+#   `dgo run` runs it there: it asks the app which block the projection wants (`desired`) and hands
 #   that to the compiler's own verbs (`reconcile.py remote-get` / `remote-set`), the same reader and
 #   writer the control plane uses. One writer, two ways to reach it — the second one needs nothing
 #   but the checkout.
@@ -23,7 +23,7 @@
 # WHAT IT DOES NOT DO
 #   It starts nothing and leaves nothing running: no service, no timer, no listener, no key. An
 #   office with a working door is still projected every minute by the app; an office without one is
-#   projected when somebody runs `bbox run` (or this verb). The rule for WHEN the file may change is
+#   projected when somebody runs `dgo run` (or this verb). The rule for WHEN the file may change is
 #   the projection's, unchanged: a peer that did not answer never empties the block.
 set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -33,7 +33,7 @@ for arg in "$@"; do
     --check) MODE="check" ;;
     --quiet) QUIET=1 ;;
     -h|--help) sed -n '2,6p' "${BASH_SOURCE[0]}" | sed -E 's/^#:? ?//'; exit 0 ;;
-    *) echo "usage: bbox dgo project [--check] [--quiet]" >&2; exit 2 ;;
+    *) echo "usage: dgo link project [--check] [--quiet]" >&2; exit 2 ;;
   esac
 done
 
@@ -79,7 +79,7 @@ except ValueError:
     print("dgo project: the app did not answer a projection pass — nothing written")
     sys.exit(0)
 if not isinstance(res, dict) or "desired" not in res:
-    print("dgo project: this app's code predates `desired` — rebuild it (`bbox run dgo-extend`) and run this again")
+    print("dgo project: this app's code predates `desired` — rebuild it (`dgo run dgo-extend`) and run this again")
     sys.exit(0)
 desired, errors = res.get("desired") or [], res.get("errors") or {}
 
@@ -150,10 +150,10 @@ if w.returncode != 0:
         print("  ", line[:200])
     sys.exit(1)
 
-# COMPILED HERE, not left for "the next run". `bbox run` renders BEFORE it calls the prepare hooks, so
+# COMPILED HERE, not left for "the next run". `dgo run` renders BEFORE it calls the prepare hooks, so
 # a block written during prepare was applied one run late — the tiles of a newly paired office
-# appeared on the SECOND `bbox run`. And if the render still fails with the block in place, the file
-# goes back exactly as it was, and says so: `bbox run` stops on a failed render.
+# appeared on the SECOND `dgo run`. And if the render still fails with the block in place, the file
+# goes back exactly as it was, and says so: `dgo run` stops on a failed render.
 r = compiler("render")
 if r.returncode != 0:
     with open(state_file, "w", encoding="utf-8", newline="") as f:
@@ -165,5 +165,5 @@ if r.returncode != 0:
         print("  |", line[:200])
     sys.exit(1)
 print(f"dgo project: {len(names(want))} remote app(s) declared in platform.state.yaml and compiled ({change}) — "
-      f"`bbox run` brings them up")
+      f"`dgo run` brings them up")
 PY

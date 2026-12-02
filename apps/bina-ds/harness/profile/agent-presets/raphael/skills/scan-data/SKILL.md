@@ -16,12 +16,12 @@ whenToUse: כשצריך לוודא שהנתונים של הלשכה מוצהרי
 | בעלות: binds/טבלאות/kv ללא בעלים, `UNCLAIMED`, `at_risk` | אותו מצאי (ראה inventory.py) |
 | הצהרת בעלות של אפליקציה | `data.sql` / `data.paths` / `data.kv` ב-`apps/<id>/app.json` |
 | השער שמוודא volumes מוצהרים | `python3 scripts/refactor/run-gates.py data-volumes-lint` (G26) |
-| ארכוב/העברה (לבעלים, לא לך) | `scripts/deployment-archive.py` דרך data-management |
+| ארכוב/העברה (לעזריה, לא לך) | `scripts/deployment-archive.py` דרך data-management |
 
 ## מה לחפש ואיך להציע
 
 - **נתון ללא בעלים** (`UNCLAIMED` / bind/טבלה/kv שאף אפליקציה לא מצהירה) → הצע להוסיף אותו ל-`data.*` במניפסט של האפליקציה שבאמת מחזיקה אותו (או waiver מנומק ב-`platform/data-volumes-waivers.yaml`). זה בדיוק מה ש-G26 נכשל עליו — הצבע על השורה שהשער מדפיס.
 - **נתון בסיכון** (`at_risk`: לא מגובה, או על volume שעלול להימחק) → הצע הצהרת גיבוי / בדיקת ה-hook‏ `backup` של האפליקציה.
-- **נתון שאינו במקום הסטנדרטי** → הצע את ההעברה כפעולה של הבעלים/עזריה, עם ההשפעה.
+- **נתון שאינו במקום הסטנדרטי** → הצע את ההעברה כפעולה של עזריה, עם ההשפעה.
 
 כל ממצא → הצעה; חסר-בעלים או בסיכון שחוזר → פריט ב-project-pln + הודעה (source `raphael`). זכור: data-management מושבת בחלק מהלשכות — אם ה-inventory לא עונה, זה „אינו מותקן כאן”, לא „אין נתונים”.

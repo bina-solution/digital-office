@@ -463,7 +463,7 @@ class PleskAdapter(BaseAdapter):
     exactly two things from the provider (an API key, and our egress IP on their allowlist).
 
     The refusal message names the IP to allowlist, and this adapter SURFACES it rather than
-    paraphrasing: "access disabled for 93.184.216.12" is the difference between a support ticket
+    paraphrasing: "access disabled for 93.184.216.6" is the difference between a support ticket
     that gets answered and one that says "the API does not work".
     """
     provider = "plesk"
@@ -575,7 +575,7 @@ class PortalAdapter(BaseAdapter):
 
     The session it uses is the office's own Chromium — the owner logs in once and nothing about their
     credentials, cookies or screenshots ever leaves the office
-    (ai/context/browser-session-connection.md).
+    (context/dgo/browser-session-connection.md).
     """
     provider = "portal"
     portal_id = "internic"

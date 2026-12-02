@@ -6,7 +6,7 @@
  * who could open the app could name any identity and read that person's conversations. The UI said
  * so out loud, which was honest and still wrong.
  *
- * THE UNLOCK (ai/context/app-engine-pattern.md §2): every private profile is issued an API KEY at
+ * THE UNLOCK (context/dgo/app-engine-pattern.md §2): every private profile is issued an API KEY at
  * creation. That key is its secret, stored in the connections vault exactly like an OAuth token, so
  * a private profile is a REAL instance and `resolve()` stops special-casing private engines. This
  * service keeps only the key's HASH — the vault keeps the key. Never both in one place: the vault is

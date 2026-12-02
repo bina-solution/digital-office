@@ -4,9 +4,9 @@
 # daemon out of Docker's dind image, its CLI with buildx and compose out of the CLI image (G74). The box's
 # Docker is the job's alone: what it builds, pulls and prunes is never the machine's own Docker's — whose
 # store holds only this box's image and its three bases (docker:28.5.2-cli, -dind, ubuntu:24.04).
-FROM docker:28.5.2-cli AS cli
-FROM docker:28.5.2-dind AS engine
-FROM ubuntu:24.04
+FROM docker:28.5.2-cli@sha256:625d9431a9f54c5a2bc90f24f0e1c3d55b1349fd857dd85035f98c2c9acbdd4d AS cli
+FROM docker:28.5.2-dind@sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac AS engine
+FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 # no handler is registered here (no binfmt_misc in a build): guest-box.sh registers the one it needs, from
 # qemu-user-static's own binfmt.d line, only while it runs
 RUN apt-get update -qq \

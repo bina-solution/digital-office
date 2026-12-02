@@ -33,8 +33,8 @@ class Resume(unittest.TestCase):
     def run_it(self, env_mode=None):
         d = pathlib.Path(tempfile.mkdtemp())
         events = d / "events"
-        (d / "bbox").write_text(f'#!/bin/sh\nprintf "SEND %s\\n" "$*" >> "{events}"\n')
-        os.chmod(d / "bbox", 0o755)
+        (d / "dgo").write_text(f'#!/bin/sh\nprintf "SEND %s\\n" "$*" >> "{events}"\n')
+        os.chmod(d / "dgo", 0o755)
         harness = (f'set -euo pipefail\nREPO="{d}"\nLOG="{d}/log"\n'
                    f'log() {{ printf "LOG %s\\n" "$*" >> "{events}"; }}\n'
                    f'notify() {{ printf "NOTIFY %s|%s|%s|%s|%s\\n" "$1" "$2" "$3" "${{4:-self-update}}" "${{5:-}}" >> "{events}"; }}\n'
@@ -97,7 +97,7 @@ class Resume(unittest.TestCase):
 
     def test_the_script_holds_no_self_continue_sentence_anywhere(self):
         for said in ("ואל תמתין לאישור", "goal ${id} resume", "ממשיכות לבד", "להמשיך מאליהן",
-                     "חוזרות מעצמן", "come back through resume_sessions", "told to carry on (`bbox agent send`)"):
+                     "חוזרות מעצמן", "come back through resume_sessions", "told to carry on (`dgo agent send`)"):
             self.assertNotIn(said, TEXT, said)
         host = (SCRIPT.parents[2] / "scripts/app-update.sh").read_text(encoding="utf-8")
         self.assertNotIn("continues whoever was mid-turn", host)

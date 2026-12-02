@@ -186,7 +186,7 @@ def main_live(sql=None, say=print):
         return 2
     if total == 0:
         say("G97 --live FAIL — this n8n holds NO workflow at all, so there was nothing to ask. An office ships")
-        say("  the central blueprint; an instance without it was never imported into (`./bbox n8n push all`).")
+        say("  the central blueprint; an instance without it was never imported into (`./dgo n8n push all`).")
         return 1
     found = findings(wfs)
     nodes = sum(1 for wf in wfs.values() for n in wf["nodes"]
@@ -201,7 +201,7 @@ def main_live(sql=None, say=print):
                                                             else ""))
         say("-" * 78)
         say("  -> close it in the app's blueprint (options.ipWhitelist with the private ranges, or\n"
-            "     `active: false`) and push it; `bbox n8n push` refuses a push that would re-open one\n"
+            "     `active: false`) and push it; `dgo n8n push` refuses a push that would re-open one\n"
             "     this database has closed. A workflow with no blueprint is closed in the editor.")
         say(f"\nG97 --live FAIL — {len(found)} active webhook(s) open ({scope}).")
         return 1

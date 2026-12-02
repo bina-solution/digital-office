@@ -657,9 +657,9 @@ def _proxy_allows(sub, method):
 def proxy(sub):
     """Forward /api/<sub> -> apitools/<sub>, streaming the response (PDFs included) — the screen's own paths only."""
     # the history import writes issued documents and their statuses: it is the shell's alone
-    # (`./bbox my-docs import-history`, which calls the ledger itself), never a browser's (DGO-2042, the fifth reader)
+    # (`./dgo my-docs import-history`, which calls the ledger itself), never a browser's (DGO-2042, the fifth reader)
     if sub.strip('/').lower().startswith('documents/import'):
-        return _say('shell_only', 'ייבוא מסמכים ממערכת אחרת נעשה מהמעטפת: ./bbox my-docs import-history', 403)
+        return _say('shell_only', 'ייבוא מסמכים ממערכת אחרת נעשה מהמעטפת: ./dgo my-docs import-history', 403)
     if not _proxy_allows(sub, request.method):
         return _say('not_here', 'הכתובת הזאת אינה של «מסמכים»', 404)
     # money path: any POST carrying an Idempotency-Key is a create the client wants deduped — a document,

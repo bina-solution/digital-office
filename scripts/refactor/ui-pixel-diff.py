@@ -8,8 +8,8 @@ compiled console tile can point somewhere subtly wrong, an app can lose its styl
 alias can resolve to the wrong backend — and every one of those renders a page and passes every
 config gate. G4 is the only check that looks at pixels.
 
-    reference   .ci-cd/ui-map/screenshots/    committed pre-refactor baseline
-    candidate   ci-artifacts/screenshots-ui/  what `bbox ui-map` just captured
+    reference   apps/ci/ui-map/screenshots/   committed pre-refactor baseline (.ci-cd/ until apf-204)
+    candidate   ci-artifacts/screenshots-ui/  what `dgo ui-map` just captured
 
 Only views present in BOTH are compared; the candidate legitimately has more (third-party apps
 the reference run skipped). A view that vanished from the candidate is a hard failure — that is
@@ -46,7 +46,7 @@ except ImportError:
     sys.exit("Pillow required: pip install pillow")
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-REF = REPO / ".ci-cd/ui-map/screenshots"
+REF = REPO / "apps/ci/ui-map/screenshots"
 CAND = REPO / "ci-artifacts/screenshots-ui"
 PIXEL_TOL = 28          # per-channel delta below this is rendering noise, not change
 
@@ -80,7 +80,7 @@ def main() -> int:
     if not REF.is_dir():
         sys.exit(f"no reference set at {REF.relative_to(REPO)}")
     if not CAND.is_dir():
-        sys.exit(f"no candidate capture at {CAND.relative_to(REPO)} — run: ./bbox ui-map")
+        sys.exit(f"no candidate capture at {CAND.relative_to(REPO)} — run: ./dgo ui-map")
 
     if a.rebaseline:
         import shutil

@@ -49,7 +49,7 @@ to the real API so the modeling transfers back to the real build later.
 - [x] **I7 — hover/polish + command palette (Ctrl-K) working** (fuzzy-jump to any screen).
 - [x] **I8 — fidelity pass**: overlay-scrim cascade → V1 mean 10.47%; only 2 third-party/asset screens left.
 - [ ] **I9 — remaining long-tail fidelity** (connections-qr dialog; authentik photo is a hard limit);
-  real-side V2 capture after `./bbox run`; final QA.
+  real-side V2 capture after `./dgo run`; final QA.
 
 ## Status log (newest first)
 - FIDELITY CASCADE — V1 mean 14.23% → **10.47%** (median 6.7%). Root-caused the worst cluster: real
@@ -68,7 +68,7 @@ to the real API so the modeling transfers back to the real build later.
   webm + checkpoint screenshots each (`verify/out/flows/`, gitignored). Verified functionally — e.g. the
   mydocs flow checkpoint shows the freshly-created INV row + "המסמך נשמר" toast. `verify/compose_flows.py`
   stacks real|mock side-by-side (webm/vp9; bundled ffmpeg is libvpx-only) once the real side exists;
-  `verify/flow_real.py` is the real-platform counterpart (run after `./bbox run`; selectors to confirm live).
+  `verify/flow_real.py` is the real-platform counterpart (run after `./dgo run`; selectors to confirm live).
 - Engine foundation for I4–I7 committed: `drive` (folders/files/trash + drag-move/upload/trash actions),
   `infra` (machine metrics + any-concurrency spans + kabil lanes + bot, all breathing on tick), `mail`
   actions (openMail/readAll), and a working **Ctrl-K command palette** (fuzzy jump to any screen; also opens

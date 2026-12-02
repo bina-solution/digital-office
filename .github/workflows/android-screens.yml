@@ -1,0 +1,72 @@
+name: android-screens
+# THE PHONE'S OWN SCREENS, FOR THE PHONE MODE'S RESEARCH (the owner, msg 2059, DGO-1883). He asked that v0.4's phone
+# mode be «1:1 מערכת הפעלה שרצה על pixel10», after a deep research «כולל צילומי מסך של כל מצב» — the home, the apps,
+# the shade with its quick settings and notifications. The office makes those screens itself, not from anyone's
+# pictures: its own Android device (apps/android-emulator: Google APIs, the system UI and launcher Pixel's are built
+# on, on a Pixel profile), asked through its door from the Dell's runner, driven through every state
+# (scripts/ci/android-screens.sh) and kept as this run's artifact.
+#
+# The device's door, not an emulator on the runner: the runner is a container since 2026-11-20 (DGO-1797) and has
+# no /dev/kvm (this workflow's first run, 46056273819, stopped there). The device's supervisor keeps its own heat
+# rule (apps/android-emulator/server/governor.py). The concurrency group is android-install-check.yml's: the two
+# never ask the one device together.
+on:
+  push:
+    branches: [hp-dgo]
+    paths: ['.github/workflows/android-screens.yml', 'scripts/ci/android-screens.sh']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screens:
+    runs-on: [self-hosted, portable, ssd]
+    concurrency:
+      group: android-install-check
+      cancel-in-progress: false
+    timeout-minutes: 120
+    env:
+      DEVICE_PY: apps/android-emulator/device.py
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: |
+            scripts/ci/android-screens.sh
+            apps/android-emulator/device.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: The office's Android device, running
+        id: device
+        run: |
+          set -uo pipefail
+          door="${ANDROID_DEVICE_DOOR:-http://android-emulator:8080}"
+          for i in 1 2 3; do
+            curl -fsS --max-time 5 "${door}/healthz" > /dev/null 2>&1 && break
+            [ "${i}" = 3 ] && { echo "::error::no office device at ${door} from runner ${RUNNER_NAME} — the Dell's android-emulator app is not up"; exit 1; }
+            sleep 10
+          done
+          before="$(python3 "${DEVICE_PY}" status)"
+          echo "before: ${before}"
+          case "${before}" in *'"state": "running"'*) echo "started=0" >> "${GITHUB_OUTPUT}" ;;
+            *) python3 "${DEVICE_PY}" start --by android-screens && echo "started=1" >> "${GITHUB_OUTPUT}" ;; esac
+          python3 "${DEVICE_PY}" wait --limit 2400 || { echo "::error::the device did not come up: $(python3 "${DEVICE_PY}" status)"; exit 1; }
+          sleep 60   # the launcher and the system UI settle after a boot
+          echo "running: $(python3 "${DEVICE_PY}" shell getprop ro.build.version.release) $(python3 "${DEVICE_PY}" shell getprop ro.build.display.id)"
+
+      - name: Every state, screen by screen
+        run: bash scripts/ci/android-screens.sh "${RUNNER_TEMP}/screens"
+
+      - name: The screens, kept
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-screens-${{ github.run_id }}
+          path: ${{ runner.temp }}/screens
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: The device as it was
+        if: always() && steps.device.outputs.started == '1'
+        run: python3 "${DEVICE_PY}" stop || true

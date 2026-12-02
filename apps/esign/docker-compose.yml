@@ -1,4 +1,4 @@
-# esign — the office's signing app (DGO-1631). ai/context/research/dgo-1631-esign.md is the design.
+# esign — the office's signing app (DGO-1631). context/private/docs/research/dgo-1631-esign.md is the design.
 #
 # Its own routers, `emit_labels: false` in app.json, because the PUBLIC half cannot be compiled by the
 # compiler: `auth_exclude` is a declaration the platform reads and the label emitter does not implement
@@ -53,7 +53,7 @@ services:
     volumes:
       # the envelopes, the documents, the signed copies, the audit trail and the signing key — in the DGO folder's
       # data/esign/state (DGO-2019), owned by the image's user `esign` (hooks/prepare gives it a folder made before the
-      # image); it was the volume esign_data, moved once by `bbox run`
+      # image); it was the volume esign_data, moved once by `dgo run`
       - ../../data/esign/state:/data
     networks:
       - traefik-network

@@ -22,9 +22,9 @@ The compiler turns the declarations and the office's state into the `.generated/
 
 ### From the download to a running office
 
-What happens from the moment you run `git clone` and `./bbox run` until the office works:
+What happens from the moment you run `git clone` and `./dgo run` until the office works:
 
-1. `bbox` loads `scripts/lib.sh`. On macOS every command passes into the engine (Lima), and on Windows `bbox.cmd` passes it into WSL.
+1. `bbox` loads `scripts/lib.sh`. On macOS every command passes into the engine (Lima), and on Windows `dgo.cmd` passes it into WSL.
 2. Admission: the office's branch, the engine, one place for heavy work (a lock and a memory floor), and disk.
 3. The `.env` file and the secrets are ready, and then `platform/manager/reconcile.py render` compiles.
 4. The compiler loads every `app.json`, loads the state, checks, **resolves** (which apps are on, which app gives each capability another needs, and in what order) and **writes** `.generated/`: one compose file that includes every app's compose in order, the routing labels, the connections, the lists the centre reads, the agents' context, and the plan for the apps that move between linked offices.

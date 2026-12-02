@@ -49,9 +49,9 @@ A mail sync can also download a document that arrives as a link: it downloads th
 
 | Command | What it does |
 |---|---|
-| `./bbox indox sync state --instance=<id>` | An instance's syncs: what they hold |
-| `./bbox indox doc-trace <id>` | The full path of one document |
-| `./bbox indox test` | The tests, always on the `test` instance |
+| `./dgo indox sync state --instance=<id>` | An instance's syncs: what they hold |
+| `./dgo indox doc-trace <id>` | The full path of one document |
+| `./dgo indox test` | The tests, always on the `test` instance |
 
 Always give an instance. Without `--instance`, some commands choose the client's instance by themselves.
 

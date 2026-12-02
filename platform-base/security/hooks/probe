@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #: probe — does any known way around the sign-in reach an app? (DGO-1656) From two machines:
-#:   on the office to be probed:  ./bbox security probe --targets
+#:   on the office to be probed:  ./dgo security probe --targets
 #:       prints «<its public ipv4> <host>[:<public-prefix>] …», every HTTPS host it routes and each public prefix
-#:   on any OTHER machine:        ./bbox security probe <ipv4> <host>[:<public-prefix>] …
+#:   on any OTHER machine:        ./dgo security probe <ipv4> <host>[:<public-prefix>] …
 #:       GET only, the shapes of the 2025–2026 forward-auth advisories (scripts/ops/edge-bypass-probe.sh)
 #:       exit 0 every line held · 1 a LOOK (a way in) · 3 something got no answer
 #: Never from the office itself: its own address answers it as the private docker bridge.

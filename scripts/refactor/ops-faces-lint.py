@@ -6,7 +6,7 @@
     python3 scripts/refactor/ops-faces-lint.py --self-test  # prove each finding can be made, on fixtures
 
 WHY THIS EXISTS. An app declares its operations once, as app.json `ops` (DGO-1244): one route of its API each.
-The standard (ai/context/app-cli-api-standard.md §3) wants the same op behind every face: the route, the CLI
+The standard (context/dgo/app-cli-api-standard.md §3) wants the same op behind every face: the route, the CLI
 verb, the screen's action. Both compilers check what a manifest alone can say (its keys, its endpoint, a verb's
 NAME). What needs the rest of the checkout is held here, because validate also runs on trees that carry a
 manifest without its hooks (the store's index, the twins' test trees), and it refused all of them when it looked
@@ -14,9 +14,9 @@ manifest without its hooks (the store's index, the twins' test trees), and it re
 
 WHAT IT SAYS, per op of every manifest under apps/ and platform-base/:
   verb   no verb: the op is reached by `bbox <app> api` (DGO-1245) and by no verb of its own. Or a verb whose
-         hook bbox cannot run. bbox takes the FIRST entry that exists of hooks/<verb>, .sh, .py, .mjs, and when
+         hook dgo cannot run. dgo takes the FIRST entry that exists of hooks/<verb>, .sh, .py, .mjs, and when
          that is a directory the verb fails. When none exists, `bbox <app> <verb>` answers «unknown», unless the
-         app's `cli.fallback` answers it. A fallback answers only as bbox runs it: text that is not the app's own
+         app's `cli.fallback` answers it. A fallback answers only as dgo runs it: text that is not the app's own
          id, with hooks/<fallback> itself a file. The verb `api` is the generic caller's, before any fallback.
   ui     no screen action: the op is reached by no button or tab a person sees.
 The ROUTE face (the office answers the op) needs a running office, and is the next stage (the live lane). It
@@ -62,8 +62,8 @@ def faces(app_dir: Path, m: dict) -> list:
         return []
     hooks = app_dir / "hooks"
     cli = m.get("cli") if isinstance(m.get("cli"), dict) else {}
-    # a fallback answers only as bbox runs it: text, not the app's own id (bbox drops that), and hooks/<fallback>
-    # itself a file — bbox runs exactly that path, no extension tried
+    # a fallback answers only as dgo runs it: text, not the app's own id (dgo drops that), and hooks/<fallback>
+    # itself a file — dgo runs exactly that path, no extension tried
     fb = cli.get("fallback")
     fallback = isinstance(fb, str) and bool(fb) and fb != m.get("id") and (hooks / fb).is_file()
     out = []
@@ -72,7 +72,7 @@ def faces(app_dir: Path, m: dict) -> list:
             continue
         oid = str(op.get("id") or f"ops[{i}]")
         verb = op.get("verb")
-        # bbox takes the FIRST entry that exists, in its order ("" .sh .py .mjs), a directory included
+        # dgo takes the FIRST entry that exists, in its order ("" .sh .py .mjs), a directory included
         first = (next((hooks / f"{verb}{e}" for e in HOOK_EXTS if (hooks / f"{verb}{e}").exists()), None)
                  if isinstance(verb, str) and VERB_NAME.fullmatch(verb) else None)
         if not isinstance(verb, str) or not verb:
@@ -81,12 +81,12 @@ def faces(app_dir: Path, m: dict) -> list:
         elif not VERB_NAME.fullmatch(verb):
             pass                                      # not a verb's name: validate refuses it (never a path here)
         elif first is not None and not first.is_file():
-            out.append((oid, "verb", f"bbox finds hooks/{first.name} first, and it is not a file — "
+            out.append((oid, "verb", f"dgo finds hooks/{first.name} first, and it is not a file — "
                                      f"`bbox {m.get('id')} {verb}` fails"))
         elif first is not None:
             pass                                      # its hook is the verb (an app's own hooks/api wins, too)
         elif verb == "api":
-            # bbox takes `api` for the generic caller (DGO-1245) before any fallback: the op's verb is never reached
+            # dgo takes `api` for the generic caller (DGO-1245) before any fallback: the op's verb is never reached
             out.append((oid, "verb", f"`bbox {m.get('id')} api` is the generic caller, not this op: give the op "
                                      f"a verb of its own, or a hooks/api file"))
         elif not fallback:
@@ -135,12 +135,12 @@ def self_test() -> int:
         op = {"id": "tags", "method": "GET", "path": "/api/tags", "access": "read"}
         fbk = {"cli": {"fallback": "state"}}
         app("full", {"ops": [op | {"verb": "tags", "ui": "the models tab"}]}, hooks=["tags.py"])
-        app("nohook", {"ops": [op | {"verb": "tags", "ui": "x"}]}, hooks=["tags/", "tags.py"])   # bbox finds the dir
+        app("nohook", {"ops": [op | {"verb": "tags", "ui": "x"}]}, hooks=["tags/", "tags.py"])   # dgo finds the dir
         app("noverb", {"ops": [op | {"ui": "x"}]})
         app("noui", {"ops": [op | {"verb": "tags"}]}, hooks=["tags"])
         app("fallback", fbk | {"ops": [op | {"verb": "anything", "ui": "x"}]}, hooks=["state"])
         app("fbnofile", fbk | {"ops": [op | {"verb": "anything", "ui": "x"}]})
-        app("fbpy", fbk | {"ops": [op | {"verb": "anything", "ui": "x"}]}, hooks=["state.py"])  # bbox runs hooks/state
+        app("fbpy", fbk | {"ops": [op | {"verb": "anything", "ui": "x"}]}, hooks=["state.py"])  # dgo runs hooks/state
         app("fbself", {"cli": {"fallback": "fbself"}, "ops": [op | {"verb": "anything", "ui": "x"}]}, hooks=["fbself"])
         app("shadow", fbk | {"ops": [op | {"verb": "api", "ui": "x"}]}, hooks=["state"])
         app("ownapi", {"ops": [op | {"verb": "api", "ui": "x"}]}, hooks=["api.sh"])
@@ -158,11 +158,11 @@ def self_test() -> int:
         verb, ui = [("tags", "verb")], [("tags", "ui")]
         cases = [
             ("an op with every face passes; a .mjs hook is a verb", found.get("full") == [] and found.get("mjs") == []),
-            ("a directory bbox finds before the file is said", found.get("nohook") == verb),
+            ("a directory dgo finds before the file is said", found.get("nohook") == verb),
             ("an op with no verb is said, as reachable by `api`", found.get("noverb") == verb),
             ("an op with no screen action, or one of blanks, is said", found.get("noui") == ui and
              found.get("blankui") == ui),
-            ("cli.fallback answers every verb, only as bbox runs it", found.get("fallback") == [] and
+            ("cli.fallback answers every verb, only as dgo runs it", found.get("fallback") == [] and
              found.get("fbnofile") == verb and found.get("fbpy") == verb and found.get("fbself") == verb),
             ("a verb `api` the generic caller shadows is said; an app's own hooks/api is its verb",
              found.get("shadow") == verb and found.get("ownapi") == []),

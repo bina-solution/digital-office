@@ -14,7 +14,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 
 IN="${1:?usage: restore <indir> <mode>}"
 if [ ! -f "${IN}/glitchtip.dump" ]; then
-  echo "[glitchtip/restore] no dump in this archive (config mode) — hooks/prepare will provision on 'bbox run'"
+  echo "[glitchtip/restore] no dump in this archive (config mode) — hooks/prepare will provision on 'dgo run'"
   exit 0
 fi
 C="$(archive_require glitchtip-postgres)"

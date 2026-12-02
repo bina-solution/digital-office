@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #: decide whether the office's bare domain opens the console (data/.locks/apex-host)
-# prepare — the console's own bring-up step. Invoked generically by `bbox run` for every enabled app
-# that has one; bbox does not name this app.
+# prepare — the console's own bring-up step. Invoked generically by `dgo run` for every enabled app
+# that has one; dgo does not name this app.
 #
 # The console's compose file routes the office's BARE domain (https://exf.digital-office.co.il — what
 # a person types; the owner did on 2026-10-22 and got NET::ERR_CERT_AUTHORITY_INVALID) to the console,
@@ -17,7 +17,7 @@
 # and a timeout or a SERVFAIL keeps the last decision, or a DNS hiccup would close the apex and
 # recreate the console for nothing. Written to data/.locks/apex-host (runtime state, gitignored);
 # scripts/lib.sh carries it to every compose call while it names this office's domain. A DNS change
-# flips it at the next `bbox run`: the apex follows the zone, with nothing to type.
+# flips it at the next `dgo run`: the apex follows the zone, with nothing to type.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"

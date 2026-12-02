@@ -31,7 +31,7 @@ fi
 
 nfj="$(inhealth "${nf}" 8977 /healthz)"
 # The app's own verdict decides (app.py poller_health): ok+poller+db. This hook used to demand `token` on every
-# office, so `bbox notifications verify` failed wherever there is no GlitchTip (DGO-2111 root 3). Whether GlitchTip
+# office, so `dgo notifications verify` failed wherever there is no GlitchTip (DGO-2111 root 3). Whether GlitchTip
 # runs HERE decides what the logs may say: where it does not, a token left in .env makes the poller log
 # «poll_glitchtip failed» against a host that is not there, and that is not this service failing (second reader).
 nfok="$(printf '%s' "${nfj}" | python3 -c "import sys,json

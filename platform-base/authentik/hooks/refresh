@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 #: make sign-in serve every host this office declares NOW — not the set it loaded at boot
 #
-#   ./bbox authentik refresh
+#   ./dgo authentik refresh
 #
-# Run by `bbox run` after the stack is up, and by the control plane after it compiles a host that
+# Run by `dgo run` after the stack is up, and by the control plane after it compiles a host that
 # was not there before (an app switched on from the apps screen, an app a linked office started to
 # give). It is THIS app's verb because the condition and the cures are all this app's: which hosts
 # are gated is in its blueprint, whether they are served is its outpost's answer, and the remedies
 # are its own containers. It lived in `bbox` as `ensure_sso_current`, where the control plane could
 # not reach it — so a host compiled from anywhere but the CLI answered 404 at the sign-in layer
-# until somebody ran `bbox run` on the machine.
+# until somebody ran `dgo run` on the machine.
 #
 # WHAT NORMALLY HAPPENS NEEDS NOTHING FROM THIS HOOK. The compiler rewrites the generated
 # blueprint; authentik's worker applies that file within seconds of the change; the worker tells the
@@ -56,7 +56,7 @@ running "${srv}" || exit 0
 # host declared after start-up is ever served, restart or no restart. The sentinel, because the
 # probe runs in it and its own configuration follows what only it applies (bootstrap.sh, the probe,
 # the committed blueprints, `.env`): when those moved, this is where it starts again and applies.
-# The server applies nothing, so it is left for `bbox run`.
+# The server applies nothing, so it is left for `dgo run`.
 #
 # `--no-deps`, and that is measured: without it compose also recreated the database and the server
 # these two depend on, and the worker was left holding connections to a database that had just

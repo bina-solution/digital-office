@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""computers.py — the control centre's computers, a line each, for `./bbox dashboard computers` (DGO-1052).
+"""computers.py — the control centre's computers, a line each, for `./dgo dashboard computers` (DGO-1052).
 
 Runs inside dashboard-feed (`python3 /app/computers.py [--json]`; this directory is its /app), where the collector
 writes /data/state.json — a temp file and one rename (feed.py `write`), so it is never read half-written. It reads

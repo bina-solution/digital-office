@@ -6,7 +6,7 @@
 # The pull's stderr used to go to /dev/null and every failure printed the network-policy hint, so a FULL DISK sent the
 # reader to recreate a cloud environment. Each case here fakes `docker` with the words a real daemon prints, and checks:
 #   * no space left on device → «the disk is full», with the free space and the path; never the network hint;
-#   * a network / registry error → the network hint, as before (and CCR_REGISTRY_BLOCKED for `bbox run`);
+#   * a network / registry error → the network hint, as before (and CCR_REGISTRY_BLOCKED for `dgo run`);
 #   * anything else → docker's own last line, and neither;
 #   * a pull that works → silent, status 0.
 set -uo pipefail
@@ -45,7 +45,7 @@ r="$(run_case 'Error response from daemon: Get "https://registry-1.docker.io/v2/
 IFS='|' read -r rc blocked disk out <<<"${r}"
 [ "${rc}" != 0 ] && [[ "${out}" == *"network policy"* ]] && [[ "${out}" == *"no such host"* ]] && [ "${blocked}" = 1 ] \
   && [ "${disk}" = 0 ] \
-  && ok "a network error: docker's words and the network hint, CCR_REGISTRY_BLOCKED for bbox run" \
+  && ok "a network error: docker's words and the network hint, CCR_REGISTRY_BLOCKED for dgo run" \
   || no "a network error lost its hint (rc=${rc} blocked=${blocked} disk=${disk}): ${out}"
 
 r="$(run_case 'Error response from daemon: Get "https://registry-1.docker.io/v2/": proxyconnect tcp: 404 Not Found' 1)"
@@ -82,16 +82,16 @@ IFS='|' read -r rc blocked disk out <<<"${r}"
 [ "${rc}" = 0 ] && [ -z "${out// /}" ] && [ "${blocked}" = 0 ] && [ "${disk}" = 0 ] \
   && ok "a pull that works is silent, status 0" || no "a working pull said something (rc=${rc}): ${out}"
 
-# the one caller, and bbox run's stop on the flag
+# the one caller, and dgo run's stop on the flag
 grep -q 'ccr_pull_base "\$b" ||' "${ROOT}/scripts/lib.sh" \
   && ok "ccr_shadow_bases pulls through ccr_pull_base" || no "ccr_shadow_bases still pulls on its own"
 ! grep -qE 'docker pull "\$b" >/dev/null 2>&1' "${ROOT}/scripts/lib.sh" \
   && ok "no pull of a base sends its stderr to /dev/null any more" || no "a base pull still discards its stderr"
-shadow="$(grep -n 'ccr_shadow_bases || true' "${ROOT}/bbox" | head -1 | cut -d: -f1)"
-stop="$(grep -n 'CCR_DISK_FULL:-0}" = 1 ] && die' "${ROOT}/bbox" | head -1 | cut -d: -f1)"
+shadow="$(grep -n 'ccr_shadow_bases || true' "${ROOT}/dgo" | head -1 | cut -d: -f1)"
+stop="$(grep -n 'CCR_DISK_FULL:-0}" = 1 ] && die' "${ROOT}/dgo" | head -1 | cut -d: -f1)"
 [ -n "${shadow}" ] && [ -n "${stop}" ] && [ "${stop}" -gt "${shadow}" ] \
-  && ok "bbox run stops on a full disk with the disk's words, after the shadowing that sets it" \
-  || no "bbox run does not stop on CCR_DISK_FULL after ccr_shadow_bases (shadow line ${shadow:-none}, stop ${stop:-none})"
+  && ok "dgo run stops on a full disk with the disk's words, after the shadowing that sets it" \
+  || no "dgo run does not stop on CCR_DISK_FULL after ccr_shadow_bases (shadow line ${shadow:-none}, stop ${stop:-none})"
 
 # a bare call under `set -e` (a caller with no `||`) returns its status instead of exiting the caller's shell
 r="$(FAKE_ERR='x: no such host' bash -c '

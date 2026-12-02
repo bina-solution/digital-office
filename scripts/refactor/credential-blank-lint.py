@@ -27,7 +27,7 @@ three more (Priority Production, priority test, Document AI Connection) were spa
 they had never been populated in the first place. Replaying the shipped resolver against the real
 blueprint showed **20 PATCHes, 5 of them carrying an empty field**.
 
-Worse, this step is INSTANCE-GLOBAL: `bbox n8n <app> push` narrows only which WORKFLOWS are staged
+Worse, this step is INSTANCE-GLOBAL: `dgo n8n <app> push` narrows only which WORKFLOWS are staged
 (the hook says so in step 2), so pushing *one* app re-seeds *every* credential. That is how a
 `scope=mail` push destroyed the credential of an unrelated document-extraction app.
 

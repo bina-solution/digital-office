@@ -20,7 +20,7 @@ for a in "$@"; do
 done
 running "signal-desktop-${DN}" || {
   [ "${JSON}" = 1 ] && echo '{"up": false, "client": false, "expires_in_days": null, "expired": false}'
-  echo "signal is not running here (./bbox apps enable signal && ./bbox run)" >&2; exit 3; }
+  echo "signal is not running here (./dgo apps enable signal && ./dgo run)" >&2; exit 3; }
 if [ "${JSON}" = 1 ]; then
   dcx exec -T signal-desktop signal-health --json; rc=$?
 else

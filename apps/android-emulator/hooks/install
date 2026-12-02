@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: install <file.apk> — copy an APK into the app's drop folder and install it on the running device:  ./bbox android-emulator install dgo.apk
+#: install <file.apk> — copy an APK into the app's drop folder and install it on the running device:  ./dgo android-emulator install dgo.apk
 # adb's own answer is printed (Success, or why not: the reason an install check needs).
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

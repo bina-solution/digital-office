@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what this app holds, one `<name> <value>` per line:  ./bbox newsflow state
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo newsflow state
 #: The rows of every table of newsflow.db — the articles collected, their mentions, the owner's reviews and every run.
 #: The data move (platform/manager/datahome.py, DGO-2019) reads it before it moves data/newsflow/state and again after,
 #: and sends the store back to its volume when a table that held rows holds none.

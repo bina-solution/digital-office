@@ -57,6 +57,13 @@ class ConsoleTab(unittest.TestCase):
         self.assertIs(tiles["plane"].get("tab"), True)
         self.assertTrue(tiles["plane"].get("external"))
 
+    def test_the_bar_centre_is_carried_as_written(self):
+        # DGO-1892 (msg 1009): the raised middle button — one app asks for it, embedded or framed
+        tiles = self.tiles({"drive": _app("drive", tab="center"),
+                            "plane": _app("plane", tab="center", external=True)})
+        self.assertEqual(tiles["drive"].get("tab"), "center")
+        self.assertEqual(tiles["plane"].get("tab"), "center")
+
     def test_no_tab_unless_it_is_declared_true(self):
         tiles = self.tiles({"a": _app("a"), "b": _app("b", tab=False), "c": _app("c", tab="yes"),
                             "d": _app("d", tab=1, external=True)})
@@ -67,7 +74,8 @@ class ConsoleTab(unittest.TestCase):
         schema = json.loads(rc.SCHEMA.read_text(encoding="utf-8"))
         module = schema["properties"]["routing"]["items"]["properties"]["module"]
         self.assertFalse(module.get("additionalProperties", True))       # an undeclared key is refused there
-        self.assertEqual(module["properties"]["tab"]["type"], "boolean")
+        self.assertEqual(module["properties"]["tab"]["type"], ["boolean", "string"])
+        self.assertEqual(module["properties"]["tab"]["enum"], [True, False, "center"])
 
 
 if __name__ == "__main__":

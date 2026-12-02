@@ -1,6 +1,6 @@
 # Operating «סלאק» (the `slack` app)
 
-Slack's own Linux client inside the office (ai/context/wrapped-official-app.md, DGO-1264):
+Slack's own Linux client inside the office (context/dgo/wrapped-official-app.md, DGO-1264):
 - its screen is the console's tile (Slack under Selkies, behind the front door). amd64 only: Slack ships no
   arm64 build for Linux, so it runs on the HP and vps1, not on the MacBook's engine;
 - its headless side is the adapter at `http://slack:3094` (`chat.v1`: probe, listConversations,
@@ -21,13 +21,13 @@ commercially reads history at 1 request a minute. Installing it and copying the 
 ## What you can do from here
 
 ```bash
-./bbox slack status [--json]
-./bbox slack login --token-stdin < token-file        # never on the command line
-./bbox slack rooms [N]                               # id · name · channel|private|dm|group-dm, in Slack's order
-./bbox slack read <channel id> [N]
-./bbox slack send <channel id> <text…>
-./bbox slack mark-read <channel id> <ts>
-./bbox slack logout
+./dgo slack status [--json]
+./dgo slack login --token-stdin < token-file        # never on the command line
+./dgo slack rooms [N]                               # id · name · channel|private|dm|group-dm, in Slack's order
+./dgo slack read <channel id> [N]
+./dgo slack send <channel id> <text…>
+./dgo slack mark-read <channel id> <ts>
+./dgo slack logout
 ```
 
 ## Rules

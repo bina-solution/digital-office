@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_herd_live_map — `bbox computers map` answers with the network as it is, from what was read, and from no file
+"""test_herd_live_map — `dgo computers map` answers with the network as it is, from what was read, and from no file
 of the repository (DGO-1960).
 
 The owner (2026-11-17): the context of an installation is built live from the real data, «I run a command and I get

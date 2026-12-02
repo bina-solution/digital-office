@@ -1,6 +1,6 @@
 """panel-shot — a MINIMAL live-browser check of one console page, and the evidence pass for DGO-57.
 
-Why this file exists: `bbox ui-map` is the platform's full capture (inventory + coverage + regions +
+Why this file exists: `dgo ui-map` is the platform's full capture (inventory + coverage + regions +
 a merged map), and on this engine it spent its 15-minute shard budget on the retry path and reported
 `embedded app near-empty (15 nodes)` for the app panel — a verdict about the capture, not about the
 app. This does the part that answers the question ("does the panel render, and does its JS throw?")
@@ -14,7 +14,7 @@ DGO-57/59 (the app shows accounts and mirrors; Forgejo shows repositories).
 
 Run inside the ui-capture image (it carries the Chromium this platform pins):
 
-  docker run --rm --network traefik-network \
+  docker run --rm --network "$(<repo>/scripts/shared-network)" \
     -v "<repo>/data/ui-map:/data" -v "<repo>/apps/git/tools:/tools:ro" \
     -e UI_HOST_RESOLVER="MAP console.localhost <traefik-ip>, MAP forge.console.localhost <traefik-ip>" \
     -e AK_USER=akadmin -e AK_PASS=<authentik admin password> \

@@ -26,7 +26,7 @@ Anything else should be compose-managed: compose creates managed volumes automat
 "external" keyword buys nothing and costs a failed install.
 
 Networks are checked the same way. `traefik-network` is legitimately external — it is created
-out-of-band before the stack starts, by `bbox run` and by the installer, precisely so apps can join
+out-of-band before the stack starts, by `dgo run` (the installer no longer does), precisely so apps can join
 a network none of them owns.
 """
 import pathlib
@@ -42,8 +42,8 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 
 # name -> who creates it. An entry here is a promise that something really does.
 KNOWN_EXTERNAL = {
-    "traefik-network": "created out-of-band by `bbox run` and by the installer, so every app can "
-                       "join a network no single app owns",
+    "traefik-network": "created out-of-band by `dgo run` (lib.sh ensure_network, under the office's own "
+                       "name where it has one — DGO-2368), so every app can join a network no single app owns",
 }
 
 

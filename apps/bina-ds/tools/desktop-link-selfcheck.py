@@ -34,7 +34,7 @@ except ImportError:
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://console:8000"
 AUTH = {"X-authentik-username": "admin", "X-authentik-email": "admin@office.local",
         "X-authentik-name": "Admin", "X-authentik-groups": "authentik Admins"}
-#: DGO-1813: a signed-in browser instead of forged headers — `bbox flow-qa-session` writes it, and URL is then the
+#: DGO-1813: a signed-in browser instead of forged headers — `dgo flow-qa-session` writes it, and URL is then the
 #: office's real console address. The console believes a forged groups header only until its stage two; it names
 #: every forged run in its log until then (console-unproved-admin). `/a/bina` is an admins' door.
 STORAGE_STATE = os.environ.get("QA_STORAGE_STATE", "")
@@ -45,7 +45,7 @@ def signed_in():
     if STORAGE_STATE:
         return {"storage_state": STORAGE_STATE}
     print("note: no QA_STORAGE_STATE — the admin identity is FORGED in headers (refused by the console from "
-          "DGO-1813's stage two; mint one with `bbox flow-qa-session`)")
+          "DGO-1813's stage two; mint one with `dgo flow-qa-session`)")
     return {"extra_http_headers": AUTH}
 
 

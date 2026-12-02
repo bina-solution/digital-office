@@ -813,9 +813,9 @@ def test_a_copy_made_but_not_delivered_is_delivered_again_and_a_gap_is_said(app,
         e["trail_gaps"] = 2
         assert "2 פעולות לא נרשמו" in fill_mod.certificate(e, True)["certificate"]["verdict"]
         # the door's address is not shown as the signer's; a signer's own address on the internet is
-        e["parties"][0]["signer_ip"], e["parties"][1]["signer_ip"] = "172.18.0.28", "93.184.216.9"
+        e["parties"][0]["signer_ip"], e["parties"][1]["signer_ip"] = "172.18.0.28", "93.184.216.2"
         cert = fill_mod.certificate(e, True)["certificate"]
-        assert [s["ip"] for s in cert["signers"]] == ["", "93.184.216.9"] and "כתובת פנימית" in cert["verdict"]
+        assert [s["ip"] for s in cert["signers"]] == ["", "93.184.216.2"] and "כתובת פנימית" in cert["verdict"]
 
 
 def test_a_copy_that_failed_is_said_and_made_again_from_the_office(app, monkeypatch):

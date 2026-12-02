@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what the mail app holds, one `<name> <value>` per line:  ./bbox mail state
+#: state — what the mail app holds, one `<name> <value>` per line:  ./dgo mail state
 #: In the mail server (data/mail/{mailboxes,state,config}): its mailboxes and their files, its queue's files, its
 #: accounts, and a fingerprint of the DKIM private key the first line of its KeyTable names (`k` + a hash's prefix,
 #: never the key) — which must stay the same, or every message it signs fails the receivers' check. In mailapi

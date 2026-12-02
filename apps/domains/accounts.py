@@ -1,6 +1,6 @@
 """domains.accounts — every provider account is an INSTANCE in the credential plane.
 
-Same shape as drive, mail, git and computers (ai/context/platform-service-contract.md §1): the vault
+Same shape as drive, mail, git and computers (context/dgo/platform-service-contract.md §1): the vault
 is the one copy of an account, this app holds no token in its config, its environment or its volume,
 and the console's account bar is rendered from the service contract rather than from a list here.
 

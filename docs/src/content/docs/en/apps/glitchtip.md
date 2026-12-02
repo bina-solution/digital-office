@@ -7,16 +7,16 @@ description: "GlitchTip in the office: apps send it their errors, and «Notifica
 
 «Error tracking» (`glitchtip`) is GlitchTip, an error-tracking service compatible with Sentry. Apps send it their errors. [Notifications](/en/apps/notifications) checks every minute for the errors not resolved yet, and turns them into messages. It is for administrators only, and is in the «GlitchTip» tile in the «Infrastructure» group.
 
-In a new install it is off. Turn it on from the command line: `apps enable` only writes the decision, and `./bbox run` brings it up and sets it up:
+In a new install it is off. Turn it on from the command line: `apps enable` only writes the decision, and `./dgo run` brings it up and sets it up:
 
 ```bash
-./bbox apps enable glitchtip
-./bbox run
+./dgo apps enable glitchtip
+./dgo run
 ```
 
 ## How an app reports
 
-Every app that defines error tracking gets a project of its own, and a reporting address (DSN) written to `.env`. The setup happens by itself on every `./bbox run`: an organisation, projects, reporting addresses, and a read-only key for «Notifications».
+Every app that defines error tracking gets a project of its own, and a reporting address (DSN) written to `.env`. The setup happens by itself on every `./dgo run`: an organisation, projects, reporting addresses, and a read-only key for «Notifications».
 
 The reporting addresses are internal to the office. An app reports without passing through the edge router, and an error sent to the server from outside is not taken in.
 
@@ -26,12 +26,12 @@ An error marked as resolved in GlitchTip marks its message as read by itself.
 
 | Command | What it does |
 |---|---|
-| `./bbox glitchtip verify` | Checks that the setup is complete: the «Notifications» key is in `.env` |
+| `./dgo glitchtip verify` | Checks that the setup is complete: the «Notifications» key is in `.env` |
 
 ## Worth knowing
 
 - **The screen is behind the office's sign-in,** and its self-registration is off.
-- **The administrator's password is set in `.env`.** Every `./bbox run` sets it back from there, so change it there, not on GlitchTip's screen.
+- **The administrator's password is set in `.env`.** Every `./dgo run` sets it back from there, so change it there, not on GlitchTip's screen.
 - **Replacing GlitchTip's secret replaces every reporting address,** and every app needs a restart.
 
 ## What does not work yet today

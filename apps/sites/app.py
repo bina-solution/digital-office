@@ -22,7 +22,7 @@ A site is not "an nginx someone started once". It is a directory on a machine
 README, owned by one compose project, serving one hostname set, writing one JSON access log
 (runtime.py documents it in full). Rendered, not hand-written: the site's RECORD in this app is the
 source of truth, and the files on the machine are a build artifact of it. That is the same rule the
-platform applies to itself (`ai/context/build-your-first-app.md`: declare, do not register), applied
+platform applies to itself (`context/dgo/build-your-first-app.md`: declare, do not register), applied
 to the things the business sells.
 
 Three kinds of site live under that one pattern — `static` (files), `git` (a repository, optionally

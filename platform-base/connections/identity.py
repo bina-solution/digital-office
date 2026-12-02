@@ -145,7 +145,7 @@ def _docker_get_raw(path, timeout=5.0, limit=1 << 20):
             pass
 
 
-#: The variable an `agent.v1` provider names its action token's file with (ai/context/agent-contract.md).
+#: The variable an `agent.v1` provider names its action token's file with (context/dgo/agent-contract.md).
 AGENT_TOKEN_ENV = "AGENT_TOKEN_FILE"
 
 
@@ -158,7 +158,7 @@ def agent_token(service):
     """(token, reason): the action token an `agent.v1` provider minted into its own state.
 
     For `dgo-extend` alone (app.py's route says so): a linked office is handed this token so that its
-    `bbox agent --office` can talk to the agent here, and the office that serves has to read it first.
+    `dgo agent --office` can talk to the agent here, and the office that serves has to read it first.
     It used to read it with `docker exec` through `computers`, which is ssh to its own machine, and a
     machine with no sshd (the HP) could therefore hand nothing to anyone (DGO-1127).
 

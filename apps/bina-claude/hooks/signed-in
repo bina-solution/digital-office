@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: signed-in [--json] — is the office's Claude REALLY signed in, and if not, why:  ./bbox bina-claude signed-in
+#: signed-in [--json] — is the office's Claude REALLY signed in, and if not, why:  ./dgo bina-claude signed-in
 #:   «קלוד דסקטופ», the official Claude Desktop app — the ONE sign-in of each copy (there is no terminal):
 #:   its claude.ai session cookie, and from its own log when it last started, whether it was signed in then,
 #:   and the last sign-in attempt and its end
@@ -14,7 +14,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
 JSON=0; [ "${1:-}" = "--json" ] && JSON=1
 DN="$(read_env_value DEPLOYMENT_NAME)"; DN="${DN:-bina-deployment}"
-# This copy's desktop: an instance's (`./bbox bina-claude-2 signed-in`) is bina-claude-2-desktop (DGO-1920).
+# This copy's desktop: an instance's (`./dgo bina-claude-2 signed-in`) is bina-claude-2-desktop (DGO-1920).
 DESK="${DGO_INSTANCE_ID:-bina-claude}-desktop-${DN}"
 running() { docker ps --format '{{.Names}}' | grep -qx "$1"; }
 

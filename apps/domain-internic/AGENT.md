@@ -1,24 +1,24 @@
 # Operating `domain-internic`
 
 The InterNIC provider of the generic `domains` app: an **external** provider app (it bridges a service that
-runs elsewhere; ai/context/provider-apps.md). Everything that is InterNIC's lives here and nowhere else —
+runs elsewhere; context/dgo/provider-apps.md). Everything that is InterNIC's lives here and nowhere else —
 the portal's script and its zone writer (`portal.py`), the zone editor (`browser_ops.py`), the browser
 contract client (`browser_session.py`), the sign-in (`login.py`). `domains` finds this app by its
 name and calls its domain-provider.v1 ops; it holds no InterNIC code.
 
 It runs where the office browser that is signed in to InterNIC runs (`apps/computers/herd.yaml`: the HP),
-and the HP gives it to vps1 and the MacBook (`give:`), so `./bbox domain-internic …` works from any of them.
+and the HP gives it to vps1 and the MacBook (`give:`), so `./dgo domain-internic …` works from any of them.
 
 ## The four channels
 
 ```bash
-./bbox domain-internic status                    # signed in? credential row? which writes are the office's?
-./bbox domain-internic login                     # sign in by itself (credential + the mailed code), once
-./bbox domain-internic domains                   # the account's domains, off the portal
-./bbox domain-internic zone digital-office.co.il # one zone, off the portal's own editor
-./bbox domain-internic add-record digital-office.co.il A '*.exampleu' 93.184.216.10 [--ttl 3600] [--consent "<who>: <why>"]
-./bbox domain-internic verified create           # has the office seen a create succeed (its own since)?
-./bbox domain-internic flow                      # sign-ins, records, a lost session — the last 10, then live
+./dgo domain-internic status                    # signed in? credential row? which writes are the office's?
+./dgo domain-internic login                     # sign in by itself (credential + the mailed code), once
+./dgo domain-internic domains                   # the account's domains, off the portal
+./dgo domain-internic zone digital-office.co.il # one zone, off the portal's own editor
+./dgo domain-internic add-record digital-office.co.il A '*.exampleu' 93.184.216.4 [--ttl 3600] [--consent "<who>: <why>"]
+./dgo domain-internic verified create           # has the office seen a create succeed (its own since)?
+./dgo domain-internic flow                      # sign-ins, records, a lost session — the last 10, then live
 ```
 
 - **ui** — the tile `/a/domain-internic/`: the session, the domains, a zone, what happened.
@@ -42,7 +42,7 @@ below it, never instead of it, until it is proven on the live account.
 
 - The credential is the row `domain-internic-login` in חיבורים ומפתחות (`DOMAIN_INTERNIC_USER`,
   `DOMAIN_INTERNIC_PASSWORD`). It declares the portal's address, so the office browser mirrors it into its
-  own password store (`bbox b42 logins sync`, and at every browser start); `login` clicks the user field and
+  own password store (`dgo b42 logins sync`, and at every browser start); `login` clicks the user field and
   picks that login. This app never holds the password: the MCP's type tool echoes what it typed, and the
   browser's DevTools port is the browser's own (DGO-983).
 - A consent is taken only inside this container (the CLI at this office's shell); any other caller's

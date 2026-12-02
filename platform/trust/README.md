@@ -6,9 +6,9 @@ claims about itself. That is the only reason the scheme is worth anything: an en
 its own key and is verified against it verifies every forgery ever made, so the key in the envelope
 is ignored (see `platform/manager/signing.py`).
 
-    bbox catalog keygen                     # this deployment's own signing key (public half lands here)
-    bbox catalog trust <key-id> <hex>       # pin somebody else's key — the ONE trust decision
-    bbox catalog keys                       # what is currently trusted
+    dgo catalog keygen                     # this deployment's own signing key (public half lands here)
+    dgo catalog trust <key-id> <hex>       # pin somebody else's key — the ONE trust decision
+    dgo catalog keys                       # what is currently trusted
 
 ## What is in the file
 
@@ -31,5 +31,5 @@ an attacker does not.
 To distrust a key, delete its entry. Anything it signed stops verifying immediately.
 
 **A signature never says an app is safe.** It says who published it. What the app will *do* is the
-pre-install disclosure's job (`bbox catalog show <id>`), computed from the manifest and the compose
+pre-install disclosure's job (`dgo catalog show <id>`), computed from the manifest and the compose
 file rather than from anyone's promise.

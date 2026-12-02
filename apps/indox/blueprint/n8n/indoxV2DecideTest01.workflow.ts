@@ -58,7 +58,7 @@ export class IndoxV2DecideTestsWorkflow {
     @node({
         id: 'v2t-man',
         name: 'Run Tests',
-        /*__n8n__*/ notes: "Edited as code and pushed via `bbox n8n push indox --wf indoxV2DecideTest01` — the as-code proof note (2026-08-16). cas-check. v2.",
+        /*__n8n__*/ notes: "Edited as code and pushed via `dgo n8n push indox --wf indoxV2DecideTest01` — the as-code proof note (2026-08-16). cas-check. v2.",
         type: 'n8n-nodes-base.manualTrigger',
         version: 1,
         position: [0, 0],

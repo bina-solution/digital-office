@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# `bbox dgo [status]` — what the extension knows and how each declared office is doing.
+# `dgo link state [status]` — what the extension knows and how each declared office is doing («bbox dgo» before
+# cli-103, which still reaches this hook for one release).
 #
 # Read from the API when the app is up (the same endpoint the screen uses), and from the state VOLUME
 # when it is not — an app that answers "nothing" because its own container is down is the kind of
@@ -13,7 +14,7 @@ VERB="${1:-status}"
 # The container's name carries DEPLOYMENT_NAME, which is NOT exported where this hook may run (the
 # machine, a plain shell): asking for `dgo-extend-bina-deployment` there found nothing and the CLI
 # reported "the app is not answering" for a healthy app. Discovered instead — the only thing that
-# works from every place bbox runs.
+# works from every place dgo runs.
 CONTAINER="$(docker ps --filter 'name=^dgo-extend-' --format '{{.Names}}' 2>/dev/null | head -1)"
 
 fetch() {
@@ -51,5 +52,5 @@ for o in rows:
         || echo "  (the state volume does not exist on this machine)"
     fi ;;
   *)
-    echo "usage: bbox dgo [status]" >&2; exit 2 ;;
+    echo "usage: dgo link state [status]" >&2; exit 2 ;;
 esac

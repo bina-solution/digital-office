@@ -3,7 +3,7 @@
 #
 #   scripts/ops/edge-bypass-probe.sh <office-ipv4> <host>[:<public-prefix>] …
 #   e.g. (from vps1, at Exampleu)
-#     scripts/ops/edge-bypass-probe.sh 93.184.216.10 console.exampleu.digital-office.co.il \
+#     scripts/ops/edge-bypass-probe.sh 93.184.216.4 console.exampleu.digital-office.co.il \
 #       computers.exampleu.digital-office.co.il:/share/ drive.exampleu.digital-office.co.il:/file/d/ \
 #       n8n.exampleu.digital-office.co.il:/webhook/ meet.exampleu.digital-office.co.il
 #
@@ -32,7 +32,7 @@
 #   scripts/ops/edge-bypass-probe.sh --targets <office-domain> < docker-inspect.json
 #     prints the probe's arguments for that office, one per line: every HTTPS host it routes, and each public
 #     prefix (a router without the sign-in that names a Path or PathPrefix) as <host>:<prefix>. Run on the office
-#     itself (`bbox security probe --targets`), then hand the list to another machine. It reads docker labels
+#     itself (`dgo security probe --targets`), then hand the list to another machine. It reads docker labels
 #     only: routers from traefik's own files (config/*.yaml) and HostRegexp/PathRegexp rules are not listed — add
 #     those by hand; «gated» means a middleware whose name says authentik (the sign-in's name on every office).
 set -u

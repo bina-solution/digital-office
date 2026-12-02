@@ -21,24 +21,24 @@ Each mailbox is a **connection**, an account in the credential plane. **Name the
   - It has no sign-in of its own and is not routed outside the office network.
 - **`mailboxd`** is the only writer of the local server's accounts.
 
-From any office's shell (`bbox mail …` and `dgo mail …` are the same door), reads through the same
+From any office's shell (`dgo mail …` and `dgo mail …` are the same door), reads through the same
 formatter the operatives use:
-- `./bbox mail profile list` lists every mailbox and the default (`*`); `connections` is the same as JSON.
-- `./bbox mail -p <mailbox> inbox [N]`, `find "<query>" [N]`, `read <id>`, `thread <id>`, `labels`. `-p` (or
+- `./dgo mail profile list` lists every mailbox and the default (`*`); `connections` is the same as JSON.
+- `./dgo mail -p <mailbox> inbox [N]`, `find "<query>" [N]`, `read <id>`, `thread <id>`, `labels`. `-p` (or
   `--connection`) names a mailbox by its address, its name or its id. Without it, the mailbox used is named on
   stderr.
 - `mark <id>… starred|important|unread|archived [--off]` and `tag <id> +label -label` change labels through
   the screen's own /api/mark and /api/tag. A write refuses without `-p`. Sending stays with the screen.
 - On an office that does not run the mail (the MacBook) the same commands reach the one that does, through
   the link.
-- `./bbox mail test` runs the label engine's suite against a LOCAL test mailbox only.
+- `./dgo mail test` runs the label engine's suite against a LOCAL test mailbox only.
 
 The screen lists every mailbox in its menu («חשבונות») and shows the one chosen in THAT window (`?mailbox=`
 in its address, `connection_id` on its calls): looking at another mailbox moves nothing on the server.
 «חיבור חשבון» connects Gmail by signing in with Google (one consent: Gmail and Drive; it returns through the
 herd's public door, connections `OAUTH_RELAY_URL/oauth/relay`) or by an app password.
-Recipes: `./bbox ops find "שלח מייל"` (`mail.inbox`, `mail.find`, `mail.read`, `mail.send`). On a linked
-office: `./bbox remote <office> mailview '/api/messages?limit=5'` (quoted: zsh expands a bare `?`).
+Recipes: `./dgo ops find "שלח מייל"` (`mail.inbox`, `mail.find`, `mail.read`, `mail.send`). On a linked
+office: `./dgo remote <office> mailview '/api/messages?limit=5'` (quoted: zsh expands a bare `?`).
 
 ## Rules
 
@@ -82,4 +82,4 @@ here (staging serves `hello@digital-office.co.il`) is DECLARED, never assumed:
 - receiving needs port 25 published: `MAIL_BIND=0.0.0.0`. At the default `127.0.0.1` **no mail from
   the internet arrives**.
 
-Gates: G27, G36 (pagination), G62 (the mail connection), G71, G89; its own tests (`bbox mail test`).
+Gates: G27, G36 (pagination), G62 (the mail connection), G71, G89; its own tests (`dgo mail test`).

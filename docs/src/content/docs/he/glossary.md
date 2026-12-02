@@ -16,14 +16,14 @@ description: כל מילה של הלשכה הדיגיטלית, מוגדרת פע
 | הצהרה | declaration | `app.json` ו-`platform.state.yaml`: מה הלשכה אמורה להריץ. |
 | מהדר | compiler | `platform/manager/reconcile.py`: קורא את ההצהרות ובונה את `.generated/`. |
 | `.generated/` | | הפלט של המהדר. לא עורכים ולא שומרים ב-`git` ביד. |
-| `bbox` | | הפקודה של הלשכה. על Windows: `bbox.cmd`. ‏`bbox help` מראה את כל הפקודות. |
+| `bbox` | | הפקודה של הלשכה. על Windows: `dgo.cmd`. ‏`dgo help` מראה את כל הפקודות. |
 | ארבעת הערוצים | four channels | מסך, פקודה, ממשק HTTP, זרם אירועים. |
 | מנוע | engine | ה-Docker שמריץ את הלשכה. על macOS מכונה וירטואלית משלה, על Windows בתוך WSL. |
 | `.env` | | קובץ ההגדרות והסודות של הלשכה. לא נכנס ל-`git`. |
 | כניסה | sign-in | כניסה אחת לכל האפליקציות. בלשכה חדשה דרך `forward-auth` («זהות וכניסה»). |
 | חיבור | connection | מפתח או כניסה לשירות חיצוני, שמור ב«חיבורים ומפתחות». |
 | ניהול אפליקציות | App Management | המסך שמדליק ומכבה אפליקציות. |
-| להדליק, לכבות | enable, disable | `bbox apps enable` ו-`bbox apps disable`. הנתונים נשמרים תמיד. |
+| להדליק, לכבות | enable, disable | `dgo apps enable` ו-`dgo apps disable`. הנתונים נשמרים תמיד. |
 | סוכן | agent | הסוכן של הלשכה, «בינה» (`bina-ds`). |
 | תדריך | brief | `AGENT.md` של אפליקציה: מה שהסוכן לומד עליה. |
 | מופע | instance | לשכה אחת משרתת כמה מופעים. |

@@ -205,7 +205,7 @@ def new_offer(office: str, identity_public: dict, endpoints: list[str], now: flo
     if not OFFICE_RE.match(str(office or "")):
         raise PairingError(f"מזהה לשכה לא תקין: {office!r}")
     if not (identity_public or {}).get("ed25519"):
-        raise PairingError("אין זהות (Ed25519) ללשכה הזאת — הרץ `bbox dgo identity`")
+        raise PairingError("אין זהות (Ed25519) ללשכה הזאת — הרץ `dgo link identity`")
     priv, pub = x25519_keypair()
     now = time.time() if now is None else now
     offer = {

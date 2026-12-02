@@ -35,7 +35,7 @@ WHAT COUNTS AS A REFERENCE, and what emphatically does not:
 
   violation   a path INTO the tree — `legacy/<something>` — in a line of live code: a compose `-f`,
               a `bash …`, a source path in a build script, a filename in a config.
-  fine        a COMMENT mentioning it. `ops/prejob_fixperms.sh` explains which directories the
+  fine        a COMMENT mentioning it. `ops/prejob_fixperms.sh` (deleted in apf-203) explained which directories the
               runner cannot chmod and names `legacy/feature-validation` doing so; that is a human
               telling another human where the files are, not a program opening one.
   fine        anything in a `.md` doc. `legacy/README.md` and the migration notes exist to talk
@@ -44,8 +44,8 @@ WHAT COUNTS AS A REFERENCE, and what emphatically does not:
               for legacy/" — that names the directory, it does not reach into it.
   fine        the refactor lints' own SKIP lists (see SKIP_LIST_REFERRER).
 
-LIVE CODE is every tracked file except: `legacy/` itself (it may refer to itself), `ai/`, `.ci-cd/`
-and `issues/` (notes and plans — prose in .txt/.yaml clothing), `*.md`, and this gate, whose ALLOWED
+LIVE CODE is every tracked file except: `legacy/` itself (it may refer to itself), `ai/` and
+`issues/` (notes and plans — prose in .txt/.yaml clothing), `*.md`, and this gate, whose ALLOWED
 table necessarily spells out every path it is guarding.
 
 THE LIST CANNOT ROT. An ALLOWED entry that matches nothing FAILS, exactly as in G31's DEBT list. If
@@ -62,9 +62,10 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SELF = "scripts/refactor/legacy-ref-lint.py"
 
-#: Trees that are notes-about-the-repo rather than the repo. `ai/` is context dumps, `.ci-cd/` and
-#: `issues/` are plans and tickets. They talk about the estate for a living; they do not run.
-EXCLUDED_PREFIXES = ("legacy/", "ai/", ".ci-cd/", "issues/")
+#: Trees that are notes-about-the-repo rather than the repo. `ai/` is context dumps, `issues/` are
+#: plans and tickets. They talk about the estate for a living; they do not run. (`.ci-cd/` was one
+#: until it held nothing but G4's reference shots, apps/ci/ui-map/ since apf-204.)
+EXCLUDED_PREFIXES = ("legacy/", "ai/", "issues/")
 EXCLUDED_SUFFIXES = (".md",)
 
 #: `legacy/` followed by at least one path character — i.e. a path INTO the tree. The bare name with
@@ -104,13 +105,12 @@ COMMENT = re.compile(r"^\s*(#|//|/\*|\*/|\*\s|<!--|;|--\s)")
 # now declared above. The invariant did its job: a recreated archive with lanes reading from it
 # failed on the first undeclared reference — which is precisely how `attic/` grew to 293 files
 # behind a README asserting that nothing referenced it.
+#
+# And gone again on 2026-11-29 (DGO-2692, apf-201: no file outside an app folder): 302 files, read by
+# nothing but G47. G47's one read — the parked indoxDocUploader01.json — moved into apps/indox/retired/
+# instead of being deleted, so its row left this list. The rename sweep's row stays: a dated
+# do-not-touch table names the archive, and the gate stays for the reason above.
 ALLOWED = [
-    ("scripts/refactor/app-tag-lint.py",
-     "legacy/n8n/indox-sheets-era/indoxDocUploader01.json",
-     "G47's EXTRA_FILES maps this parked blueprint to its expected app tag. It is a READ of the "
-     "archive and it is deliberate: the workflow is still active=true in the live n8n DB, so it "
-     "must carry `indox-app` like everything else indox owns. Delete the archive and G47 loses "
-     "its only out-of-tree case — which is exactly what this declaration exists to make visible."),
     ("scripts/ops/rename-from-office-to-warehouse.py",
      "legacy/n8n/indox-sheets-era/**",
      "Names the archive in its EXCLUSION table, so the rename sweep does not rewrite column names "
@@ -119,8 +119,8 @@ ALLOWED = [
 ]
 
 #: The refactor lints each NAME `legacy/` as a directory to skip — `compile-lint` excludes it from
-#: the parse sweep, `layering-lint` drops it from the reference set, `ownership-lint` excuses
-#: `legacy/**/docker-compose.yml` from the "nothing outside apps/" rule. Those are the opposite of a
+#: the parse sweep, `layering-lint` drops it from the reference set, `ownership-lint` excused
+#: `legacy/**/docker-compose.yml` from the "nothing outside apps/" rule (until apf-102). Those are the opposite of a
 #: reference: they exist to NOT look at the tree. Only wildcard forms reach this rule at all (a bare
 #: `"legacy/"` prefix never matches REF), and a wildcard is a pattern — nothing opens it.
 SKIP_LIST_REFERRER = "scripts/refactor/*lint*.py"

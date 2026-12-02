@@ -169,7 +169,7 @@ A decision still to write (DGO-1045): each one joins a page or goes to the archi
 
 ## The ui column in parts (DGO-1053)
 
-Each part read by its gate's own function: **palette** G82 (colours the app's files name of their own), **menu** G107 (the side menu stands in the component's grid; «not read»: pages whose menu is not the component's `bnv`, which G107 cannot see), **address** G83 (a tile the shell frames keeps its screen in its own URL), **phone** — not read: no gate reads it per app from the files; `bbox ui-map` at the 390 profile does, on an office. «—»: the part does not apply. The parts decide no cell, and go stale until measure.py runs again.
+Each part read by its gate's own function: **palette** G82 (colours the app's files name of their own), **menu** G107 (the side menu stands in the component's grid; «not read»: pages whose menu is not the component's `bnv`, which G107 cannot see), **address** G83 (a tile the shell frames keeps its screen in its own URL), **phone** — not read: no gate reads it per app from the files; `dgo ui-map` at the 390 profile does, on an office. «—»: the part does not apply. The parts decide no cell, and go stale until measure.py runs again.
 
 | app | palette | menu | address | phone |
 |---|---|---|---|---|

@@ -341,7 +341,7 @@ class Emitted(Exception):
 
 
 class HandoffOpenTests(unittest.TestCase):
-    """`bbox b42 open <app> <url>` (DGO-1336): recorded, awake, the slug's tabs closed, one tab — one at a time."""
+    """`dgo b42 open <app> <url>` (DGO-1336): recorded, awake, the slug's tabs closed, one tab — one at a time."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -944,9 +944,10 @@ class TabPage:
     selection = "the selected words"
     elements = {"#total": {"text": "1,250 ₪"}, "input[name=pw]": {"password": True}}
 
-    def screenshot(self, path, full_page=False, timeout=None):
+    def screenshot(self, path, full_page=False, timeout=None, mask=None):     # Playwright's own signature: `mask`
         Path(path).write_bytes(b"png")
         self.done.append(("shot", full_page))
+        self.masked = mask
 
     def close(self):
         self.done.append(("close",))
@@ -1188,6 +1189,9 @@ class GoogleLoginFlowTests(unittest.TestCase):
         def first(self):
             return self
 
+        def element_handle(self, timeout=0):          # Playwright's own: the field held, as fill_first holds it
+            return self
+
         def count(self):
             return sum(1 for part in self.css.split(", ") if part in self.SHOWN.get(self.page.stage, ()))
 
@@ -1256,6 +1260,64 @@ class GoogleLoginFlowTests(unittest.TestCase):
             self.login(self.Page(after_password="challenge"))
         self.assertEqual(caught.exception.code, "second_step_needed")
         self.assertIn("/challenge/", str(caught.exception))
+        self.assertSaysNothingSecret(str(caught.exception))
+
+    def _emptied_after(self, page, stop):
+        """After the password was typed, the password boxes were emptied in the page (v04b-306) — by setting their value
+        to nothing, which reaches a HIDDEN box too (a `fill` waits for a usable one and left it filled)."""
+        typed = max(i for i, s in enumerate(page.steps) if s[:2] == ("fill", "input[name=Passwd]"))
+        emptied = [s for s in page.steps[typed + 1:] if s[0] == "empty" and "Passwd" in s[1]]
+        self.assertTrue(emptied, f"after {stop} the password box keeps what was typed: {page.steps}")
+        emptied_selectors = {s[1] for s in page.steps[typed + 1:] if s[0] == "empty"}
+        self.assertIn("input[type=password]", emptied_selectors, "every password box of the page was not emptied")
+        # never the wider SECRET_INPUTS: a hidden CSRF token or a `passport_no` would go empty too (the site then
+        # refuses the form the person finishes)
+        self.assertNotIn(MODULE.SECRET_INPUTS, emptied_selectors)
+
+    def test_a_second_step_leaves_no_password_in_the_page(self):
+        class Page(self.Page):
+            def locator(self, css):                      # the challenge page still holds the password box in the DOM
+                field = GoogleLoginFlowTests.Field(self, css)
+                field.evaluate_all = lambda js, page=self: page.steps.append(("empty", css)) or 1
+                return field
+
+        page = Page(after_password="challenge")
+        with self.assertRaises(MODULE.BrowserTaskError) as caught:
+            self.login(page)
+        self.assertEqual(caught.exception.code, "second_step_needed")
+        self._emptied_after(page, "second_step_needed")
+
+    def test_a_failed_sign_in_leaves_no_password_in_the_page(self):
+        class Page(self.Page):
+            def locator(self, css):
+                field = GoogleLoginFlowTests.Field(self, css)
+                field.evaluate_all = lambda js, page=self: page.steps.append(("empty", css)) or 1
+                return field
+
+        page = Page(after_password="password")          # the form is still there: the password was refused
+
+        def still_there(page_, logged_out):
+            raise TimeoutError("the login form is still on screen")
+        saved = MODULE.await_login_or_otp
+        with self.assertRaises(MODULE.BrowserTaskError) as caught:
+            with patch.object(MODULE, "await_login_or_otp", still_there):
+                names = ("read_task", "login_credential", "task_connection", "retry_safe", "transition",
+                         "task_path", "DATA")
+                kept = {k: getattr(MODULE, k) for k in names}
+                try:
+                    MODULE.read_task = lambda slug: {"state": "active", "created_at": 0,
+                                                     "evidence": {"screenshots": []}}
+                    MODULE.login_credential = lambda site: (MODULE.LOGIN_FLOWS[site], self.ACCOUNT, self.PASSWORD)
+                    MODULE.task_connection = lambda slug: (None, None, page)
+                    MODULE.retry_safe = lambda task, stage, operation: operation()
+                    MODULE.transition = lambda *a, **k: None
+                    MODULE.task_login("dgo-2417", "google")
+                finally:
+                    for k, v in kept.items():
+                        setattr(MODULE, k, v)
+        self.assertIs(MODULE.await_login_or_otp, saved)
+        self.assertEqual(caught.exception.code, "login_failed")
+        self._emptied_after(page, "login_failed")
         self.assertSaysNothingSecret(str(caught.exception))
 
     def test_a_failed_fill_does_not_quote_what_it_was_typing(self):
@@ -1367,6 +1429,277 @@ class OwnTmpdirTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 MODULE.main()
             listed.assert_called_once()
+
+
+
+class SecretFieldsInScreenshotsTests(unittest.TestCase):
+    """v04b-309: a screenshot never shows a password a field holds — not a `type=password` box (dots by itself), and
+    not a page that draws its password as a plain box (InterNIC's portal): each is covered by Playwright's `mask`."""
+
+    def test_every_shot_covers_the_secret_fields(self):
+        seen = {}
+
+        class Page:
+            def locator(self, css):
+                seen["css"] = css
+                return ("locator", css)
+
+            def screenshot(self, **options):
+                seen.update(options)
+
+        MODULE._shot(Page(), path="x.png", timeout=1)
+        self.assertEqual(seen["mask"], [("locator", MODULE.SECRET_INPUTS)])
+        for kind in ("input[type=password]", "input[name*=pass i]", "input[autocomplete=one-time-code]"):
+            self.assertIn(kind, MODULE.SECRET_INPUTS)
+        self.assertEqual(seen["path"], "x.png")
+
+    def test_no_screenshot_is_taken_around_the_mask(self):
+        source = PATH.read_text(encoding="utf-8")
+        calls = [line.strip() for line in source.splitlines() if "page.screenshot(" in line]
+        self.assertEqual(len(calls), 1, calls)
+        self.assertTrue(calls[0].startswith("return page.screenshot(mask=[page.locator(SECRET_INPUTS)]"), calls)
+
+    def test_a_frame_that_detaches_is_listed_again_and_never_fails_the_shot_or_unmasks_the_page(self):
+        tried = []
+
+        class Frame:
+            def locator(self, css):
+                return ("frame", css)
+
+        main = Frame()
+
+        class Page:
+            frames, main_frame = [main, Frame()], main
+
+            def locator(self, css):
+                return ("page", css)
+
+            def screenshot(self, **options):
+                tried.append(len(options["mask"]))
+                if len(tried) < 3:
+                    raise RuntimeError("Page.screenshot: Frame was detached")
+                return b"png"
+
+        self.assertEqual(MODULE._shot(Page(), path="x.png"), b"png")
+        self.assertEqual(tried, [2, 2, 1])            # with the frames twice, then the page alone — always masked
+
+        class Broken(Page):
+            def screenshot(self, **options):
+                raise RuntimeError("Timeout 30000ms exceeded")
+
+        with self.assertRaises(RuntimeError):         # any other failure is said as it is, not retried
+            MODULE._shot(Broken(), path="x.png")
+
+    def test_a_secret_field_inside_a_frame_is_covered_too(self):
+        seen = {}
+
+        class Frame:
+            def __init__(self, name):
+                self.name = name
+
+            def locator(self, css):
+                return (self.name, css)
+
+        main, inner = Frame("main"), Frame("iframe")
+
+        class Page:
+            frames, main_frame = [main, inner], main
+
+            def locator(self, css):
+                return ("page", css)
+
+            def screenshot(self, **options):
+                seen.update(options)
+
+        MODULE._shot(Page(), path="x.png")
+        self.assertEqual(seen["mask"], [("page", MODULE.SECRET_INPUTS), ("iframe", MODULE.SECRET_INPUTS)])
+        for kind in ("input[placeholder*=סיסמ]", "input[aria-label*=password i]"):
+            self.assertIn(kind, MODULE.SECRET_INPUTS)
+
+
+class SlotSignInTests(unittest.TestCase):
+    """v04b-305: `task login <slug> <slot id>` signs in with a slot in «סודות» — the generic flow (login_flows.py), the
+    slot leased by its own id, the password typed only on the host the slot names."""
+    SLOT = "browser-login-www-shop-test-co-il"
+    ENV = {"BROWSER_LOGIN_WWW_SHOP_TEST_CO_IL_USER": "office.account",
+           "BROWSER_LOGIN_WWW_SHOP_TEST_CO_IL_PASSWORD": "Zq9-slot-gm-test-value",
+           "BROWSER_LOGIN_WWW_SHOP_TEST_CO_IL_URL": "https://www.shop-test.co.il/login"}
+
+    def test_a_slot_takes_the_generic_flow_bound_to_its_host(self):
+        asked = []
+        with patch.object(MODULE, "lease_connection", lambda cid: asked.append(cid) or dict(self.ENV)):
+            flow, user, password = MODULE.login_credential(self.SLOT)
+        self.assertEqual(asked, [self.SLOT])
+        self.assertEqual(flow["url"], "https://www.shop-test.co.il/login")
+        self.assertEqual(flow["pass_host"], "www.shop-test.co.il")
+        self.assertEqual(user, "office.account")
+
+    def test_an_empty_slot_is_refused_by_its_own_name(self):
+        with patch.object(MODULE, "lease_connection", lambda cid: {}):
+            with self.assertRaises(MODULE.BrowserTaskError) as caught:
+                MODULE.login_credential(self.SLOT)
+        self.assertEqual(caught.exception.code, "credential_not_configured")
+        self.assertIn(self.SLOT, str(caught.exception))
+
+    def test_a_name_that_is_neither_a_flow_nor_a_slot_is_still_refused(self):
+        with self.assertRaises(MODULE.BrowserTaskError) as caught:
+            MODULE.login_credential("nowhere")
+        self.assertEqual(caught.exception.code, "unknown_login_site")
+
+    def test_a_slots_one_time_code_is_a_persons_step_with_one_notice(self):
+        """v04b-306: a slot's site that asks a code (an SMS) — the person's step, named, one notice with the link."""
+        notices = []
+        slot = "browser-login-www-shop-test-co-il"
+        flow = {"url": "https://www.shop-test.co.il/login", "user": ["input#u"], "pass": ["input#p"],
+                "submit": ["button#go"], "logged_out": "input#p", "pass_host": "www.shop-test.co.il"}
+
+        class Field:
+            first = property(lambda self: self)
+
+            def __init__(self, page):
+                self.page = page
+
+            def element_handle(self, timeout=0):
+                return self
+
+            def wait_for(self, state="visible", timeout=0):
+                pass
+
+            def fill(self, value, timeout=0):
+                self.page.typed.append(len(value))
+
+            def click(self, timeout=0):
+                pass
+
+            def count(self):
+                return 1
+
+            def evaluate_all(self, js):
+                return 0
+
+        class Page:
+            url = "https://www.shop-test.co.il/login"
+            typed = []
+
+            def locator(self, css):
+                return Field(self)
+
+        with patch.object(MODULE, "await_login_or_otp", lambda page, logged_out: "input[name=otp]"),                 patch.object(MODULE, "human_handoff", lambda slug, body, since=None: notices.append(body) or "LINK"),                 patch.object(MODULE, "totp_code", lambda *a: self.fail("a slot's code was asked of the vault")):
+            with self.assertRaises(MODULE.BrowserTaskError) as caught:
+                MODULE._sign_in({"created_at": 1}, "dgo-2417", slot, flow, Page(), None,
+                                ["office.account", "Zq9-slot-gm-test-value"])
+        self.assertEqual(caught.exception.code, "second_step_needed")
+        self.assertIn("one-time code", str(caught.exception))
+        self.assertIn("LINK", str(caught.exception))
+        self.assertEqual(len(notices), 1, notices)
+        self.assertNotIn("Zq9-slot-gm-test-value", str(caught.exception) + " ".join(notices))
+
+    def test_a_refused_lease_is_said_as_refused_never_as_an_empty_slot(self):
+        class Answer:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return json.dumps({"env": {}, "granted": [], "refused": [
+                    {"id": SlotSignInTests.SLOT, "reason": "'x' is not in browser42-task-runner's declared connections[]"}
+                ]}).encode()
+
+        with patch.object(MODULE, "urlopen", lambda request, timeout=0: Answer()):
+            with self.assertRaises(MODULE.BrowserTaskError) as caught:
+                MODULE.lease_connection(self.SLOT)
+        self.assertEqual(caught.exception.code, "credential_refused")
+        self.assertIn("declared connections", str(caught.exception))
+
+    def test_a_plain_http_page_never_gets_an_https_slots_password(self):
+        typed = []
+
+        class Box:
+            first = property(lambda self: self)
+
+            def element_handle(self, timeout=0):
+                return self
+
+            def wait_for(self, state="visible", timeout=0):
+                pass
+
+            def fill(self, value, timeout=0):
+                typed.append(len(value))
+
+        class Page:
+            url = "http://www.shop-test.co.il/login"
+
+            def locator(self, css):
+                return Box()
+
+        with self.assertRaises(MODULE.BrowserTaskError) as caught:
+            MODULE.fill_first(Page(), ["input[type=password]"], "Zq9-slot-gm-test-value", "password",
+                              host="www.shop-test.co.il", scheme="https")
+        self.assertEqual(caught.exception.code, "login_wrong_page")
+        self.assertEqual(typed, [])
+
+    def test_the_user_name_is_not_typed_on_another_host_either(self):
+        typed = []
+
+        class Box:
+            first = property(lambda self: self)
+
+            def element_handle(self, timeout=0):
+                return self
+
+            def wait_for(self, state="visible", timeout=0):
+                pass
+
+            def fill(self, value, timeout=0):
+                typed.append(len(value))
+
+            def evaluate_all(self, js):
+                return 0
+
+        class Page:
+            url = "https://sso.other.example/login"
+
+            def locator(self, css):
+                return Box()
+
+        flow = {"url": "https://www.shop-test.co.il/login", "user": ["input#u"], "pass": ["input#p"],
+                "submit": ["button#go"], "logged_out": "input#p", "pass_host": "www.shop-test.co.il",
+                "pass_scheme": "https"}
+        with self.assertRaises(MODULE.BrowserTaskError) as caught:
+            MODULE._sign_in({"created_at": 1}, "dgo-2416", self.SLOT, flow, Page(), None,
+                            ["office.account", "Zq9-slot-gm-test-value"])
+        self.assertEqual(caught.exception.code, "login_wrong_page")
+        self.assertEqual(typed, [], "the account name was typed on another host")
+
+    def test_a_password_field_on_another_host_gets_nothing_typed(self):
+        typed = []
+
+        class Box:
+            first = property(lambda self: self)
+
+            def element_handle(self, timeout=0):
+                return self
+
+            def wait_for(self, state="visible", timeout=0):
+                pass
+
+            def fill(self, value, timeout=0):
+                typed.append(len(value))
+
+        class Page:
+            url = "https://login.attacker.example/pwd"
+
+            def locator(self, css):
+                return Box()
+
+        with self.assertRaises(MODULE.BrowserTaskError) as caught:
+            MODULE.fill_first(Page(), ["input[type=password]"], "Zq9-slot-gm-test-value", "password",
+                              host="www.shop-test.co.il")
+        self.assertEqual(caught.exception.code, "login_wrong_page")
+        self.assertEqual(typed, [])
+        self.assertNotIn("Zq9-slot-gm-test-value", str(caught.exception))
 
 
 if __name__ == "__main__":

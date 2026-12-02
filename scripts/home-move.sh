@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # home-move — the DGO folder off Windows' C: and onto WSL's own disk (DGO-2019, the product root of DGO-1999).
 #
-#   ./bbox home status                      where the folder is, and whether it can hold the office's databases
-#   ./bbox home move [--to DIR] [--dry-run]
+#   ./dgo home status                      where the folder is, and whether it can hold the office's databases
+#   ./dgo home move [--to DIR] [--dry-run]
 #
 # On Windows the office's folder sits on C: and WSL reaches it through drvfs (9p). A database there breaks, and on
 # 2026-11-18 C: answered «Input/output error» to git, to bind mounts and to the branch guard for hours (DGO-1999).
 # The office moves ONCE to the distro's own ext4 — `\\wsl.localhost\<distro>\home\<user>\<folder>` from Windows,
-# where Explorer, a backup and the Desktop shortcut bbox.cmd makes all reach it:
+# where Explorer, a backup and the Desktop shortcut dgo.cmd makes all reach it:
 #   1. refused unless the folder is on drvfs/9p, DIR is on a disk that holds databases and is empty, this runs on
 #      the host (never inside a container of the office, which the move restarts), and there is room for a copy —
 #      on DIR's disk AND on C:, which that disk is a file on;
@@ -16,10 +16,10 @@
 #   4. compared: every file's path and sha256, on both sides;
 #   5. the new folder made the same office: its .env pins the compose project the old folder ran under (another
 #      folder name is another project), its worktrees point at it, and Claude Desktop's memory of the folder follows;
-#   6. the office brought up from the new folder (`./bbox run`): every bind follows it (BBOX_REPO_HOST is the
+#   6. the office brought up from the new folder (`./dgo run`): every bind follows it (BBOX_REPO_HOST is the
 #      folder), every volume is kept, and every store stays HELD on its volume (DGO_DATA_HOLD) — the stores move to
-#      data/ at the next `bbox run`, with its own room check against C:;
-#   7. only when that run is healthy: the old folder marked (MOVED-TO.txt — its bbox.cmd reads it and hands every
+#      data/ at the next `dgo run`, with its own room check against C:;
+#   7. only when that run is healthy: the old folder marked (MOVED-TO.txt — its dgo.cmd reads it and hands every
 #      command to the new one, and bbox and compose refuse to run there), and the new folder put on the Desktop.
 # Cut or failed before 7, the office goes back where it was: exactly the containers that ran, or a run from the old
 # folder; a partial copy is removed (before 6) or set aside as <dir>.failed-<time> (from 6). The move's own log is on
@@ -65,7 +65,7 @@ office() {
       ids="$(docker inspect -f '{{.Created}} {{.Id}}' "$@" 2>/dev/null | sort | awk '{print $2}')"
       for c in ${ids}; do docker start "${c}" >/dev/null 2>&1 || left="${left} ${c}"; done
       for c in ${left}; do docker start "${c}" >/dev/null 2>&1 || echo "${c:0:12}"; done ;;
-    run-in)      ( cd "$2" && ./bbox run ) ;;
+    run-in)      ( cd "$2" && ./dgo run ) ;;
     claude-memory)
       # in Claude Desktop's home (where its sessions keep each folder's memory): <new> → <old>, made once. The home is
       # its volume, or data/bina-claude/home once it moved; never a volume made here by naming one that is not there
@@ -89,7 +89,7 @@ office() {
       done
       return 1 ;;
     follow-busy)
-      # a follow cycle under way (a take's own `bbox run` from the OLD folder): the move waits for it, never races it
+      # a follow cycle under way (a take's own `dgo run` from the OLD folder): the move waits for it, never races it
       { command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; } || return 1
       systemctl is-active --quiet dgo-follow.service || systemctl is-active --quiet dgo-follow-heal.service ;;
     *)           ( cd "${REPO_ROOT}" && dcx "$@" ) ;;
@@ -102,21 +102,21 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --to) TO="${2:?--to DIR}"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
-    *) die "bbox home status | move [--to DIR] [--dry-run]" ;;
+    *) die "dgo home status | move [--to DIR] [--dry-run]" ;;
   esac
 done
 kind="${DGO_HOME_MOVE_TEST_FS:-$(fs_of "${REPO_ROOT}")}"     # the test says "9p" for a folder that is not on C:
 
 if [ "${sub}" = status ]; then
   if slow_fs "${kind}"; then
-    say "${cy}the DGO folder ${REPO_ROOT} is on ${kind}: it cannot hold the office's databases, so its apps keep their state in volumes (DGO-2019). \`bbox.cmd home move\` puts it on WSL's own disk.${c0}"
+    say "${cy}the DGO folder ${REPO_ROOT} is on ${kind}: it cannot hold the office's databases, so its apps keep their state in volumes (DGO-2019). \`dgo.cmd home move\` puts it on WSL's own disk.${c0}"
   else
-    say "the DGO folder ${REPO_ROOT} is on ${kind}: the apps' state lives in its data/ (./bbox data plan)"
+    say "the DGO folder ${REPO_ROOT} is on ${kind}: the apps' state lives in its data/ (./dgo data plan)"
   fi
   [ ! -f "${REPO_ROOT}/MOVED-TO.txt" ] || say "${cy}this folder was MOVED — the office runs from $(head -1 "${REPO_ROOT}/MOVED-TO.txt")${c0}"
   exit 0
 fi
-[ "${sub}" = move ] || die "bbox home status | move [--to DIR] [--dry-run]"
+[ "${sub}" = move ] || die "dgo home status | move [--to DIR] [--dry-run]"
 # NOT YET on a real office: the Windows side does not fully follow a moved office — the disk-facts and trim helpers
 # still write the old folder's data\power, and the keepalive tasks run the old folder's scripts, which the owner is told
 # he may remove (the move's third reading, DGO-2019). Until that lands, `move` runs only in its test.
@@ -130,21 +130,21 @@ fi
 slow_fs "${kind}" || die "the DGO folder is on ${kind}, which holds databases already — nothing to move"
 # (a test hands its own stop and start, DGO_HOME_MOVE_DC: no container of an office is stopped then)
 [ -n "${DGO_HOME_MOVE_DC:-}" ] || [ ! -f /.dockerenv ] \
-  || die "home move restarts the whole office, this container with it: run it on the host — from Windows, \`bbox.cmd home move\`"
-[ "$(id -u)" = 0 ] || die "home move copies every owner of the folder: run it as root (bbox.cmd does)"
+  || die "home move restarts the whole office, this container with it: run it on the host — from Windows, \`dgo.cmd home move\`"
+[ "$(id -u)" = 0 ] || die "home move copies every owner of the folder: run it as root (dgo.cmd does)"
 if [ -z "${TO}" ]; then
   owner_home="$( { getent passwd "$(stat -c %u "${REPO_ROOT}")" || true; } | cut -d: -f6)"
   [ -n "${owner_home}" ] && [ "${owner_home}" != / ] || owner_home=/root
-  # an ASCII name: bbox.cmd reads MOVED-TO.txt in the console's code page, where a Hebrew name arrives garbled (L1)
+  # an ASCII name: dgo.cmd reads MOVED-TO.txt in the console's code page, where a Hebrew name arrives garbled (L1)
   name="$(basename "${REPO_ROOT}" | LC_ALL=C tr -c 'A-Za-z0-9._-' '-')"
   case "${name}" in *[A-Za-z0-9]*) ;; *) name="$(office_project)" ;; esac
   TO="${owner_home}/${name}"
 fi
 case "${TO}" in /*) ;; *) die "--to takes an absolute folder" ;; esac
-# ASCII only: bbox.cmd reads MOVED-TO.txt in the console's code page, and a `!` is cmd's delayed expansion (L1)
+# ASCII only: dgo.cmd reads MOVED-TO.txt in the console's code page, and a `!` is cmd's delayed expansion (L1)
 printf '%s' "${TO}" | LC_ALL=C grep -q '^[A-Za-z0-9/._-]*$' \
   || die "--to takes letters, digits and / . _ - only: Windows reads this name back through cmd.exe"
-# a follow cycle under way would run `bbox run` from the OLD folder in the middle of the move
+# a follow cycle under way would run `dgo run` from the OLD folder in the middle of the move
 ! office follow-busy || die "a follow cycle is running (dgo-follow): move when it is done"
 # a copy an earlier move left (cut short, or failed its check) is set aside, never moved over, never reused (L3)
 if [ -f "${TO}/.dgo-home-move-partial" ] && [ "${DRY}" = 0 ]; then
@@ -153,7 +153,7 @@ fi
 if [ -e "${TO}" ] && [ -n "$(ls -A "${TO}" 2>/dev/null)" ]; then die "${TO} is not empty: the office never moves over something"; fi
 # an office that is not up here cannot be judged up there: the move's own run would fail on what already failed (M2)
 [ -n "${DGO_HOME_MOVE_DC:-}" ] || [ -n "$(office running)" ] \
-  || die "the office is not running from ${REPO_ROOT}: bring it up (bbox.cmd run) and move it then"
+  || die "the office is not running from ${REPO_ROOT}: bring it up (dgo.cmd run) and move it then"
 mkdir -p "${TO}"
 tkind="$(fs_of "${TO}")"
 ! slow_fs "${tkind}" || die "${TO} is on ${tkind}, which does not hold databases either — choose a folder on the distro's own disk"
@@ -200,7 +200,7 @@ restart_here() {
   say "${cr}the move stopped (above): the office starts again from ${REPO_ROOT}${c0}" || true
   if [ -n "${ran}" ]; then
     down="$(office start-these ${ran})"
-    [ -z "${down}" ] || say "${cr}these did not start again: ${down} — \`bbox.cmd run\` brings the whole office up${c0}" || true
+    [ -z "${down}" ] || say "${cr}these did not start again: ${down} — \`dgo.cmd run\` brings the whole office up${c0}" || true
   fi
   rm -rf "${TO}"                                  # TO was empty: only this move's partial copy is removed
   office timers start
@@ -236,14 +236,14 @@ rollback() {
   fi
   if DGO_DATA_HOLD=1 BBOX_DISK_ADMITTED=1 office run-in "${REPO_ROOT}"; then return 0; fi
   say "${cr}the office's run from ${REPO_ROOT} failed too: its containers start from it as they are${c0}" || true
-  ( cd "${REPO_ROOT}" && dcx up -d --no-build ) || say "${cr}they did not: \`bbox.cmd run\` from ${REPO_ROOT}${c0}" || true
+  ( cd "${REPO_ROOT}" && dcx up -d --no-build ) || say "${cr}they did not: \`dgo.cmd run\` from ${REPO_ROOT}${c0}" || true
   return 1
 }
 trap 'on_cut "a signal"' INT TERM HUP
 trap 'on_cut "an error"' ERR
 
 # ── 2. the office stopped: containers and volumes kept ─────────────────────────────────────────────
-# the follow timers first (a take's own `bbox run`, from the OLD folder): stopped, then asked again whether a cycle
+# the follow timers first (a take's own `dgo run`, from the OLD folder): stopped, then asked again whether a cycle
 # runs — one a timer started since the check above would race the copy. The new folder's run installs them for
 # itself, and a move that goes back starts them again (M7)
 office timers stop || true
@@ -324,7 +324,7 @@ office claude-memory "$(key "${REPO_ROOT}")" "$(key "${TO}")" "${TO}" || true
 
 # ── 6. the office, from the new folder ─────────────────────────────────────────────────────────────
 # every store stays on its volume in this run (DGO_DATA_HOLD): a run that goes back loses nothing, and the copy of the
-# stores into data/ is the next `bbox run`'s, with its own room check (H1, M3)
+# stores into data/ is the next `dgo run`'s, with its own room check (H1, M3)
 win="$(win_path "${TO}")"
 phase=running
 if ! DGO_DATA_HOLD=1 office run-in "${TO}"; then
@@ -338,9 +338,9 @@ if ! DGO_DATA_HOLD=1 office run-in "${TO}"; then
 fi
 
 # ── 7. only now: the old folder marked, the new one on the Desktop ─────────────────────────────────
-# the mark is what hands bbox.cmd (and bbox) to the new folder: written, read back, and when C: will not take it the
+# the mark is what hands dgo.cmd (and bbox) to the new folder: written, read back, and when C: will not take it the
 # office goes back to the old folder — a live office in the new one with the old one unmarked is two offices (H3)
-mark="$(printf '%s\n%s\nmoved %s by bbox home move (DGO-2019). This folder is the old copy: nothing runs from it, and it is\nyours to remove once the office runs well from the new one.\n' \
+mark="$(printf '%s\n%s\nmoved %s by dgo home move (DGO-2019). This folder is the old copy: nothing runs from it, and it is\nyours to remove once the office runs well from the new one.\n' \
   "${TO}" "${win}" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')")"
 phase=marking
 marked=""
@@ -361,7 +361,7 @@ if [ -z "${marked}" ]; then
   rollback; rc=$?
   office timers start
   [ "${rc}" != 2 ] || die "the office runs from ${TO}, healthy — the old folder's mark is half-written and C: would not let it go: when C: answers, write MOVED-TO.txt there (two lines: ${TO} and ${win}) or remove it"
-  die "the move stopped at its mark; the copy at ${TO} is kept — run \`bbox.cmd home move\` again when C: answers"
+  die "the move stopped at its mark; the copy at ${TO} is kept — run \`dgo.cmd home move\` again when C: answers"
 fi
 phase=done
 trap - INT TERM HUP ERR

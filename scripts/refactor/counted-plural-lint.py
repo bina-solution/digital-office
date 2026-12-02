@@ -75,7 +75,7 @@ SIZEY = r"[A-Za-z_$][\w.$\[\]()]*\.(?:length|size|count|total|n)\b"
 #: A COUNT WRAPPED FOR DISPLAY. The sync screen writes its number with its own formatter —
 #: `${he(r.count)} פריטים` — and the first version of this gate saw the bare `n` and not the wrapped
 #: one, so the three hints DGO-530 was opened about were the three it could not see (the parallel
-#: session caught that; the note is in .claude/from-azaria.md). `he`/`num`/`fmt` are this tree's names
+#: session caught that; the note is in context/private/agents/from-azaria.md). `he`/`num`/`fmt` are this tree's names
 #: for "the number as the office writes numbers".
 WRAPPED = r"(?:he|heNum|num|fmt|formatNumber|Number|toLocaleString)\s*\([^()]{1,60}\)"
 COUNT_BEFORE = re.compile(

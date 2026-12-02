@@ -382,7 +382,7 @@ public class EngineService extends Service {
     }
 
     /**
-     * The office in the machine up — bbox run's "up." on its console — measured from the machine's start
+     * The office in the machine up — dgo run's "up." on its console — measured from the machine's start
      * (timesFile's office-up), once, while the machine runs.
      */
     private void watchOffice(java.util.function.BooleanSupplier alive, long began) {

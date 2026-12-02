@@ -4,7 +4,7 @@ A CLIENT's office that runs its own Plane files them THERE (http://project-pln:8
 by its vault instance (MEET_PLANE_KEY_VAULT=plane_local_api_token-local — a name, never the key), even when a link
 publishes a herd office's Plane; the herd's own offices keep the herd's rule; an office with no Plane of its own
 gets no vault line; an address an operator wrote is never touched. The hook only rewrites the tree's .env (nothing
-else runs: no firewall, no docker), so it is run whole, as `bbox run` runs it.
+else runs: no firewall, no docker), so it is run whole, as `dgo run` runs it.
 Run: python3 apps/meet/test_plane_home.py   (needs bash; PyYAML is optional, as for the hook)
 """
 from __future__ import annotations

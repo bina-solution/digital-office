@@ -57,6 +57,11 @@ func Validate(repo string, cat *Catalog) ([]string, map[string][]string, error) 
 	var errs []string
 	provided := map[string][]string{}
 	claimedHosts, claimedModules := map[string][]any{}, map[string][]any{}
+	partsSpec := map[string]any{} // schema["properties"]["parts"]["items"]
+	if s, ok := props["parts"].(map[string]any); ok {
+		partsSpec, _ = s["items"].(map[string]any)
+	}
+	partOwners, partIDs := map[string][]string{}, []string(nil) // part id → the apps declaring it (DGO-2542)
 	for _, aid := range cat.Order {
 		a := cat.Apps[aid]
 		var keys []string
@@ -154,6 +159,22 @@ func Validate(repo string, cat *Catalog) ([]string, map[string][]string, error) 
 			}
 		}
 		checkOps(aid, a, opsSpec, &errs) // _check_ops (DGO-1244), where validate() calls it
+		// _check_parts (DGO-2542), right after it, and each part's id kept for the conflicts below
+		if err := checkParts(repo, aid, a, partsSpec, &errs); err != nil {
+			return nil, nil, err
+		}
+		if parts, isList := a.Raw["parts"].([]any); isList {
+			for _, x := range parts {
+				if p, isMap := x.(map[string]any); isMap {
+					if pid, isText := p["id"].(string); isText {
+						if _, seen := partOwners[pid]; !seen {
+							partIDs = append(partIDs, pid)
+						}
+						partOwners[pid] = append(partOwners[pid], aid)
+					}
+				}
+			}
+		}
 
 		if routing := a.Raw["routing"]; truthy(routing) { // `a.get("routing") or []`
 			items, ok := pyIter(routing)
@@ -250,6 +271,17 @@ func Validate(repo string, cat *Catalog) ([]string, map[string][]string, error) 
 				sort.Strings(ids)
 				errs = append(errs, fmt.Sprintf(c.line, pyval.Str(name), strings.Join(ids, ", ")))
 			}
+		}
+	}
+	// a part's id is a name the state gives it, as it gives an app's: one owner, and no app of that id (DGO-2542)
+	sort.Strings(partIDs) // sorted(part_owners.items()): ids are text
+	for _, pid := range partIDs {
+		owners := append([]string(nil), partOwners[pid]...)
+		sort.Strings(owners)
+		if _, isApp := cat.Apps[pid]; isApp {
+			errs = append(errs, fmt.Sprintf("part conflict: '%s' is a part of %s and an app's id — platform.state.yaml names both the same way", pid, strings.Join(owners, ", ")))
+		} else if len(owners) > 1 {
+			errs = append(errs, fmt.Sprintf("part conflict: '%s' is a part of %s — platform.state.yaml could not tell them apart", pid, strings.Join(owners, ", ")))
 		}
 	}
 	return errs, provided, nil

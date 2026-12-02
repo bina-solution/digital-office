@@ -1,5 +1,5 @@
 """domains.browser_session — the reference client for `browser_session.v1`
-(ai/context/browser-session-connection.md).
+(context/dgo/browser-session-connection.md).
 
 Why this file exists at all, in an app about domains
 ----------------------------------------------------

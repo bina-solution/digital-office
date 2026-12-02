@@ -10,7 +10,7 @@ DI_IN=domain-internic
 DI_API="${DOMAIN_INTERNIC_API:-}"
 if [ -z "${DI_API}" ] && [ -z "$(cn domain-internic)" ]; then
   if grep -Eq '^  domain-internic:[[:space:]]*\{[^}]*(state:[[:space:]]*enabled|enabled:[[:space:]]*true)' "${REPO_ROOT}/platform.state.yaml" 2>/dev/null; then
-    die "[domain-internic] the app is enabled on this office but its container is not running — ./bbox run domain-internic"
+    die "[domain-internic] the app is enabled on this office but its container is not running — ./dgo run domain-internic"
   fi
   DI_WHERE="$(python3 "${REPO_ROOT}/scripts/herd_home.py" domain-internic "$(read_env_value DGO_OFFICE_ID)")"
   DI_API="${DI_WHERE#* }"

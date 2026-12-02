@@ -489,17 +489,17 @@ prepare_profile
 #     /data/.sleeping exists, the CDP watchdog (§4g) stands down, and the reaper (reaper.py) has
 #     released its persistent CDP connection. Xvnc, fluxbox, websockify and cloakserve stay
 #     (~60 MB, no CPU). Wake = any client connecting to CDP — the Playwright MCP, group-manager,
-#     `bbox b42` — makes cloakserve launch Chrome again (its normal path), and
+#     `dgo b42` — makes cloakserve launch Chrome again (its normal path), and
 #     --restore-last-session (docker-compose.yml) brings the tabs back; a human opening /view is a
 #     websockify connection, seen here and woken the same way. Who decides "idle": the reaper (it
 #     sees every tab, every task and the activity markers) writes /data/.sleep-request; this loop
 #     decides on its own only when NO client is connected at all, so a dead reaper never means a
 #     browser that never sleeps.
 #
-#     Setting: /data/settings.json {"idle_sleep_s": N} — `bbox b42 sleep after N` — wins over
+#     Setting: /data/settings.json {"idle_sleep_s": N} — `dgo b42 sleep after N` — wins over
 #     BROWSER42_IDLE_SLEEP_S (.env, default 120); 0 = never. Markers under /data/.activity/:
 #     boot (this script), viewer (this loop, while /view is connected), agent (group-manager, every
-#     verb). `bbox b42 sleep now|wake|status` are the hands on it.
+#     verb). `dgo b42 sleep now|wake|status` are the hands on it.
 ACTIVITY_DIR=/data/.activity
 SLEEPING=/data/.sleeping
 SLEEP_REQUEST=/data/.sleep-request

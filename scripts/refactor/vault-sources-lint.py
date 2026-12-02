@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""vault-sources-lint — gate G112: every `ai/context` document is either published to the office's vault or
+"""vault-sources-lint — gate G112: every document of `context/dgo` and `context/private/docs` is either published to the office's vault or
 excluded BY NAME, with a reason.
 
     python3 scripts/refactor/vault-sources-lint.py [--json]
@@ -12,7 +12,7 @@ what an agent reads first in a session, so the two ways it goes wrong are both s
     draft nobody meant to publish.
 
 Neither is visible by reading the vault, so this gate makes the DECISION the thing that cannot be
-forgotten: a new `ai/context/*.md` fails here until it is either `notes:`-declared, `herd_docs:`-
+forgotten: a new `context/*.md` fails here until it is either `notes:`-declared, `herd_docs:`-
 declared, or `excluded:` with a `why`. A new file is therefore always seen by a person once, at the
 moment it is added, and never leaks by default.
 
@@ -33,10 +33,12 @@ except ImportError:                                  # the repo's other gates as
     sys.exit("PyYAML required")
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-CONTEXT = REPO / "ai" / "context"
+#: the two halves the context move (DGO-2683) split the old documents folder into: the DGO OS's own and the office's
+#: own. A path built of parts is one the move's rewrite cannot see: this one scanned an empty folder and said OK.
+CONTEXT = (REPO / "context" / "dgo", REPO / "context" / "private" / "docs")
 MANIFEST = REPO / "apps" / "obsidian" / "vault.yaml"
-#: The directories under ai/context that are scanned. A directory is scanned by its .md files, and a
-#: declaration may name the directory itself (`ai/context/research`), which covers everything in it.
+#: The directories under them that are scanned. A directory is scanned by its .md files, and a
+#: declaration may name the directory itself (`context/research`), which covers everything in it.
 SKIP_DIRS = {"archive"}
 
 
@@ -63,7 +65,7 @@ def patterns(man):
 
 
 def covered(rel, pats):
-    """Is `rel` (repo-relative, e.g. ai/context/dgo-herd.md) accounted for by one of `pats`?
+    """Is `rel` (repo-relative, e.g. context/private/docs/dgo-herd.md) accounted for by one of `pats`?
 
     A pattern matches its exact path, anything UNDER it (a directory), or a glob. Matching is on the
     repo-relative posix path, and a patterns list is read as "…and everything below", because that is
@@ -76,22 +78,23 @@ def covered(rel, pats):
     return None
 
 
-def documents(root=CONTEXT):
-    """Every .md under `root`, named the way the manifest names things: repo-relative when the tree
+def documents(roots=CONTEXT):
+    """Every .md under each of `roots`, named the way the manifest names things: repo-relative when the tree
     is the repository's own (the normal case, and the only form a human writes), absolute when a test
     points the gate at a temp tree — so the gate can be exercised without a repository."""
-    for p in sorted(root.rglob("*.md")):
-        rel = p.relative_to(root)
-        if any(part in SKIP_DIRS for part in rel.parts[:-1]):
-            continue
-        yield p.relative_to(REPO).as_posix() if p.is_relative_to(REPO) else p.as_posix()
+    for root in roots:
+        for p in sorted(root.rglob("*.md")):
+            rel = p.relative_to(root)
+            if any(part in SKIP_DIRS for part in rel.parts[:-1]):
+                continue
+            yield p.relative_to(REPO).as_posix() if p.is_relative_to(REPO) else p.as_posix()
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="every ai/context doc is published or excluded by name")
+    ap = argparse.ArgumentParser(description="every context document is published or excluded by name")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--manifest", default=str(MANIFEST))
-    ap.add_argument("--context", default=str(CONTEXT))
+    ap.add_argument("--context", action="append", help="a folder to scan (repeatable); the default is both of CONTEXT")
     args = ap.parse_args(argv)
 
     manifest = pathlib.Path(args.manifest)
@@ -105,13 +108,18 @@ def main(argv=None):
         return 1
 
     pats = patterns(man)
-    root = pathlib.Path(args.context)
+    roots = [pathlib.Path(c) for c in args.context] if args.context else list(CONTEXT)
     rows, missing = [], []
-    for rel in documents(root):
+    for rel in documents(roots):
         kind = covered(rel, pats)
         rows.append({"doc": rel, "accounted": kind})
         if not kind:
             missing.append(rel)
+
+    if not rows and not args.context:
+        print("FAIL  no document under " + ", ".join(r.relative_to(REPO).as_posix() for r in roots)
+              + " — a root that moved scans nothing, and nothing is no pass")
+        return 1
 
     # The other direction: a declaration that names a file nobody has is a stale promise.
     declared = []
@@ -126,7 +134,7 @@ def main(argv=None):
         print(json.dumps({"scanned": len(rows), "undeclared": missing,
                           "missing_sources": declared, "rows": rows}, indent=2, ensure_ascii=False))
     else:
-        where = root.relative_to(REPO).as_posix() if root.is_relative_to(REPO) else root.as_posix()
+        where = ", ".join(r.relative_to(REPO).as_posix() if r.is_relative_to(REPO) else r.as_posix() for r in roots)
         print(f"vault-sources-lint — scanned {len(rows)} document(s) under {where}")
         for rel in missing:
             print(f"  UNDECLARED {rel}")

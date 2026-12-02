@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: start [--by <who>] — ask for the device: it waits for the heat (under 80°C), then boots:  ./bbox android-emulator start
+#: start [--by <who>] — ask for the device: it waits for the heat (under 80°C), then boots:  ./dgo android-emulator start
 # The supervisor decides when (server/governor.py); this only asks. Who asked is on the status and on «כל מקביל».
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: busy — exit 0 and a line while this copy's Claude Desktop has sessions at work, exit 1 when it has none:  ./bbox bina-claude busy
+#: busy — exit 0 and a line while this copy's Claude Desktop has sessions at work, exit 1 when it has none:  ./dgo bina-claude busy
 # The contract of every app's hooks/busy (Meet's: a call in progress). The office asks it before it recreates the app
 # (app.json "recreate": "when-idle", lib.sh compose_when_idle_up; DGO-2129). Every agent session runs in the desktop's
 # container, and a recreate cuts them mid-work: the HP's follow did, on 2026-11-19 at 18:39Z. The count is the desktop's
@@ -15,7 +15,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 . "${REPO_ROOT}/scripts/lib.sh" || { echo "scripts/lib.sh cannot be read, so it is taken as at work"; exit 0; }
 case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
 DN="$(read_env_value DEPLOYMENT_NAME)"; DN="${DN:-bina-deployment}"
-APP="${DGO_INSTANCE_ID:-bina-claude}"            # this copy (bbox sets DGO_INSTANCE_ID for an instance, DGO-1920)
+APP="${DGO_INSTANCE_ID:-bina-claude}"            # this copy (dgo sets DGO_INSTANCE_ID for an instance, DGO-1920)
 DESK="${APP}-desktop-${DN}"
 TO="$(timeout_bin)"
 # The desktop as compose labels it in this office's project, whatever its name: a name rebuilt from .env that misses

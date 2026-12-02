@@ -31,7 +31,7 @@
   # consumers: DERIVED from each app\'s connections[] (see catalog()) — do not author
   now: "plain env -> redis (written into a config file only redis reads at start, never on a command
         line: DGO-1654); ALSO reseeded into n8n cred 'Redis Local Account'
-        (BoJE1odVZ6MBcpax) by blueprint credential_overrides on bbox n8n push; authentik and
+        (BoJE1odVZ6MBcpax) by blueprint credential_overrides on dgo n8n push; authentik and
         any-concurrency read it from env directly."
   probe: {type: redis, host: redis, port: 6379}
   wizard: "auto-mint"
@@ -126,7 +126,7 @@
   env: BROWSER42_STATE_PASSPHRASE
   # consumers: DERIVED from each app\'s connections[] (see catalog()) — do not author
   optional: true
-  now: "per-host env; encrypts/decrypts `bbox b42 dump/load` tarballs of the Chromium profile
+  now: "per-host env; encrypts/decrypts `dgo b42 dump/load` tarballs of the Chromium profile
         (Google logins live in there — this is a de-facto credential store today)"
   probe: {type: present}
   wizard: "set once; used by onboarding to restore browser logins"

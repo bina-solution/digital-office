@@ -30,7 +30,7 @@ STATE_DIR="${N8N_DIR}/.credentials-state"
 BLUEPRINT="${N8N_DIR}/blueprint.yml"
 log() { echo "[n8n-push] $*"; }
 
-# Scope: `bbox n8n <app> push` (or --app <id>) pushes ONE app's declared blueprint instead of all.
+# Scope: `dgo n8n <app> push` (or --app <id>) pushes ONE app's declared blueprint instead of all.
 # Everything else the hook does is instance-global (owner, credentials, activation, restart) and
 # still runs — scoping narrows WHICH workflows are staged, not whether the instance is made sane.
 APP_SCOPE=""
@@ -42,8 +42,8 @@ while [ "$#" -gt 0 ]; do
     --app=*) APP_SCOPE="${1#--app=}"; shift ;;
     # the credentials alone (DGO-1015): re-seed the env-managed credentials from .env (step 1.5) and stop — no
     # schema, no workflow, no activation, NO RESTART; a credential that does not take fails the run (exit 3), so
-    # a key rotation that changed .env knows whether n8n holds the new value. The door: `bbox n8n push all
-    # --reseed-only` (a scoped `bbox n8n push <app>` goes to push-app, which has no such mode)
+    # a key rotation that changed .env knows whether n8n holds the new value. The door: `dgo n8n push all
+    # --reseed-only` (a scoped `dgo n8n push <app>` goes to push-app, which has no such mode)
     --reseed-only) RESEED_ONLY=1; shift ;;
     # a near-miss of it is refused, never run as the FULL push (which restarts the whole stack) the caller avoided
     *[Rr][Ee][Ss][Ee][Ee][Dd]*|*[Rr][Ee]-[Ss][Ee][Ee][Dd]*)    # any spelling, any case, an em-dash: never a full push
@@ -89,7 +89,7 @@ elif not w and isinstance(e, dict) and (str(e.get("state") or "").strip().lower(
       *)
         echo "Error: '${APP_SCOPE}' is disabled in platform.state.yaml — its workflows are not part of" >&2
         echo "       this office, and pushing them would create and activate them in the live n8n." >&2
-        echo "       Enable it first (./bbox apps enable ${APP_SCOPE}), or push the app that can hold them." >&2 ;;
+        echo "       Enable it first (./dgo apps enable ${APP_SCOPE}), or push the app that can hold them." >&2 ;;
     esac
     exit 1
   fi
@@ -120,8 +120,8 @@ esac
 # processLock01 (Redis INCR + TTL, ~1,700 calls/day) is the right tool for locking BETWEEN n8n
 # workflow executions — it exists inside n8n, is reachable only from n8n nodes, and its TTL model
 # fits short-lived in-workflow criticial sections. This lock is needed BEFORE n8n can be assumed to
-# be up at all (a push can run against a stack that just crashed, or during `bbox reset`), and needs
-# to serialize processes that may not be n8n workflows (a human's `bbox n8n push`, onboarding's
+# be up at all (a push can run against a stack that just crashed, or during `dgo reset`), and needs
+# to serialize processes that may not be n8n workflows (a human's `dgo n8n push`, onboarding's
 # automatic push, an agent-runner job, CI). A shell-level lock on the one thing every caller shares —
 # this checkout's filesystem — has no such dependency. `flock` specifically (not a hand-rolled PID
 # file) because its lock is held by an open file descriptor, not a value on disk: the kernel releases
@@ -173,13 +173,15 @@ _push_record() {
   printf '%s  finished=%s(UTC) exit=%s  %s\n' \
     "$(cat "${LOCK_META}" 2>/dev/null | tr -d '\n')" "$(date -u +%FT%TZ)" "${rc}" \
     "$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo 'no-git')" \
-    >> "${PUSH_LOG}" 2>/dev/null
+    >> "${PUSH_LOG}" 2>/dev/null || true   # a record that cannot be written never changes the push's own exit (C8,
+  # 2026-11-28: the log was root's 0644 since 11-03, and under `set -e` its failed append turned a good re-seed by the
+  # office's user into exit 1 — the secrets rotation refused on it)
   rm -f "${LOCK_META}"
   return "${rc}"
 }
 trap _push_record EXIT
 
-# ── Loud downtime notice — `bbox n8n push` restarts the WHOLE stack (n8n + workers + task-runners),
+# ── Loud downtime notice — `dgo n8n push` restarts the WHOLE stack (n8n + workers + task-runners),
 #    which takes authentik's forward-auth down with it for the duration. Anyone hitting a protected
 #    console/UI during that window sees a raw, unexplained `HTTP ERROR 500` — this exists so nobody
 #    is surprised by that. ──
@@ -196,10 +198,10 @@ fi
 
 log "Container: ${N8N_CONTAINER}"
 docker ps --format '{{.Names}}' | grep -Fxq "${N8N_CONTAINER}" || { echo "Error: '${N8N_CONTAINER}' not running." >&2; exit 1; }
-[ -f "${BLUEPRINT}" ] || { echo "Error: ${BLUEPRINT} not found. Run ./bbox n8n pull all first." >&2; exit 1; }
+[ -f "${BLUEPRINT}" ] || { echo "Error: ${BLUEPRINT} not found. Run ./dgo n8n pull all first." >&2; exit 1; }
 
 # ── platform schema (01_platform.sql) — applied here, not in a separate onboard hook, so ANY path ──
-#    that restores the blueprint (bbox n8n push, app-management's _blueprint_apply, reconcile_once)
+#    that restores the blueprint (dgo n8n push, app-management's _blueprint_apply, reconcile_once)
 #    guarantees the schema other apps build on exists first. Instance-global like everything else
 #    below this point — unaffected by --app scoping.
 #
@@ -279,7 +281,7 @@ fi
 # `encryption_key_fingerprint` is the fingerprint of the key the TEMPLATE ships (.env.ex). A value
 # committed to git can describe exactly one deployment, so every office whose .env was generated —
 # every fresh install, and this one — read as a mismatch; and because this instance holds 24
-# credentials, that mismatch was FATAL: `bbox n8n push all` refused outright, 0 workflows, and
+# credentials, that mismatch was FATAL: `dgo n8n push all` refused outright, 0 workflows, and
 # ci-verify's push check failed twice and took the whole verification down with it (measured
 # 2026-10-09). The fact that decides whether a push is safe is whether the RUNNING instance matches
 # the key the stack will BOOT with (.env): if it does, the next boot decrypts what is stored, and the
@@ -298,7 +300,7 @@ if [ -n "${FP_WANT}" ] && [ "${FP_WANT}" != "${FP_HAVE}" ]; then
   # this way — `ci-env.sh` mints throwaway secrets, so its key never matches the blueprint — and
   # making the mismatch unconditionally fatal took CI down with `n8n-push failed (after retries)`,
   # 0 workflows and 0 credentials. Measured, not theorised, in both directions.
-  _cred_rows="$(docker exec -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG_CONTAINER}"                   psql -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc                   'select count(*) from credentials_entity;' 2>/dev/null | tr -d ' 
+  _cred_rows="$(docker exec -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG_CONTAINER}"                   psql -h 127.0.0.1 -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc                   'select count(*) from credentials_entity;' 2>/dev/null | tr -d ' 
 ')"
   if [ -n "${_cred_rows}" ] && [ "${_cred_rows}" -gt 0 ] 2>/dev/null; then
     cat >&2 <<EOF
@@ -313,9 +315,9 @@ if [ -n "${FP_WANT}" ] && [ "${FP_WANT}" != "${FP_HAVE}" ]; then
   Fix: the key in .env must be the key this instance is holding, or the next boot cannot decrypt what
   is stored. Put the instance's key back into .env, then recreate n8n:
 
-      ./bbox reset --force && ./bbox run
+      ./dgo reset --force && ./dgo run
 
-  If you rotated the key deliberately, re-capture the blueprint instead: ./bbox n8n pull
+  If you rotated the key deliberately, re-capture the blueprint instead: ./dgo n8n pull
 EOF
     exit 1
   fi
@@ -355,12 +357,12 @@ case "${NEEDS_SETUP}" in
         log "  ⚠ WARNING: owner STILL not set after bootstrap — instance is UNUSABLE. Check n8n logs / N8N_OWNER_* password policy."
       fi
     else
-      log "  ⚠ WARNING: no owner and N8N_OWNER_EMAIL/PASSWORD not set in .env — instance will be UNUSABLE. Set them and re-run 'bbox n8n push'."
+      log "  ⚠ WARNING: no owner and N8N_OWNER_EMAIL/PASSWORD not set in .env — instance will be UNUSABLE. Set them and re-run 'dgo n8n push'."
     fi ;;
   no)
     log "Owner already exists — skipping bootstrap." ;;
   *)
-    log "  ⚠ WARNING: could not determine owner state (n8n /rest/settings unreachable) — bootstrap NOT attempted. Check 'bbox status' and n8n logs, then re-run." ;;
+    log "  ⚠ WARNING: could not determine owner state (n8n /rest/settings unreachable) — bootstrap NOT attempted. Check 'dgo status' and n8n logs, then re-run." ;;
 esac
 
 # ── 0.5) Community node packages — BAKED into the image (apps/n8n/Dockerfile) and loaded from
@@ -393,7 +395,7 @@ CSRC="${CRED_DIR}"
 if ls "${STATE_DIR}"/*.json >/dev/null 2>&1; then CSRC="${STATE_DIR}"; log "Using local credential-state cache (full blobs) for import."; fi
 if ls "${CSRC}"/*.json >/dev/null 2>&1; then
   EXISTING_IDS="$(docker exec -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG_CONTAINER}" \
-    psql -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc 'select id from credentials_entity;' \
+    psql -h 127.0.0.1 -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc 'select id from credentials_entity;' \
     2>/dev/null | tr -d '\r' | sed '/^$/d' || true)"
   NEWLIST=""; skip=0
   for f in "${CSRC}"/*.json; do
@@ -437,7 +439,7 @@ fi
 # `6mfcsdRaqQ4IdQ8Y` (ai-studio-bs-extraction) and `Balance Sheet Extractor - v2- person06` failed
 # 100% with "Forbidden - perhaps check your credentials?" from its Gemini node. `BmKlKWiEeZAxNWyi`
 # (Chat Auth) was blanked the same way by CHAT_AUTH_USER/PASS being absent from `.env` entirely.
-# This step is INSTANCE-GLOBAL — `bbox n8n <app> push` narrows only which WORKFLOWS are staged —
+# This step is INSTANCE-GLOBAL — `dgo n8n <app> push` narrows only which WORKFLOWS are staged —
 # so a scoped push of one app blanked an unrelated app's credential. Three more overrides
 # (Priority Production, priority test, Document AI Connection) reference empty vars and were
 # only spared because they were never populated.
@@ -515,7 +517,7 @@ fi
 
 # ── 2) Workflows (upsert) + 3) re-activate the active ones (publish:workflow) — single in-container pass ──
 # Blueprints are code. This guard demanded *.json — the one thing 52b32aa4 ("96 workflows as
-# *.workflow.ts, JSON era removed") deleted — so `bbox n8n push all` aborted here on every
+# *.workflow.ts, JSON era removed") deleted — so `dgo n8n push all` aborted here on every
 # invocation with "no workflows/ in blueprint", roughly twenty lines ABOVE the loop that compiles
 # .workflow.ts into JSON and would have satisfied it: a precondition checking the pre-migration
 # layout, ahead of the code that handles the post-migration one.
@@ -539,7 +541,7 @@ rm -rf "${STAGE_DIR}" && mkdir -p "${STAGE_DIR}"
 # its own manifest (`blueprints.n8n`), and the compiler resolves them. The old
 # `apps/*/blueprint/n8n` glob could not respect platform.state.yaml enablement, could not tell an
 # app's dir from a stray one, and made this layer-2 hook enumerate layer-3 paths by hand.
-# APP_SCOPE (set by `bbox n8n <app> push`) narrows the push to one app; empty = every app — the apps
+# APP_SCOPE (set by `dgo n8n <app> push`) narrows the push to one app; empty = every app — the apps
 # whose workflows this office holds, as the compiler lists them. A scope this office has switched off was
 # refused at the top, before anything ran.
 # tr -d '\r': python on Windows prints CRLF, and a trailing CR makes every path glob miss
@@ -556,7 +558,7 @@ WRAP="${N8N_DIR}/tooling/wrap.mjs"
 while IFS="$(printf '\t')" read -r _aid _rel; do
   [ -n "${_rel}" ] || continue
   _dir="${REPO_ROOT}/${_rel}"
-  # Blueprints are CODE (.workflow.ts — see ai/context/n8n-as-code-migration.md): compile them to
+  # Blueprints are CODE (.workflow.ts — see context/dgo/n8n-as-code-migration.md): compile them to
   # import JSON through wrap.mjs (the lossless graft lives there). Plain *.json alongside is still
   # staged as-is so a mid-migration or hand-dropped file cannot silently vanish.
   _src="${_dir}"
@@ -659,7 +661,7 @@ if [ -n "${_tags_sql}" ]; then
   # sends whoever reads it looking at the import instead of at this. Fail at the cause, and print
   # what psql actually said rather than swallowing it.
   if _tags_err="$(docker exec -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG_CONTAINER}" \
-                    psql -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" \
+                    psql -h 127.0.0.1 -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" \
                     -q -v ON_ERROR_STOP=1 -c "${_tags_sql}" 2>&1)"; then
     log "  tags ready"
   else
@@ -695,7 +697,7 @@ rm -rf "${STAGE_DIR}"
 # and this exact pair has already drifted twice.
 substitute_sentry_dsn() {
   local file="errorHandler01.json" dsn key proj ingest
-  # This workflow belongs to the n8n app's own blueprint. A scoped push (`bbox n8n <app> push`)
+  # This workflow belongs to the n8n app's own blueprint. A scoped push (`dgo n8n <app> push`)
   # stages only that app's files, so it is legitimately absent — skip instead of dying, or the
   # scoped push aborts before importing anything.
   docker exec "${N8N_CONTAINER}" test -f "/tmp/n8n-push-wf/${file}" 2>/dev/null || {
@@ -731,7 +733,7 @@ substitute_sentry_dsn
 # this function is the only thing that ever turns it back on.
 gate_telegram_notifier() {
   local file="errorHandler01.json" want tok reason=""
-  # Same scoping rule as substitute_sentry_dsn: a scoped `bbox n8n <app> push` may legitimately not
+  # Same scoping rule as substitute_sentry_dsn: a scoped `dgo n8n <app> push` may legitimately not
   # stage this platform-base file — skip rather than die.
   docker exec "${N8N_CONTAINER}" test -f "/tmp/n8n-push-wf/${file}" 2>/dev/null || {
     log "telegram-gate: ${file} not in this push's scope — skipping"; return; }
@@ -890,7 +892,7 @@ docker exec "${N8N_CONTAINER}" n8n import:workflow --separate --input=/tmp/n8n-p
 # is worse than one that fails, because everything downstream then tests a system nobody described.
 if [ -z "${APP_SCOPE:-}" ]; then          # a scoped push only ever stages one app's workflows
   _have=$(docker exec -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG_CONTAINER}" \
-            psql -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc \
+            psql -h 127.0.0.1 -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc \
             'select count(*) from workflow_entity;' 2>/dev/null | tr -d ' \r')
   if [ -n "${_have}" ] && [ "${_have}" -lt "${STAGED_N:-0}" ] 2>/dev/null; then
     echo "[n8n-push] FATAL: staged ${STAGED_N} workflow(s) but n8n holds ${_have}." >&2
@@ -914,7 +916,7 @@ log "Re-activating + PUBLISHING active workflows (bulk; triggers register on res
 # activeVersionId = the current versionId (verified: no workflow_published_version row
 # needed), so we set both in one UPDATE. This is what `publish:workflow` does per-id,
 # but ~61 CLI boots (~286s) collapse to 1 node read + 1 SQL (seconds).
-# Terminology + why both fields: ai/context/archive/indox-pre-2026-09/workflow-state-sync.md
+# Terminology + why both fields: context/private/docs/archive/indox-pre-2026-09/workflow-state-sync.md
 # Bug that motivated this: issues/n8n-active-state-publish.yaml
 ACTIVE_IDS="$(docker exec "${N8N_CONTAINER}" node -e '
   const fs=require("fs"),p=require("path"),d="/tmp/n8n-push-wf",o=new Set();
@@ -926,7 +928,7 @@ ACTIVE_IDS="$(docker exec "${N8N_CONTAINER}" node -e '
 if [ -n "${ACTIVE_IDS}" ]; then
   N_ACTIVE="$(printf '%s' "${ACTIVE_IDS}" | tr ',' '\n' | grep -c .)"
   if docker exec -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG_CONTAINER}" \
-       psql -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc \
+       psql -h 127.0.0.1 -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc \
        "UPDATE workflow_entity SET active=true, \"activeVersionId\"=\"versionId\" WHERE id IN (${ACTIVE_IDS});" >/dev/null 2>&1; then
     log "  WF_RESULT activated+published=${N_ACTIVE} (bulk SQL: active + activeVersionId)"
   else
@@ -975,7 +977,7 @@ EH_ID="${INDOX_ERROR_HANDLER_ID:-errorHandler01}"
 RETIRED_IDS="$(awk '!/^[[:space:]]*#/ && NF {printf "%s\047%s\047", (n++ ? "," : ""), $1}' \
                  "${N8N_DIR}/retired-workflows.txt" 2>/dev/null || true)"
 if WIRED="$(docker exec -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG_CONTAINER}" \
-     psql -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc \
+     psql -h 127.0.0.1 -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc \
      "WITH u AS (UPDATE workflow_entity
         SET settings = jsonb_set(coalesce(settings::jsonb,'{}'::jsonb),'{errorWorkflow}',to_jsonb('${EH_ID}'::text))::json
       WHERE active=true
@@ -1000,9 +1002,15 @@ dcx restart n8n >/dev/null 2>&1 || true
 # Workers too: CLI import + bulk SQL bypass the Redis pubsub reload events, so long-running
 # workers keep serving a stale in-memory copy (workflow settings like saveDataSuccessExecution
 # silently ignored until worker restart).
-dcx restart n8n-worker-1 n8n-worker-2 >/dev/null 2>&1 || true
+# Only the ones this office compiles: compose restarts none of the names if one is not in the project, and the
+# second worker is a part a new office does not run (DGO-2542) — and none named is no restart at all (a compose
+# verb given no service acts on every service of the office).
+_workers="$(compiled_services n8n-worker-1 n8n-worker-2)"
+# shellcheck disable=SC2086
+[ -z "${_workers}" ] || dcx restart ${_workers} >/dev/null 2>&1 || true
 dcx restart n8n-task-runners n8n-worker-1-runners >/dev/null 2>&1 || true
-dcx restart n8n-worker-2-runners >/dev/null 2>&1 || true
+# shellcheck disable=SC2046
+[ -z "$(compiled_services n8n-worker-2-runners)" ] || dcx restart n8n-worker-2-runners >/dev/null 2>&1 || true
 # The restart kills in-flight action chains, whose doc_step locks would otherwise freeze
 # their docs for the full TTL (kills never fire the error workflow) — sweep them now.
 RP="$(grep -E '^REDIS_PASSWORD=' "${REPO_ROOT}/.env" | cut -d= -f2- || true)"

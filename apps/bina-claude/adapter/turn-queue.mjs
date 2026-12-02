@@ -55,7 +55,11 @@ export const backoff = (tries) => Math.min(60000, 3000 * 2 ** Math.max(0, tries 
 // turns wait at the cap, or none of them can start. The first item that is ready and not backed off goes — never ahead
 // of an earlier one for its own session — so one item never holds the others behind it, and one session's messages
 // keep their order. Nothing is read before the first use: importing the adapter touches no file.
-export function createTurnQueue({ file, cap, active, start, retryable = () => false, owners = () => false,
+// `held(error)`: the refusal was only another drive of this same adapter holding the hand — it pressed nothing and
+// ends by itself, so the item is neither backed off nor counted; the next look tries again (the adapter also looks the
+// moment a drive ends). Backed off, such an item lost every race to the senders that reach the hand directly: msg 2243's
+// test waited eight tries (minutes) behind back-to-back drives.
+export function createTurnQueue({ file, cap, active, start, retryable = () => false, owners = () => false, held = () => false,
                                   failed = () => {}, ready = () => true, blocked = () => {}, log = console.error,
                                   every = 3000, now = () => Date.now() }) {
   let items = null;            // read from disk on first use
@@ -146,13 +150,17 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
     return null;
   };
   // What the line gave up on, by the target it was for (a session, or a promise it never started) and its qid.
-  function noteFailed(target, qid, code, maybe) {
+  // `typed`: the words a promise's start typed, kept with its failure (a day, like the line's own words): a start that
+  // may have been delivered can still be matched to the session it made after the adapter restarts (msg 2177)
+  function noteFailed(target, qid, code, maybe, typed) {
     load();
-    gone.push({ target, qid, code, maybe: !!maybe, at: now() });
+    gone.push({ target, qid, code, maybe: !!maybe, at: now(), ...(typeof typed === "string" && maybe ? { typed } : {}) });
     prune();
     trySave();
   }
   const failedFor = (target) => { load(); const t = now(); return gone.filter((x) => x.target === target && t - x.at < DAY).map(({ qid, code, maybe, at }) => ({ qid, code, maybe, at })); };
+  // the words a promise's start typed, when it may have been delivered (never part of what a reader is told)
+  const typedFor = (target) => { load(); const t = now(); const x = gone.find((g) => g.target === target && g.maybe && typeof g.typed === "string" && t - g.at < DAY); return x ? x.typed : null; };
   // What could start now, in order: an item ready and not backed off, and never ahead of an earlier one for its own
   // session (or promise) — one session's messages go in the order they came. One backed off, or one whose session is
   // in its own turn, lets the others pass — and a newcomer too.
@@ -191,7 +199,9 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
         log(`[bina-claude] started from the line: ${head.kind} ${head.target}; ${items.length} waiting`);
         return out;
       } catch (e) {
-        if (retryable(e) && owners(e) && (head.ownerTries || 0) + 1 >= OWNER_TRIES) {
+        if (retryable(e) && held(e)) {
+          delete head.sent;                              // as it was: first in its session's order, ready at once
+        } else if (retryable(e) && owners(e) && (head.ownerTries || 0) + 1 >= OWNER_TRIES) {
           items = items.filter((x) => x.qid !== head.qid);
           log(`[bina-claude] ${head.kind} ${head.target}: the owner works in the app (${e.code}) — given up after ${OWNER_TRIES} such refusals, nothing was sent`);
           report(head, e.code, `given up after ${OWNER_TRIES} refusals for the owner's own work — nothing was sent: ${e.message}`);
@@ -215,7 +225,7 @@ export function createTurnQueue({ file, cap, active, start, retryable = () => fa
   }
 
   return {
-    enqueue, place, placeOf, count, qids, keep, keptOf, promiseOf, noteFailed, failedFor, allows, tick,
+    enqueue, place, placeOf, count, qids, keep, keptOf, promiseOf, noteFailed, failedFor, typedFor, allows, tick,
     length: () => load().length,
     // always, even with no cap: a line kept on disk under an earlier cap still starts
     start() {

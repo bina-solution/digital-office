@@ -9,7 +9,7 @@
 #
 # WHY NOT A DOOR INSIDE A CONTAINER. A container reaches its host only by escaping it: `privileged`,
 # `pid: host` + nsenter, or the engine socket. The owner's security standard says «never use privileged,
-# and never mount the Docker socket» (ai/context/dgo-security-session.md :262, gate G84). The door to a
+# and never mount the Docker socket» (context/private/docs/dgo-security-session.md :262, gate G84). The door to a
 # host is a daemon ON the host, and the vetted one for exactly this is sshd. So the app declares it.
 #
 # WHAT IT DOES (Linux, as root or with passwordless sudo, on the machine that owns the engine network's gateway):
@@ -23,7 +23,7 @@
 #     the network moved; then the new file replaces the old by rename, and only if every other line survived. A line
 #     the owner approved by hand is left exactly as it is.
 #   * Anything it cannot read (the network's subnets, the key, the file) → it changes nothing and says so.
-# Run by the app's own onboard hook on every `bbox run`; `bbox computers door status` says where it stands.
+# Run by the app's own onboard hook on every `dgo run`; `dgo computers door status` says where it stands.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${REPO_ROOT:-$(cd "${SCRIPT_DIR}/../../.." && pwd)}"
@@ -32,10 +32,10 @@ LOG_TAG=computers
 export LC_ALL=C                   # authorized_keys is bytes: no line is ever dropped for not being UTF-8
 
 MODE="${1:-install}"
-case "${MODE}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; install|status) ;; *) die "usage: bbox computers door [status]" ;; esac
+case "${MODE}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; install|status) ;; *) die "usage: dgo computers door [status]" ;; esac
 DROPIN="${DOOR_SSHD_DROPIN:-/etc/ssh/sshd_config.d/10-dgo-computers.conf}"
 LUSER="$(read_env COMPUTERS_LOCAL_USER)"; LUSER="${LUSER:-root}"
-NETWORK="$(read_env COMPUTERS_NETWORK)"; NETWORK="${NETWORK:-traefik-network}"
+NETWORK="$(read_env COMPUTERS_NETWORK)"; NETWORK="${NETWORK:-$(shared_network)}"   # the office's own name (DGO-2368)
 TAG="computers-office:${DN}"
 sudo=""
 
@@ -61,7 +61,7 @@ dropin_text() {   # the one sshd file this hook owns
   printf '%s\n' \
     "# Written by apps/computers/hooks/door (r030-202). This machine had no sshd; this is the computers app's" \
     "# door to it: keys only, from the engine's network (${NETWORK}) and this machine itself. Rewritten by every" \
-    "# \`bbox run\` from the network's subnets — edit the hook, not this file." \
+    "# \`dgo run\` from the network's subnets — edit the hook, not this file." \
     'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin prohibit-password' \
     "AllowUsers ${allow}"
 }
@@ -108,7 +108,7 @@ ensure_sshd() {
            || { ${sudo} apt-get update -q >/dev/null 2>&1 && ${sudo} env DEBIAN_FRONTEND=noninteractive apt-get install -y -q openssh-server >/dev/null 2>&1; }; }; then
       if [ -z "$(sshd_bin)" ]; then
         ${sudo} rm -f "${DROPIN}"   # nothing installed: no drop-in either, so the next run tries the install again
-        say "${cy}openssh-server did not install (apt-get; the next bbox run tries again) — the computers app cannot reach this machine yet${c0}"
+        say "${cy}openssh-server did not install (apt-get; the next dgo run tries again) — the computers app cannot reach this machine yet${c0}"
         return 1
       fi
       # apt failed AFTER unpacking sshd (another package's error, :22 taken): the drop-in stays, and the checks below
@@ -134,7 +134,7 @@ ensure_sshd() {
 ensure_key() {
   local pub kind body home ak from n line cur ours keep tmp
   pub="$(office_pub)"; kind="$(printf '%s' "${pub}" | cut -d' ' -f1)"; body="$(printf '%s' "${pub}" | cut -d' ' -f2)"
-  [ -n "${body}" ] || { say "the office key is not minted yet (computers not up) — the next bbox run authorizes it"; return 0; }
+  [ -n "${body}" ] || { say "the office key is not minted yet (computers not up) — the next dgo run authorizes it"; return 0; }
   home="$(home_of "${LUSER}")"; [ -n "${home}" ] || { say "${cy}no user ${LUSER} on this machine (COMPUTERS_LOCAL_USER)${c0}"; return 1; }
   ak="${home}/.ssh/authorized_keys"
   from="127.0.0.1,::1"; for n in $(subnets); do from="${from},${n}"; done
@@ -178,7 +178,7 @@ status() {
   say "engine network ${NETWORK}: $(subnets | tr '\n' ' ')"
 }
 
-[ "$(uname -s)" = Linux ] || { say "door: Linux only (on a Mac, bbox runs inside its engine's Linux guest)"; exit 0; }
+[ "$(uname -s)" = Linux ] || { say "door: Linux only (on a Mac, dgo runs inside its engine's Linux guest)"; exit 0; }
 if [ "$(id -u)" != 0 ]; then
   if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then sudo="sudo -n"
   elif [ "${MODE}" = install ]; then

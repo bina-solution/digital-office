@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # client-apps.sh — a client's OWN apps onto its office, from the client's private repository (DGO-1819).
 #
-#     ./bbox client-apps pull [--dry-run] [--no-run]   fetch it, place each app under apps/, then `bbox run`
-#     ./bbox client-apps status                         what is declared, what is placed, what differs
+#     ./dgo client-apps pull [--dry-run] [--no-run]   fetch it, place each app under apps/, then `dgo run`
+#     ./dgo client-apps status                         what is declared, what is placed, what differs
 #
 # WHY. A client's office takes code only from the public release, and the public release holds the apps built for a
 # client back (scripts/release/public/exclude.txt) — so they had no way onto the office they were built for (issues/
@@ -23,11 +23,11 @@
 # .git/info/client-apps). Enabling an app stays the office's decision (the apps screen, platform.state.yaml).
 #
 # THE CLIENT'S OWN DOCUMENTS (DGO-1873). The repository's context/ tree holds the client's model maps, requirements
-# and research at the paths they have in the company tree — context/ai/context/exampleu/… is placed at
-# ai/context/exampleu/… — so an app's AGENT.md that names them finds them on the client's office too. Only under
+# and research at the paths they have in the company tree — context/context/private/docs/exampleu/… is placed at
+# context/private/docs/exampleu/… — so an app's AGENT.md that names them finds them on the client's office too. Only under
 # CONTEXT_ROOTS (documents: never code, never .env), only plain files, never over a file the public tree tracks or one
 # this script did not place; each placed file is named in the same exclude block, and one the repository drops is
-# removed (the record is .git/info/client-apps.d/_context.files). Documents change no service: no `bbox run` for them.
+# removed (the record is .git/info/client-apps.d/_context.files). Documents change no service: no `dgo run` for them.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="${REPO_ROOT:-$(cd "${HERE}/.." && pwd -P)}"
@@ -42,7 +42,7 @@ PLACED="${GITDIR}/info/client-apps"                    # the ids this placed, on
 MANIFESTS="${GITDIR}/info/client-apps.d"                # per id: the repository's files this placed (<id>.files)
 BEGIN="# client-apps begin (scripts/client-apps.sh) — local to this office, never committed"
 END="# client-apps end"
-CONTEXT_ROOTS="ai/context/ research_notes/"            # where a client's documents may be placed — nowhere else
+CONTEXT_ROOTS="context/private/docs/ context/private/research/"   # where a client's documents may be placed — nowhere else
 CTX_FILES="${MANIFESTS}/_context.files"                # the context paths this placed, one a line («_» is no app id)
 
 repo="$(read_env_value DGO_CLIENT_APPS_REPO)"
@@ -305,14 +305,14 @@ pull() {
   printf '%s\n' "${keep[@]+"${keep[@]}"}" | atomic_write "${PLACED}" \
     || { echo "client-apps: could not write ${PLACED}" >&2; return 1; }
   if [ "${ctxfail}" = 1 ]; then
-    [ "${changed}" = 1 ] && [ "${run}" = 1 ] && { echo "client-apps: the apps changed — bbox run"; "${REPO_ROOT}/bbox" run; }
+    [ "${changed}" = 1 ] && [ "${run}" = 1 ] && { echo "client-apps: the apps changed — dgo run"; "${REPO_ROOT}/dgo" run; }
     echo "client-apps: the documents were NOT placed (above) — the apps were" >&2; return 1
   fi
   if [ "${changed}" = 1 ] && [ "${run}" = 1 ]; then
-    echo "client-apps: the apps changed — bbox run"
-    "${REPO_ROOT}/bbox" run
+    echo "client-apps: the apps changed — dgo run"
+    "${REPO_ROOT}/dgo" run
   else
-    echo "client-apps: $([ "${changed}" = 1 ] && echo "placed (--no-run: bbox run when ready)" || { [ "${nctx}" = 0 ] && echo "nothing changed" || echo "the apps did not change"; })"
+    echo "client-apps: $([ "${changed}" = 1 ] && echo "placed (--no-run: dgo run when ready)" || { [ "${nctx}" = 0 ] && echo "nothing changed" || echo "the apps did not change"; })"
   fi
 }
 

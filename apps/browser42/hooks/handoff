@@ -2,7 +2,7 @@
 #: handoff <slug> [--done | --failed <sentence>] | --list — the ONE address for a person, and the end of what he was needed for
 # handoff — print the absolute address a human opens when the office browser needs a hand on <slug>.
 #
-#   bbox b42 handoff whatsapp-pair
+#   dgo b42 handoff whatsapp-pair
 #   → {"ok": true, "slug": "whatsapp-pair", "url": "http://console.localhost:8080/a/browser42/handoff/whatsapp-pair", …}
 #
 # Opening the address (apps/browser42/handoff.py, behind Caddy's /handoff/* and the console's
@@ -12,14 +12,14 @@
 # refusal (`captcha_attempts_exhausted`) and the watchdog's notice carry — every hand-off says one thing.
 # noVNC shows a whole screen: the promise is "the right tab in front", never "only that page".
 #
-# A hand-off `bbox b42 open` recorded (DGO-1336) is ended here by whoever finished the errand, so every
+# A hand-off `dgo b42 open` recorded (DGO-1336) is ended here by whoever finished the errand, so every
 # console that brought the browser to a person takes him back to the app — or says why not:
 #
-#   bbox b42 handoff claude-signin --done [--episode <id>]
-#   bbox b42 handoff claude-signin --failed "Google לא ענה בתוך 25 דקות — לחצו שוב Continue with Google" [--episode <id>]
-#   bbox b42 handoff --list            the hand-offs that are news (what GET /handoff/ answers)
+#   dgo b42 handoff claude-signin --done [--episode <id>]
+#   dgo b42 handoff claude-signin --failed "Google לא ענה בתוך 25 דקות — לחצו שוב Continue with Google" [--episode <id>]
+#   dgo b42 handoff --list            the hand-offs that are news (what GET /handoff/ answers)
 #
-# `--episode` is the id `bbox b42 open` answered: an end that names it is refused (exit 3, `superseded`)
+# `--episode` is the id `dgo b42 open` answered: an end that names it is refused (exit 3, `superseded`)
 # when a newer attempt has opened the hand-off since — a watcher that outlived its attempt never ends
 # the new one with the old one's outcome.
 set -euo pipefail
@@ -28,7 +28,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 . "${REPO_ROOT}/scripts/lib.sh"   # say, die, colors, DOCKER_HOST
 
 BROWSER="$(docker ps --filter name=browser42-browser --format '{{.Names}}' | head -1)"
-[ -n "${BROWSER}" ] || die "browser42-browser not running — run 'bbox run' first"
+[ -n "${BROWSER}" ] || die "browser42-browser not running — run 'dgo run' first"
 case "${1:-}" in
   --list) exec docker exec -i "${BROWSER}" python3 /handoff.py list ;;
 esac

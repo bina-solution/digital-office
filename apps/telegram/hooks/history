@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: history — a listened-to chat's last N messages, oldest first:  ./bbox telegram history <chat_id> [N]
+#: history — a listened-to chat's last N messages, oldest first:  ./dgo telegram history <chat_id> [N]
 # Pipes the app's own CLI (apps/telegram/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_context.py — `bbox context [app]` builds what an app is and does from the app itself and from what runs,
+"""test_context.py — `dgo context [app]` builds what an app is and does from the app itself and from what runs,
 never from a hand-written fact about an installation (DGO-1960).
 
     python3 scripts/test_context.py
@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (d / "AGENT.md").write_text("# Operating demo\n\nIts vocabulary and its traps.\n")
     (d / "hooks" / "list").write_text("#!/usr/bin/env bash\n#: list — every thing the demo holds\necho\n")
     (d / "hooks" / "flow").write_text("#!/usr/bin/env bash\nset -u\n#: flow — what happened, live\necho\n")
-    # bbox's own app_verbs: the verb is the base name, whatever its ending (`./bbox demo sweep` runs sweep.py)
+    # bbox's own app_verbs: the verb is the base name, whatever its ending (`./dgo demo sweep` runs sweep.py)
     (d / "hooks" / "sweep.py").write_text("#!/usr/bin/env python3\n#: sweep — clear what is old\n")
     (d / "hooks" / "check.mjs").write_text("#!/usr/bin/env node\n#: check — the app answers\n")
     (d / "hooks" / "__pycache__").mkdir()
@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check(row["unhealthy"] == 1, f"an unhealthy container is counted: {row['unhealthy']}")
     verbs = {c["verb"]: c["help"] for c in row["commands"]}
     check(set(verbs) == {"check", "context", "flow", "list", "sweep"},
-          f"the verbs bbox lists — base names, endings dropped, __pycache__ not: {sorted(verbs)}")
+          f"the verbs dgo lists — base names, endings dropped, __pycache__ not: {sorted(verbs)}")
     check(verbs["flow"] == "flow — what happened, live", f"a help line read past the first lines: {verbs['flow']!r}")
     check(verbs["sweep"] == "sweep — clear what is old" and verbs["check"] == "check — the app answers",
           f"the help of a .py and a .mjs verb, from the file the verb resolves to: {verbs}")
@@ -73,7 +73,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     page = ctx.render_app(row, ctx._brief(app))
     for want in ("context — demo: Demo · הדגמה", "enabled · 2 running / 2 container(s) · 1 UNHEALTHY",
-                 "./bbox demo list", "== what it says about itself now (hooks/context)", "queue: 3 waiting",
+                 "./dgo demo list", "== what it says about itself now (hooks/context)", "queue: 3 waiting",
                  "== its brief (agent.context)", "Its vocabulary and its traps."):
         check(want in page, f"the page says «{want}»:\n{page}")
 
@@ -93,7 +93,7 @@ cat = rc.load_catalog()
 rows = [ctx.app_context(aid, a, set(), [], "", live=False) for aid, a in sorted(cat.items())]
 check(len(rows) == len(cat) and len(cat) > 20, f"every app of this checkout has a row: {len(rows)} of {len(cat)}")
 page = ctx.render_office([{**r, "enabled": True} for r in rows], "office-a")
-check(page.startswith("context — office office-a") and "./bbox computers map" in page, "the office page:\n" + page[:300])
+check(page.startswith("context — office office-a") and "./dgo computers map" in page, "the office page:\n" + page[:300])
 
 if FAIL:
     print("FAIL test_context:\n  " + "\n  ".join(FAIL))

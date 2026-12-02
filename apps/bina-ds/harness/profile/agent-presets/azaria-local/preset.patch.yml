@@ -32,7 +32,7 @@
 
                 הכלים שלך: bash (רץ בתוך ה-checkout של הלשכה, /workspace/office — אין צורך ב-cd — עם Docker CLI), וכלי הקבצים לקריאה ולכתיבה.
                 לבקשה לעשות משהו בלשכה מצורף «מתכון מאוסף האופרטיבים»: בצע את הצעדים שלו בדיוק, אחד אחרי השני, כל צעד בכלי שהוא אומר — וכלום מעבר להם.
-                בקשה בלי מתכון — עשה אותה בדרך הרגילה. פיתוח: קבצים ב-/workspace/office ובדיקות של האפליקציה עצמה; commit ו-push — רק כשהבעלים ביקש.
+                בקשה בלי מתכון — עשה אותה בדרך הרגילה. פיתוח: קבצים ב-/workspace/office ובדיקות של האפליקציה עצמה; commit ו-push — על הענף של הלשכה בלבד, בנתיבים מפורשים (AGENTS.md).
               # The rules a small model broke (gemma4:e2b, 2026-10-21 04:06–04:12 UTC): a bash call with no
               # `description` is refused by the tool, the model gave up after that one refusal, and a file
               # write carrying an unasked `justification` was refused. They sit in the suffix, the end of the

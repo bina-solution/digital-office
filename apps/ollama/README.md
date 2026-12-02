@@ -66,7 +66,7 @@ itself (`/api/ps`), so no other setting has to follow.
 
 A machine with an NVIDIA GPU needs the upstream image, which carries the CUDA libraries (3.3 GB
 compressed).
-That is a compose override on that machine, not a variable: `bbox run` builds every service that
+That is a compose override on that machine, not a variable: `dgo run` builds every service that
 has a `build:`, and would tag the CPU build with any name a variable gave it.
 ```yaml
 services:
@@ -156,6 +156,15 @@ work keeps the default; only one that is there for its models alone sets `OLLAMA
 keep its model loaded. A request can ask the same for itself (`"keep_alive": -1` in its body), and no render
 sees that: `leaderboard/run-all.sh` reloads its `KEEP=<model>` that way when its run ends — give `KEEP` only on a
 machine that is there for its models.
+
+**The cap is not the host's memory.** Ollama reads its container's limit as the memory of the machine
+(`msg="system memory" total="5.0 GiB" free="4.9 GiB"`) and loads any model that fits it; on a CPU it loads
+without mmap, so the model is memory the kernel cannot drop. On 2026-11-24 Exampleu's server (16 GiB, no swap,
+66 containers leaving 3.3 GiB available) ran with `OLLAMA_MEMORY=5G`, sized two weeks earlier for 40
+services: a 2.7 GB model at the 32k context loaded in 17 seconds and the whole server answered nothing for
+two hours (DGO-2198). `OLLAMA_MEMORY` must stay below what `free -m` calls available beside the office's
+other work, so a load that does not fit dies in this container; read it again when the office grows. The
+host's own net is `scripts/ops/host-memory-guard.sh`.
 
 For production with GPU, consider:
 - CPU: 8 cores

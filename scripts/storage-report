@@ -1,7 +1,7 @@
 #!/bin/bash
 # storage-report — Generate a detailed storage analysis report
 # Usage: ./scripts/storage-report [--save]
-#   --save  Write report to ai/context/storage-report-YYYY-MM-DD.txt
+#   --save  Write report to context/storage-report-YYYY-MM-DD.txt
 
 set -euo pipefail
 
@@ -344,7 +344,7 @@ collect
 echo "Generating report..." >&2
 
 if $SAVE; then
-  OUTPUT_FILE="$DEPLOY_DIR/ai/context/storage-report-${REPORT_DATE}.txt"
+  OUTPUT_FILE="$DEPLOY_DIR/context/storage-report-${REPORT_DATE}.txt"
   report > "$OUTPUT_FILE"
   echo "Report saved to: $OUTPUT_FILE" >&2
   echo "Also printing to stdout..." >&2

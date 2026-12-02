@@ -3,7 +3,7 @@ name: go-test
 # The office's native binaries are tested on every push that can change them, and on every pull
 # request — not only on a release tag. Until this workflow, `go test` ran in release-binaries.yml
 # alone (a v* tag or a manual dispatch), so a Go change that broke a test could sit on a branch unseen
-# until the next release (plan step 0, ai/context/dgo-architecture-2026.md §6, DGO-594). "That can
+# until the next release (plan step 0, context/dgo/dgo-architecture-2026.md §6, DGO-594). "That can
 # change them" is the path list below and it is why it exists: `every push` was 90 pushes a day on one
 # 2-core runner, and the gates of a released batch waited ten hours behind them (DGO-1619).
 #
@@ -32,8 +32,7 @@ on:
     # them (git grep, 0 hits each). Briefs (AGENT.md) and ai/context ARE read by the compiler, so they
     # stay in. GitHub skips the run only when EVERY changed file matches.
     paths-ignore:
-      - 'research_notes/**'
-      - 'reports/**'
+      - 'context/private/**'       # the office's own notes and documents (DGO-2683); no Go file reads them
       - 'issues/**'
       - 'apps/project-pln/plans/**'
       - 'apps/digital-assets/content/**'
@@ -42,6 +41,14 @@ on:
       - 'scripts/release/**'
   pull_request:
   workflow_dispatch:
+    inputs:
+      # how the render oracle asks reconcile.py (DGO-2511, packaging/dgo/internal/compiler/pydriver_test.go): each call
+      # its own process; one long-lived driver; or both, held to each other byte for byte — the driver's proof
+      oracle:
+        description: "driver (the default since its proof) | process | crosscheck"
+        type: choice
+        options: [driver, process, crosscheck]
+        default: driver
 
 # ONE RUN PER BRANCH, AND THE RUNNING ONE FINISHES: a newer push replaces only the run still WAITING in the
 # group (GitHub's rule for `cancel-in-progress: false`), so a branch always gets the verdict of the proof
@@ -52,8 +59,11 @@ on:
 # (issues/the-branch-seven-lanes-…yaml, DGO-1797). The price: a running branch run now drains, and the one
 # runner has no priorities, so a dgo-stable run queued behind it waits. dgo-stable's RUNNING run was never
 # cancelled and still is not; its waiting one, like every branch's, is replaced by a newer one.
+# A HAND-RUN IS ITS OWN GROUP (DGO-2511), as gates-hosted's are: an explicit ask a later push must not drop. The
+# oracle's crosscheck asked on hp-dgo (run 45633553130) waited behind that branch's push run and was replaced, unstarted,
+# by the next push of another writer.
 concurrency:
-  group: go-test-${{ github.ref }}
+  group: go-test-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -71,11 +81,13 @@ jobs:
     permissions:
       contents: read
       actions: write   # scripts/ci/step-aside: whether a version's proof is waiting, and the cancel of this run
-    timeout-minutes: 75   # 30 for the job + up to 45 that ops/prejob_waitfree.sh may hold it (memory, heat, a fresh boot)
-    strategy:
-      fail-fast: false
-      matrix:
-        module: [packaging/trust, packaging/dgo, packaging/installer, packaging/relsign, platform-base/forward-auth]
+    timeout-minutes: 75   # 30 for the job + up to 45 that apps/ci-runner/prejob.sh may hold it (memory, heat, a fresh boot)
+    # ONE JOB FOR THE FIVE MODULES (DGO-2511). It was a five-leg matrix, and the one runner ran the legs one after
+    # another anyway: each leg its own place in the queue (15–317 minutes before a leg started, 2026-11-20…25) and its
+    # own checkout, Go, Python and pip, for four modules whose tests take under a minute together. Every module still
+    # gets its vet, gofmt and test, and a red one does not stop the others: the job fails at the end, naming each.
+    env:
+      MODULES: packaging/trust packaging/installer packaging/relsign platform-base/forward-auth packaging/dgo
     steps:
       # A VERSION'S PROOF GOES FIRST (DGO-1819): the price above, measured — on 2026-11-11 a version's proof stood
       # 45 minutes behind office-branch jobs; on 2026-11-19 batch 84's proof waited behind its own go-test and 85's, so
@@ -83,7 +95,7 @@ jobs:
       # when the runner takes it: while a gates-hosted run of dgo-stable is queued or running, it cancels its own run in
       # seconds (the run reads «cancelled», never a green). A running run still drains; a superseded head is not a
       # reason (the group's comment above: DGO-1797); a hand-run, a tag or a pull request never steps aside.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: startsWith(github.ref, 'refs/heads/')
         with:
           fetch-depth: 1
@@ -98,15 +110,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .step-aside/scripts/ci/step-aside --line-too && rm -rf .step-aside
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # the job's token (`actions: write`, for step-aside) stays out of the tests' git config: the watcher beside
           # the test step is the one that holds it (DGO-2123's second reader)
           persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.22'
+          go-version: '1.27.4'   # a supported Go: 1.22 and 1.23 get no security fixes, and govulncheck found 22-47 advisories each module reaches on 1.22.12, none on 1.27.4 (DGO-2520)
           cache: false   # stdlib-only modules: no go.sum, nothing to cache
 
       # The oracles compare the Go code with CPython 3.12's exact answers — refusal messages, nesting and
@@ -114,7 +126,7 @@ jobs:
       # interpreter that is not 3.12 answers some inputs differently: in WSL's 3.10, five oracle cases
       # of the compiler lanes differ (2026-10-15), and the net lane requires 3.12.4 or later. A red that
       # is the interpreter's and not the port's proves nothing, so the interpreter is pinned.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
 
@@ -124,41 +136,184 @@ jobs:
       - name: The oracles' Python (the console image's requirements.txt)
         run: python3 -m pip install --quiet -r platform-base/console/requirements.txt
 
-      - name: vet + gofmt — ${{ matrix.module }}
-        working-directory: ${{ matrix.module }}
+      # ONLY WHAT A CHANGE TOUCHES (DGO-2582, plans/ci-wheel.yaml wci-101). Every green run records, per package, what
+      # its tests read of the checkout — the Go test framework's own action log (-test.testlogfile), one per test binary
+      # through the -exec wrapper written here — at the commit it passed on, into the runner's tool cache (`dgo ci
+      # go-inputs`). A push to an office branch then skips a package only when nothing it read differs between that
+      # commit and HEAD (`dgo ci go-affected`): the verdict it had there is the verdict it would have here. Not "since
+      # green": green moves without the Go tests whenever the proof's list did not name a change. Everything runs when
+      # it cannot prove less — no record, the commit not fetchable, the module or a module it replaces changed, this file
+      # changed, a git that cannot answer — and nothing is selected unless the selector's own code is the line's green's.
+      # dgo-stable and a hand-run test everything, and record. What a test's child process alone reads is declared,
+      # widely, in internal/ci (Extra), since no action log sees it.
+      - name: What each package's tests read, and the last green (dgo ci go-inputs, go-affected)
+        env:
+          FETCH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          go vet ./...
-          unformatted="$(gofmt -l .)"
-          if [ -n "${unformatted}" ]; then echo "::error::not gofmt-formatted: ${unformatted}"; exit 1; fi
+          set +e -uo pipefail
+          cache="${RUNNER_TOOL_CACHE:-${HOME}/.cache}/dgo-ci/go-inputs"   # the records: a folder per branch, a file per module
+          echo "DGO_CI_CACHE=${cache}" >> "${GITHUB_ENV}"
+          # a branch deleted leaves its records: one not written for two weeks proves nothing anyone still runs
+          find "${cache}" -type f -name '*.json' -mtime +14 -delete 2>/dev/null || true
+          if [ "${GITHUB_EVENT_NAME}" = push ] && [ "${GITHUB_REF}" != refs/heads/dgo-stable ] && [[ "${GITHUB_REF}" == refs/heads/* ]]; then
+            # git with the token in its environment runs no hook of the checkout's (a workspace an earlier job left may
+            # carry core.hooksPath into the repository's own hooks — the second reader, DGO-2582)
+            fetch() {
+              GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
+                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${FETCH_TOKEN}" | base64 | tr -d '\n')" \
+                timeout 120 git -c core.hooksPath=/dev/null fetch -q --depth=1 origin "$@" 2>/dev/null
+            }
+            # the green an earlier job left in this workspace goes first: a fetch that fails selects nothing
+            git -c core.hooksPath=/dev/null update-ref -d refs/remotes/origin/green/dgo-stable 2>/dev/null || true
+            fetch '+refs/green/dgo-stable:refs/remotes/origin/green/dgo-stable' \
+              || echo "refs/green/dgo-stable could not be fetched: every package runs"
+            green="$(git rev-parse -q --verify 'refs/remotes/origin/green/dgo-stable^{commit}' || true)"
+            # the selector judges this push only when it is the one the line proved: its own code as green has it
+            if [ -n "${green}" ] && git diff --quiet "${green}" HEAD -- packaging/dgo/internal/ci packaging/dgo/main.go \
+                 packaging/dgo/go.mod packaging/trust; then
+              # each package is measured from the commit it passed on: those commits, from every branch's record (40 hex
+              # only), each file read on its own; -I, so no module of the checkout is imported while the token is here
+              heads="$(python3 -I -c '
+          import json, re, sys
+          seen = set()
+          for name in sys.argv[1:]:
+              try:
+                  doc = json.load(open(name, encoding="utf-8"))
+              except (OSError, ValueError):
+                  continue
+              if not isinstance(doc, dict):
+                  continue
+              for p in (doc.get("packages") or {}).values():
+                  h = (p or {}).get("head") or ""
+                  if re.fullmatch(r"[0-9a-f]{40}", h): seen.add(h)
+          print(" ".join(sorted(seen)))' "${cache}"/*/*.json 2>/dev/null || true)"
+              # one commit that cannot be fetched (a branch deleted, a ref moved) must not keep the others out; the ones
+              # here already are not asked for, and a timeout (a slow network) ends the asking: their packages run
+              # shellcheck disable=SC2086  # the commits, one word each
+              if [ -n "${heads}" ] && ! fetch ${heads}; then
+                for h in ${heads}; do
+                  git cat-file -e "${h}^{commit}" 2>/dev/null && continue
+                  fetch "${h}"; rc=$?
+                  [ "${rc}" = 0 ] || echo "${h} could not be fetched: the packages that passed on it run"
+                  [ "${rc}" = 124 ] && { echo "the fetch timed out: the rest are not asked for"; break; }
+                done
+              fi
+              echo "DGO_SELECT=1" >> "${GITHUB_ENV}"
+            else
+              echo "no selection: the selector's own code differs from the line's green (${green:-none fetched}) — every package runs"
+            fi
+          fi
+          unset FETCH_TOKEN   # before any of the repository's code runs
+          (cd packaging/dgo && CGO_ENABLED=0 go build -o "${RUNNER_TEMP}/dgo-ci" .) \
+            || echo "::warning::dgo does not build: every package runs, and nothing is recorded"
+          printf '%s\n' '#!/usr/bin/env bash' \
+            '# the test step'"'"'s -exec: each test binary gets an action log of its own, beside the folder it runs in' \
+            'bin="$1"; shift' \
+            'name="$(basename "$bin")-$(pwd | md5sum | cut -c1-8)"' \
+            'pwd > "${DGO_TESTLOG_DIR}/${name}.cwd"' \
+            'exec "$bin" "$@" -test.testlogfile="${DGO_TESTLOG_DIR}/${name}.log"' > "${RUNNER_TEMP}/testlog-exec.sh"
 
-      - name: test — ${{ matrix.module }}
-        working-directory: ${{ matrix.module }}
+      - name: vet + gofmt — every module
+        run: |
+          # GitHub starts a step as `bash -e`: +e, so a red module is counted and the next one still runs
+          set +e -uo pipefail
+          red=()
+          for m in ${MODULES}; do
+            echo "::group::vet + gofmt — ${m}"
+            if ! (cd "${m}" && go vet ./...); then red+=("${m}: vet"); fi
+            unformatted="$(cd "${m}" && gofmt -l .)"
+            if [ -n "${unformatted}" ]; then echo "::error::${m} not gofmt-formatted: ${unformatted}"; red+=("${m}: gofmt"); fi
+            echo "::endgroup::"
+          done
+          if [ "${#red[@]}" -gt 0 ]; then printf '::error::%s\n' "${red[@]}"; exit 1; fi
+
+      # Known vulnerabilities the code reaches, the standard library's included, from Go's own advisory database:
+      # a published advisory on a call a module makes fails the job. On go1.22.12 it named 22–47 per module, on
+      # go1.27.4 none (2026-11-25, DGO-2520). The tool is pinned; it needs go ≥ 1.26 to run.
+      - name: govulncheck — every module
+        run: |
+          # GitHub starts a step as `bash -e`: +e, so a red module is counted and the next one still runs
+          set +e -uo pipefail
+          red=()
+          for m in ${MODULES}; do
+            echo "::group::govulncheck — ${m}"
+            if ! (cd "${m}" && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...); then red+=("${m}: govulncheck"); fi
+            echo "::endgroup::"
+          done
+          if [ "${#red[@]}" -gt 0 ]; then printf '::error::%s\n' "${red[@]}"; exit 1; fi
+
+      - name: test — every module
         env:
           # The oracles FAIL instead of skipping when what they compare against is missing (Python,
           # PyYAML, Flask, the checkout's state file) — the skip below is the second guard, not the first.
           DGO_ORACLE_REQUIRED: "1"
+          DGO_ORACLE_PROCESS: ${{ inputs.oracle == 'process' && '1' || '' }}
+          DGO_ORACLE_CROSSCHECK: ${{ inputs.oracle == 'crosscheck' && '1' || '' }}
           STEP_ASIDE_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          # A version's proof pushed while this leg tests still goes first: asked every 30 s, not only at the job's
-          # first step (step-aside --watch, DGO-2123) — packaging/dgo's leg holds the runner eight minutes. Its token
-          # goes to the watcher alone, never into the tests' environment.
+          # GitHub starts a step as `bash -e`: +e, so a red module is counted and the next one still runs
+          set +e -uo pipefail
+          # A version's proof pushed while this job tests still goes first: asked every 30 s, not only at the job's
+          # first step (step-aside --watch, DGO-2123) — packaging/dgo holds the runner minutes. Its token goes to the
+          # watcher alone, never into the tests' environment.
           GH_TOKEN="${STEP_ASIDE_TOKEN}" bash "${GITHUB_WORKSPACE}/scripts/ci/step-aside" --watch --line-too & watcher=$!
           unset STEP_ASIDE_TOKEN
           trap 'kill "${watcher}" 2>/dev/null || true' EXIT
-          # The compiler's oracle package takes 5–11 minutes on a loaded machine (measured 2026-10-15: 685 s
-          # on Windows, 678 s in WSL) — past go test's default 10-minute timeout, which would read as a hang.
-          # -p 2: two packages at a time, not one per CPU. On the Dell (an i7-5500U laptop, 4 threads) the full
-          # width ran the package to 96°C and froze it (DGO-1122, 2026-11-02); the wall time is the oracle
-          # package's own, so halving the width costs little.
-          go test -p 2 -count=1 -timeout 20m -v ./... 2>&1 | tee "${RUNNER_TEMP}/go-test.log"
-          # An oracle that skipped proved nothing: the job fails instead of reading as green — known by
-          # its name (…MatchesPython), or by its reason, which -v prints on a line BEFORE the skip: serve's
-          # and engine's oracles skip as "no python with … on PATH" / "no python3 here" under names that
-          # say neither (the second reader of 3158af77..ce975f56, DGO-1038).
-          if grep -E -- '--- SKIP' "${RUNNER_TEMP}/go-test.log" | grep -qiE 'python|pyyaml|flask' \
-             || grep -qE '_test\.go:[0-9]+: no python' "${RUNNER_TEMP}/go-test.log"; then
-            echo "::error::an oracle test skipped — the Python it compares against was not found"
-            exit 1
-          fi
+          red=()
+          dgo_ci="${RUNNER_TEMP}/dgo-ci"
+          # what a verdict is had with — the Go, the Python, the shell and git the oracles run, and the recorder itself
+          # (the selector's own tree, which is green's whenever anything is selected): a record made with others
+          # proves nothing here
+          ci_env="$(go version) | $(python3 -VV 2>&1 | tr '\n' ' ') | $(bash --version | head -1) | $(git --version) | recorder $(git rev-parse HEAD:packaging/dgo/internal/ci 2>/dev/null)"
+          for m in ${MODULES}; do
+            log="${RUNNER_TEMP}/go-test-${m//\//_}.log"
+            # one record per branch (each sound on its own: a package passed there, reading this), this branch's written
+            record="${DGO_CI_CACHE}/${GITHUB_REF_NAME//\//_}/${m//\//_}.json"
+            actions="${RUNNER_TEMP}/testlog-${m//\//_}"
+            rm -rf "${actions}" && mkdir -p "${actions}"
+            # an office branch: only the packages whose inputs changed since they passed, by any branch's record (the
+            # step above); else everything
+            pkgs="./..."
+            if [ -n "${DGO_SELECT:-}" ] && [ -x "${dgo_ci}" ]; then
+              records="$(ls "${DGO_CI_CACHE}"/*/"${m//\//_}.json" 2>/dev/null | paste -sd, -)"
+              pkgs="$("${dgo_ci}" ci go-affected --module "${m}" --inputs "${records}" --env "${ci_env}")" || pkgs="./..."
+            fi
+            echo "::group::test — ${m}"
+            if [ -z "${pkgs}" ]; then
+              echo "${m}: nothing its tests read changed since each of its packages passed — not run (dgo ci go-affected)"
+              echo "::endgroup::"
+              continue
+            fi
+            through=()
+            [ -x "${dgo_ci}" ] && through=(-exec "bash ${RUNNER_TEMP}/testlog-exec.sh")
+            # The compiler's oracle package takes 10–15 minutes on the Dell (13.4 after DGO-2511's read-verb memo) —
+            # past go test's default 10-minute timeout, which would read as a hang. -p 2: two packages at a time, not
+            # one per CPU. On the Dell (an i7-5500U laptop, 4 threads) the full width ran the package to 96°C and froze
+            # it (DGO-1122, 2026-11-02). Its oracle cases run one at a time: two (DGO_ORACLE_JOBS=2) gained nothing
+            # beside -p 2 on two cores (run 45599562171).
+            # shellcheck disable=SC2086  # the packages, one word each
+            (cd "${m}" && DGO_TESTLOG_DIR="${actions}" go test -p 2 -count=1 -timeout 20m -v "${through[@]}" ${pkgs}) 2>&1 | tee "${log}"
+            rc="${PIPESTATUS[0]}"
+            [ "${rc}" = 0 ] || red+=("${m}: go test")
+            echo "::endgroup::"
+            # An oracle that skipped proved nothing: the job fails instead of reading as green — known by
+            # its name (…MatchesPython), or by its reason, which -v prints on a line BEFORE the skip: serve's
+            # and engine's oracles skip as "no python with … on PATH" / "no python3 here" under names that
+            # say neither (the second reader of 3158af77..ce975f56, DGO-1038).
+            if grep -E -- '--- SKIP' "${log}" | grep -qiE 'python|pyyaml|flask' \
+               || grep -qE '_test\.go:[0-9]+: no python' "${log}"; then
+              echo "::error::${m}: an oracle test skipped — the Python it compares against was not found"
+              red+=("${m}: an oracle skipped")
+              rc=1
+            fi
+            # what the packages that ran read, kept for the next push, each at this commit — only from a green run with
+            # no oracle skipped (a test that stopped or skipped early read less than it reads; a red run keeps the
+            # record it had), never from a pull request's, and never from a hand-run in `oracle: process`, which does
+            # not run the driver a push runs (crosscheck runs both, and holds them equal)
+            if [ "${rc}" = 0 ] && [ "${GITHUB_EVENT_NAME}" != pull_request ] && [ -z "${DGO_ORACLE_PROCESS:-}" ] \
+               && [ -x "${dgo_ci}" ] && [ -n "$(ls -A "${actions}" 2>/dev/null)" ]; then
+              "${dgo_ci}" ci go-inputs --module "${m}" --logs "${actions}" --out "${record}" --env "${ci_env}" --merge \
+                || echo "::warning::${m}: what its tests read was not recorded"
+            fi
+          done
+          if [ "${#red[@]}" -gt 0 ]; then printf '::error::%s\n' "${red[@]}"; exit 1; fi

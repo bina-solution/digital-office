@@ -37,7 +37,7 @@ An app asks the vault for access, and gets only the connections its `app.json` d
 ## From the command line
 
 ```bash
-./bbox connections flow
+./dgo connections flow
 ```
 
 The command shows the connections' events: added, changed, checked, disconnected. It never shows a secret.
@@ -45,7 +45,7 @@ The command shows the connections' events: added, changed, checked, disconnected
 ## How to check it works
 
 - The tile opens, and every connection shows a state.
-- `./bbox connections flow` shows the latest events.
+- `./dgo connections flow` shows the latest events.
 
 ## Going further
 

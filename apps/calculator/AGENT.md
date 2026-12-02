@@ -7,5 +7,5 @@ the person watches), and it is the smallest honest example of the shape every of
 
 - It holds no data, no secret and no connection.
 - `/healthz` answers `{"ok":true}`; everything else is `static/index.html`.
-- It is enabled and disabled like any app (`./bbox apps enable|disable calculator`), and its arrival in the
+- It is enabled and disabled like any app (`./dgo apps enable|disable calculator`), and its arrival in the
   desktop dock is animated (a kind that was not on the row a moment ago).

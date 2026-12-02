@@ -2,16 +2,16 @@
 """context — what an agent, or a person, needs to know about this office or one of its apps, built now from the
 office itself: each app's own brief and manifest, joined with what runs at the moment of asking (DGO-1960, DGO-1961).
 
-    ./bbox context              # this office: its apps, which of them run, the commands of each
-    ./bbox context <app>        # one app: what it is, whether it runs here, its addresses, its commands, its brief,
+    ./dgo context              # this office: its apps, which of them run, the commands of each
+    ./dgo context <app>        # one app: what it is, whether it runs here, its addresses, its commands, its brief,
                                 #   and what its own `hooks/context` says live, when it has one
-    ./bbox context [<app>] --json
+    ./dgo context [<app>] --json
 
 Nothing here is written by hand about an installation. The brief is the app's own (`agent.context` in its app.json —
 the file the compiler also gives the office agent, .generated/registry/agent-context.md); what it is, its addresses
 and its commands come from its manifest and its hooks; whether it runs, from this office's state and its engine.
 An app that has more to say about itself live ships `hooks/context`, and its output is added as it is. The network
-of offices is `./bbox computers map`. Exit 0, or 2 for an app this checkout does not have.
+of offices is `./dgo computers map`. Exit 0, or 2 for an app this checkout does not have.
 """
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ VERB_ENDINGS = (".py", ".mjs", ".sh")
 
 def _commands(a: dict) -> list:
     """[(verb, its one-line help)] — the app's verbs as bbox's own `app_verbs` lists them (every entry of hooks/ but
-    __pycache__, its .py/.mjs/.sh ending dropped, once each), so a verb printed here is one `./bbox <app> <verb>` runs;
+    __pycache__, its .py/.mjs/.sh ending dropped, once each), so a verb printed here is one `./dgo <app> <verb>` runs;
     the help is the `#:` line of the file the verb resolves to."""
     hooks = a["_dir"] / "hooks"
     if not hooks.is_dir():
@@ -150,7 +150,7 @@ def app_context(aid: str, a: dict, enabled: set, engine: list, project: str, liv
 
 
 def _ask_hook(hook: Path) -> str:
-    """What the app's own hooks/context prints, run as bbox would run a plain app's hook (no instance in the air), in
+    """What the app's own hooks/context prints, run as dgo would run a plain app's hook (no instance in the air), in
     its own process group so a child left holding the pipe dies with it at the timeout."""
     cmd = ["python3", str(hook)] if hook.suffix == ".py" else ["node", str(hook)] if hook.suffix == ".mjs" else ["bash", str(hook)]
     env = {k: v for k, v in os.environ.items() if not k.startswith("DGO_INSTANCE_")}
@@ -178,7 +178,7 @@ def render_app(r: dict, brief: str) -> str:
     if r["addresses"]:
         lines.append("   at        " + ", ".join(r["addresses"]) + "  (a host; the office's domain completes it)")
     for c in r["commands"]:
-        lines.append(f"   ./bbox {r['app']} {c['verb']:<12} {c['help']}")
+        lines.append(f"   ./dgo {r['app']} {c['verb']:<12} {c['help']}")
     if r.get("live"):
         lines += ["", "== what it says about itself now (hooks/context)", r["live"]]
     if brief:
@@ -194,7 +194,7 @@ def render_office(rows: list, office: str) -> str:
         state = f"{r['running']}/{r['containers']}" + (" UNHEALTHY" if r["unhealthy"] else "")
         verbs = ", ".join(c["verb"] for c in r["commands"][:6]) + (" …" if len(r["commands"]) > 6 else "")
         lines.append(f"   {r['app']:<20} {state:<12} {_text(r['title'])[:34]:<34} {verbs}")
-    lines += ["", "one app: ./bbox context <app> · the network of offices: ./bbox computers map · every command: ./bbox help"]
+    lines += ["", "one app: ./dgo context <app> · the network of offices: ./dgo computers map · every command: ./dgo help"]
     return "\n".join(lines)
 
 
@@ -212,7 +212,7 @@ def main(argv: list) -> int:
     if args:
         aid = args[0]
         if aid not in cat:
-            print(f"context: no app '{aid}' in this checkout (./bbox apps list)", file=sys.stderr)
+            print(f"context: no app '{aid}' in this checkout (./dgo apps list)", file=sys.stderr)
             return 2
         row = app_context(aid, cat[aid], enabled, engine, project)
         brief = _brief(cat[aid])

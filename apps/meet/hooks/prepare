@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #: mint the meeting secrets into .env and open the video bridge's UDP port on a public office
-# prepare — apps/meet's bring-up step, run by `bbox run` and by the apps screen's install before the
-# containers start (bbox does not know this app exists). Idempotent: a value already in .env is kept.
+# prepare — apps/meet's bring-up step, run by `dgo run` and by the apps screen's install before the
+# containers start (dgo does not know this app exists). Idempotent: a value already in .env is kept.
 #
 #   MEET_JWT_SECRET, MEET_JICOFO_PASSWORD, MEET_JVB_PASSWORD, MEET_JIBRI_XMPP_PASSWORD,
 #   MEET_JIBRI_RECORDER_PASSWORD, MEET_TURN_SECRET, MEET_RECORDER_WATCH_SECRET
@@ -17,7 +17,7 @@
 #   An address this hook derived is marked MEET_JVB_ADVERTISE_AUTO=1 and re-derived on every run;
 #   one an operator wrote (no mark) is never touched, and neither is an operator's MEET_JVB_BIND.
 #   MEET_PLANE_API_URL=<where this office's workflow reaches Plane> — every recording becomes a work
-#       item (DGO-834). Found the way `bbox project-pln` finds it (apps/project-pln/where.sh): the
+#       item (DGO-834). Found the way `dgo project-pln` finds it (apps/project-pln/where.sh): the
 #       linked office that publishes project-pln, through the link (http://<alias>.<office>:<link
 #       port>, from .generated/registry): the link door signs the call in, so n8n holds no key.
 #       Marked MEET_PLANE_API_AUTO=1 and re-derived on every run, the same rule as the bridge's

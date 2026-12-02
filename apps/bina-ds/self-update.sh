@@ -54,7 +54,7 @@ MAX_WAIT="${BINA_DS_SELF_UPDATE_MAX_WAIT:-3600}"
 # notice — none is continued by itself. Between rounds nothing is cut; at the bound the clock
 # decides, loudly, and the log says so. 0 = never (a deployment that wants to wait).
 FORCE_AFTER="${BINA_DS_SELF_UPDATE_FORCE_AFTER:-10800}"
-# BBOX_UPDATE_NOW=1 — this is an EXPLICIT update (`bbox update bina-ds`, from the host or from inside),
+# BBOX_UPDATE_NOW=1 — this is an EXPLICIT update (`dgo update bina-ds`, from the host or from inside),
 # so it does not hold for the deployment's own bound. It is PATIENT, not instant: the bound drops to
 # EXPLICIT_PATIENCE (5 min), which is long enough for a running turn to reach its end (measured across
 # the office's own turns: one round is tens of seconds, and the gap between rounds is under a second)
@@ -81,7 +81,11 @@ fi
 # the same run, three hours apart, which is exactly what the paragraph below (the "one clock, one
 # format" note) exists to prevent. The office's zone is the compose default and only .env may set it.
 LOG_TZ="${LOG_TZ:-$(read_env TZ 2>/dev/null || true)}"; LOG_TZ="${LOG_TZ:-Asia/Jerusalem}"
-log() { mkdir -p "${LOG_DIR}" 2>/dev/null || true; printf '%s %s\n' "$(TZ="${LOG_TZ}" date '+%F %T')" "$*" | tee -a "${LOG}" >&2; }
+# A log line can never fail the update. The helper runs as root and made the file root's 0644, so the office's
+# user could not append: tee said «Permission denied» and, under pipefail, `log` returned 1 — the launch's
+# «handed off» line exited the script 1 AFTER the helper was started (measured 2026-11-28 09:43 on the HP; the
+# n8n push hook's same fault, 68e2912da). The line still reaches stderr; the helper hands the file back below.
+log() { mkdir -p "${LOG_DIR}" 2>/dev/null || true; printf '%s %s\n' "$(TZ="${LOG_TZ}" date '+%F %T')" "$*" | tee -a "${LOG}" >&2 2>/dev/null || true; }
 die() { log "error: $*"; exit 1; }
 # `env -u TZ`: compose interpolates `${TZ:-…}` from the CALLER's environment before .env, and both
 # callers here run inside a container whose TZ is whatever the PREVIOUS generation was started with.
@@ -188,7 +192,7 @@ harness_tail() {
   [ -n "${cid}" ] || { echo "(no bina-ds container)"; return 0; }
   docker logs --tail 20 "${cid}" 2>&1 | cut -c1-240
 }
-log_harness_tail() { log "last lines from the harness:"; harness_tail | sed 's/^/    /' | tee -a "${LOG}" >&2; }
+log_harness_tail() { log "last lines from the harness:"; harness_tail | sed 's/^/    /' | tee -a "${LOG}" >&2 2>/dev/null || true; }
 tail_for_notice() { harness_tail | tail -n 8 | cut -c1-140; }
 
 # Host ports the new definition publishes that the running bina-ds does not already hold — each with
@@ -300,6 +304,17 @@ agent_api_url() {   # $1 container id
   printf 'http://%s:%s' "${SERVICE}" "${port:-3081}"
 }
 
+# office_network <cid> — the office's shared network, as the container being replaced was told it (the compiler hands
+# every service BBOX_SHARED_NETWORK on an office beside another stack, DGO-2368). Read from that container, not from
+# this shell: `launch` also runs on the host (`dgo bina-ds self-update`), where nothing exports the variable — and
+# beside another stack the default is THAT stack's network. None given: the default.
+office_network() {   # $1 container id
+  local n
+  n="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2>/dev/null \
+    | sed -n 's/^BBOX_SHARED_NETWORK=//p' | head -n1)"
+  printf '%s' "${n:-traefik-network}"
+}
+
 # IS A TURN RUNNING RIGHT NOW? That, and not "did anything write lately", is the question: a recreate
 # between two turns interrupts nothing in flight, a recreate inside a turn throws the turn away. The
 # answer is `running` on the container's own `/v1/sessions` — the field apps/bina-ds/pulse.sh already
@@ -320,11 +335,14 @@ turns_running() {   # $1 container id → the number of conversations running a 
   [ -n "${url}" ] || url="$(agent_api_url "${cid}")"
   json="$(curl -fsS -m 15 -H "Authorization: Bearer ${t}" "${url}/v1/sessions" 2>/dev/null)" || return 1
   [ -n "${json}" ] || return 1
+  # A conversation the Claude app holds is listed here too while the office's default engine is «claude»
+  # (adapter/engine.mjs, `engine: "claude"`); it runs in that app, so a restart of bina-ds never cuts it —
+  # counted, it held every update of the HP to its bound (2026-11-27: «7 conversation(s) running», all Claude's).
   printf '%s' "${json}" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 items = d.get("sessions") if isinstance(d, dict) else d
-print(sum(1 for s in (items or []) if s.get("running")))
+print(sum(1 for s in (items or []) if s.get("running") and s.get("engine") != "claude"))
 '
 }
 
@@ -358,7 +376,7 @@ busy_reason() {
 # (apps/bina-ds/harness's own goal service, read 2026-10-09). That is now the intended end state: a
 # goal comes back only when a person resumes it.
 #
-# THE SEND (BINA_DS_SELF_UPDATE_RESUME=send only) GOES OVER THE NETWORK, not over loopback: `bbox agent` in here addresses the container's API
+# THE SEND (BINA_DS_SELF_UPDATE_RESUME=send only) GOES OVER THE NETWORK, not over loopback: `dgo agent` in here addresses the container's API
 # by `BBOX_AGENT_URL`, which cmd_launch passes (agent_api_url) — the helper's own 127.0.0.1 is its
 # own, and without that the send answered "provider unreachable" for every conversation (2026-10-09).
 LIVE_WINDOW="${BINA_DS_SELF_UPDATE_LIVE_WINDOW:-180}"
@@ -375,7 +393,7 @@ live_sessions() {
   # Stripping the prefix — which this did — produced ids the adapter answers `session "…" not found`
   # for: measured 2026-10-09 18:48, after the address was fixed, three sends that REACHED the API and
   # named nobody. A resume that fails on the id is the same silent loss as one that fails on the
-  # address, and the full id works for `bbox agent send` and `bbox agent goal … resume` alike.
+  # address, and the full id works for `dgo agent send` and `dgo agent goal … resume` alike.
   find /data/dsh/sessions -name 'session.v3.jsonl.zstd' -newermt "${LIVE_WINDOW} seconds ago" -print 2>/dev/null \
     | awk -F/ '{print $(NF-1)}' | sort -u
 }
@@ -414,11 +432,11 @@ resume_sessions() {
     sleep 5; waited=$(( waited + 5 ))
   done
   for id in ${ids}; do
-    if ( cd "${REPO}" && ./bbox agent send "${id}" \
+    if ( cd "${REPO}" && ./dgo agent send "${id}" \
          "העדכון של בינה הוחל והקונטיינר הוחלף בזמן שעבדת, והסבב שלך אולי נחתך באמצע. יומן השיחה שלך, עם הצעד האחרון שנעשה, נמצא ב-\"/data/dsh/sessions/*/${id}/session.v3.jsonl.zstd\" (בפנים: zstd -dc <file> | tail -40) — קרא אותו לפני שאתה מניח מה כבר נעשה. אל תמשיך בעבודה ואל תחמש מטרה (goal) מחדש בעצמך: חכה להוראה מאדם." ) >>"${LOG}" 2>&1; then
       sent=$(( sent + 1 )); log "told conversation ${id} that the update cut it (it waits for a person)"
     else
-      log "could not tell conversation ${id} (bbox agent send failed)"
+      log "could not tell conversation ${id} (dgo agent send failed)"
     fi
   done
   # THE NOTICE SAYS WHAT ACTUALLY HAPPENED. It used to fire on `sent > 0` alone: one resumed
@@ -427,11 +445,11 @@ resume_sessions() {
   # work came back (measured 2026-10-09, four sends refused and the owner told otherwise).
   if [ "${sent}" -eq 0 ]; then
     notify error "בינה חזרה, אבל השיחות לא קיבלו הודעה על העדכון" \
-      "${total} שיחות היו בעבודה כשהקונטיינר הוחלף ואף אחת מהן לא קיבלה הודעה (bbox agent send נכשל): ${links}— הן ימשיכו רק כשמישהו יכתוב להן. פרטים: ${LOG#"${REPO}/"}" \
+      "${total} שיחות היו בעבודה כשהקונטיינר הוחלף ואף אחת מהן לא קיבלה הודעה (dgo agent send נכשל): ${links}— הן ימשיכו רק כשמישהו יכתוב להן. פרטים: ${LOG#"${REPO}/"}" \
       "${key}" "${link}"
   elif [ "${sent}" -lt "${total}" ]; then
     notify warn "בינה חזרה — ${sent} מתוך ${total} שיחות קיבלו הודעה על העדכון" \
-      "השיחות שנחתכו: ${links}— השאר לא קיבלו הודעה (bbox agent send נכשל). פרטים: ${LOG#"${REPO}/"}" \
+      "השיחות שנחתכו: ${links}— השאר לא קיבלו הודעה (dgo agent send נכשל). פרטים: ${LOG#"${REPO}/"}" \
       "${key}" "${link}"
   else
     notify info "בינה חזרה — ${sent} שיחות קיבלו הודעה על העדכון" \
@@ -550,7 +568,7 @@ EOF
   docker rm -f "${HELPER}" >/dev/null 2>&1 || true
   docker run -d --rm --name "${HELPER}" \
     --label binaos.role=bina-ds-self-update \
-    --network traefik-network \
+    --network "$(office_network "${cid}")" \
     -v "${sock}:${sock}" -e BBOX_DOCKER_SOCK="${sock}" -e DOCKER_HOST="unix://${sock}" \
     -v "${REPO}:${REPO}" -w "${REPO}" -e BBOX_REPO_HOST="${REPO}" \
     -e BBOX_AGENT_URL="$(agent_api_url "${cid}")" \
@@ -576,6 +594,9 @@ cmd_apply() {
   local prev="$1" verb="$2"; shift 2
   local ref cid rc=0 busy live
   selfcheck || return 1
+  # The log (its first line just written) belongs to the checkout's owner, as its folder does, so the office's
+  # user appends to it too.
+  chown --reference="${LOG_DIR}" "${LOG}" 2>/dev/null || true
   # `create` from inside meant "apply the new container"; bina-ds was running, so it runs again.
   [ "${verb}" = create ] && verb=up
   sleep "${DELAY}"
@@ -606,7 +627,7 @@ cmd_apply() {
   log "applying: ${verb} ${*} ${SERVICE} (previous image ${prev:7:12})"
   # COMPOSE_GUARD_OFF: THIS helper IS the outside process the self-guard hands a self-recreate to, so
   # its own compose calls must not be handed back to `launch` a second time. They were, silently:
-  # compose bakes `com.docker.compose.service=bina-ds` into the IMAGE, `bbox_self_service` matches on
+  # compose bakes `com.docker.compose.service=bina-ds` into the IMAGE, `dgo_self_service` matches on
   # that label, so inside this helper (started from that very image) the guard answered "bina-ds" and
   # sent `dc up -d bina-ds` back to `launch` — which then found THIS helper running and refused with
   # "an update of bina-ds is already in progress". Measured 2026-10-05 twice (this morning and

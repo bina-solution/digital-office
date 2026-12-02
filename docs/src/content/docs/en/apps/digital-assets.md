@@ -19,11 +19,11 @@ No other app defines the business's details. They take them from «Identity»:
 
 A change in «Identity» reaches the documents within half a minute. A document already issued keeps the business's details as they were on the day it was issued. The documents keep a copy of the last details only so they can still be drawn while «Identity» is out of reach. A detail cleared in «Identity» is cleared on the documents too, and the documents' settings screen does not let a detail «Identity» holds be changed there. A field not filled yet shows as «missing».
 
-Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./bbox run` brings the app up:
+Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./dgo run` brings the app up:
 
 ```bash
-./bbox apps enable digital-assets
-./bbox run
+./dgo apps enable digital-assets
+./dgo run
 ```
 
 ## Slots and versions

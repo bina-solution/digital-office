@@ -12,7 +12,7 @@ OCR and the ledger on 127.0.0.1:8080; the speech service is `apitools-asr:8987` 
                              sidecar (:8082) and says the pool is busy — busy, not down
 
 Transcribing, OCR and every ledger call are the apps' own work, through their API (AGENT.md); the
-documents themselves are read with `bbox my-docs`.
+documents themselves are read with `dgo my-docs`.
 """
 import json
 import os

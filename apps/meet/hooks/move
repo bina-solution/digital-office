@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-#: move <room> --from <office> --to <office> [--remove] [--dry-run] — a recorded meeting into another office's meet, byte for byte (its recording, sound, the recorder's notes and its page), through the computers app; --remove takes it out of the source only after the target verified it, and keeps a backup there:  ./bbox meet move exu104 --from exampleu --to computer_ssh-00000005 --remove
-# An office is `local`, a linked office's name, or a computer id (`./bbox computers list`). A run prints its id first;
+#: move <room> --from <office> --to <office> [--remove] [--dry-run] — a recorded meeting into another office's meet, byte for byte (its recording, sound, the recorder's notes and its page), through the computers app; --remove takes it out of the source only after the target verified it, and keeps a backup there:  ./dgo meet move exu104 --from exampleu --to computer_ssh-00000005 --remove
+# An office is `local`, a linked office's name, or a computer id (`./dgo computers list`). A run prints its id first;
 # `--resume <run>` continues one that stopped. The steps, the backup and what the target makes by itself:
 # apps/meet/tools/move/move.py. It runs in this office's computers container — the door to every machine of the herd —
 # with host.py and scripts/client-move/meet_move.py handed to it to carry.

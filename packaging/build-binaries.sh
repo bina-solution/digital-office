@@ -26,7 +26,7 @@
 # mean no go.sum and nothing fetched: `go build` here never touches the network.
 #
 # THE STUB'S SIZE IS A GATE: a dgo-install over STUB_MAX_BYTES (4 MiB) fails the build — the plan's
-# acceptance (ai/context/dgo-architecture-2026.md §6, step 1), measured in bytes, every target, every run.
+# acceptance (context/dgo/dgo-architecture-2026.md §6, step 1), measured in bytes, every target, every run.
 #
 # THE CONSOLE INSIDE dgo: dgo is built with -tags consoleembed, so `dgo be-child console` serves the
 # shell without a checkout. Its one source stays platform-base/console: static/ and modules.yaml exactly
@@ -106,7 +106,10 @@ TARGETS="windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux
 CLI_TARGETS="android/arm64"
 OUT="dist"
 BASE_URL="https://digital-office.co.il/dl"
-STUB_MAX_BYTES=4194304 # 4 MiB — the stub's budget, per target
+# 5 MiB — the stub's budget, per target. It was 4 MiB on go1.22; on go1.27.4, the supported Go the release is built
+# with since DGO-2520, the same code is 4,587,680–5,130,240 bytes (TLS and x509 grew), and a downloader that speaks TLS
+# is not built with a Go that no longer gets security fixes (packaging/installer/README.md § Size).
+STUB_MAX_BYTES=5242880
 ROOTS_TXT="packaging/installer/roots.txt" # the release roots, committed; every stub embeds it
 SIGN_KEY=""
 KEYS_JSON=""

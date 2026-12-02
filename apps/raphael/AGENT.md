@@ -7,10 +7,10 @@ separate thing: a preset in the bina-ds harness (`apps/bina-ds/harness/profile/a
 with his scan skills. This app is only his hands — the scheduled scans; the preset is his mind.
 
 **Operate it.**
-- `./bbox raphael start` — ensure Raphael's automations are present in the office's n8n (idempotent:
+- `./dgo raphael start` — ensure Raphael's automations are present in the office's n8n (idempotent:
   pushes this app's blueprint). This is "Raphael start" from the owner's request — run it once and the
   scans run on their own thereafter.
-- `./bbox raphael status` — what is present vs declared.
+- `./dgo raphael status` — what is present vs declared.
 - The workflows live under `blueprint/n8n/*.workflow.ts`, tagged `app:raphael`, each a Schedule
   Trigger → probe an engine → verdict → (on anomaly) notify + trigger the agent. They import/remove
   with the app's enable/disable, like every blueprint app.

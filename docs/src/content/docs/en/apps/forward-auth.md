@@ -10,15 +10,15 @@ How to use it: [Sign-in and users](/en/use/sign-in).
 
 ## The first sign-in
 
-A new office has no user yet. The first run of `./bbox run` prints a one-time link with `/setup`. Whoever opens it first chooses a name and a password of at least 12 characters, and is the owner. After that the link no longer works.
+A new office has no user yet. The first run of `./dgo run` prints a one-time link with `/setup`. Whoever opens it first chooses a name and a password of at least 12 characters, and is the owner. After that the link no longer works.
 
 ## Inviting a person
 
 | Command | What it does |
 |---|---|
-| `./bbox forward-auth invite <user> <email> [display]` | Returns a one-time link for the person, good for seven days |
-| `./bbox forward-auth invite --list` | The invitations still open, without the codes |
-| `./bbox forward-auth invite --revoke <user>` | Cancels an invitation |
+| `./dgo forward-auth invite <user> <email> [display]` | Returns a one-time link for the person, good for seven days |
+| `./dgo forward-auth invite --list` | The invitations still open, without the codes |
+| `./dgo forward-auth invite --revoke <user>` | Cancels an invitation |
 
 The person opens the link, sees their name, and chooses a password of at least 12 characters themselves. Nobody else knows it.
 

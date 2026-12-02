@@ -72,7 +72,7 @@ read_env_value() {
 }
 
 # rename_note <KEY> present|behind <local>[,<local>…]  |  rename_note <KEY> failed|any  |  rename_note - changed
-# What one app's rename-address found, for connections in the SECOND pass of the same `bbox rename-address`
+# What one app's rename-address found, for connections in the SECOND pass of the same `dgo rename-address`
 # (the file is DGO_RENAME_LEDGER), keyed by the .env key whose account it is: `present` = that app's people
 # on the new domain now, `behind` = still on the old one, `failed` = the app could not be asked (down, an
 # error), `any` = the key has no account behind it (a sender, a contact) and simply follows, `changed` =
@@ -100,28 +100,45 @@ rename_note() {
 # (EXF-34's second reader). Replaced whole (a temp file in the same directory, 0600 from its first byte,
 # the original's mode copied, then one rename), and the value travels in the environment, never through a
 # sed pattern or anybody's command line. Returns non-zero, having changed nothing, on a bad key or value.
-env_set() {
-  local key="${1:-}" value="${2-}"
-  [[ "${key}" =~ ^[A-Z][A-Z0-9_]*$ ]] || { echo "env_set: not a key: ${key}" >&2; return 1; }
-  case "${value}" in *$'\n'*|*$'\r'*) echo "env_set: ${key}: a value is one line" >&2; return 1 ;; esac
-  ENV_SET_KEY="${key}" ENV_SET_VALUE="${value}" python3 - "$(npath "${REPO_ROOT}/.env")" <<'PY'
+# The new file is given the old one's owner where the writer may (root): a root writer — a session's root shell, the
+# follow-runner — would otherwise leave the office user's 0600 .env root's, which that user's own runs cannot read.
+env_set() { _env_write set "${1:-}" "${2-}"; }
+# env_unset KEY — every `KEY=` line of the office's .env is removed, written the same way; with none there the file is
+# not rewritten (0). Non-zero, having changed nothing, on a bad key.
+env_unset() { _env_write unset "${1:-}" ""; }
+_env_write() {   # set|unset KEY VALUE — env_set's and env_unset's one writer
+  local mode="$1" key="$2" value="$3"
+  [[ "${key}" =~ ^[A-Z][A-Z0-9_]*$ ]] || { echo "env_${mode}: not a key: ${key}" >&2; return 1; }
+  case "${value}" in *$'\n'*|*$'\r'*) echo "env_${mode}: ${key}: a value is one line" >&2; return 1 ;; esac
+  ENV_SET_MODE="${mode}" ENV_SET_KEY="${key}" ENV_SET_VALUE="${value}" python3 - "$(npath "${REPO_ROOT}/.env")" <<'PY'
 import os, re, shutil, sys, tempfile
 path = os.path.realpath(sys.argv[1])
-key, value = os.environ["ENV_SET_KEY"], os.environ["ENV_SET_VALUE"]
+mode, key, value = os.environ["ENV_SET_MODE"], os.environ["ENV_SET_KEY"], os.environ["ENV_SET_VALUE"]
 with open(path, encoding="utf-8") as f:
     lines = f.read().split("\n")
 own = re.compile("^" + re.escape(key) + "=")
-hit = False
-for i, ln in enumerate(lines):
-    if own.match(ln):
-        lines[i] = key + "=" + value
-        hit = True
-if not hit:
-    lines.insert(len(lines) - 1 if lines and lines[-1] == "" else len(lines), key + "=" + value)
+if mode == "unset":
+    kept = [ln for ln in lines if not own.match(ln)]
+    if len(kept) == len(lines):
+        sys.exit(0)
+    lines = kept
+else:
+    hit = False
+    for i, ln in enumerate(lines):
+        if own.match(ln):
+            lines[i] = key + "=" + value
+            hit = True
+    if not hit:
+        lines.insert(len(lines) - 1 if lines and lines[-1] == "" else len(lines), key + "=" + value)
 fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".env.set-")
 with os.fdopen(fd, "w", encoding="utf-8") as f:
     f.write("\n".join(lines))
 shutil.copymode(path, tmp)
+st = os.stat(path)
+try:
+    os.chown(tmp, st.st_uid, st.st_gid)
+except OSError:
+    pass
 os.replace(tmp, path)
 PY
 }
@@ -140,7 +157,7 @@ DN="$(read_env DEPLOYMENT_NAME)"; DN="${DN:-bina-deployment}"
 #
 # A config that names NO helper is the common case on plain Linux (`{"auths": {}}`), and there grep
 # finds nothing and exits 1. This runs as the file is sourced, under the CALLER's options: `bbox`
-# sets `-euo pipefail`, so a bare grep in the pipeline ended `./bbox run` with exit 1 before it had
+# sets `-euo pipefail`, so a bare grep in the pipeline ended `./dgo run` with exit 1 before it had
 # printed a line — every fresh clone on such a machine (measured on the Dell, 2026-10-20, DGO-823).
 # The grep is braced with `|| true`, the idiom `_env_raw` uses.
 docker_creds_guard() {
@@ -154,12 +171,40 @@ docker_creds_guard() {
   mkdir -p "${own}" 2>/dev/null || return 0
   [ -f "${own}/config.json" ] || printf '{}\n' > "${own}/config.json" 2>/dev/null || return 0
   export DOCKER_CONFIG="${own}"
-  [ -n "${BBOX_CREDS_SAID:-}" ] || echo "[bbox] ${cfg} names the credential helper '${helper}', which this machine does not have — using an empty docker client config (data/.docker-client) so pulls and builds do not die on it" >&2
+  [ -n "${BBOX_CREDS_SAID:-}" ] || echo "[$(cli_name)] ${cfg} names the credential helper '${helper}', which this machine does not have — using an empty docker client config (data/.docker-client) so pulls and builds do not die on it" >&2
   export BBOX_CREDS_SAID=1
 }
 docker_creds_guard
 N8N_CONTAINER="${N8N_CONTAINER:-n8n-${DN}}"
-PG_CONTAINER="${PG_CONTAINER:-n8n-postgres-${DN}}"
+# n8n's database (DGO-2542): in its own Postgres where this office runs that part of n8n, and in the platform's
+# sql where it does not — a new office: its own database and role there (apps/n8n/hooks/prepare). The compiler
+# names every part this office does not run in .generated/parts.off; where the part this container is named for
+# is one, the office's sql provider answers its name and holds the database. Either server is reached the same
+# way: `docker exec "${PG_CONTAINER}" psql -h 127.0.0.1 -U <POSTGRES_USER> -d <POSTGRES_DB>` — both trust
+# 127.0.0.1, and supabase-db's socket maps a root exec to `postgres` alone.
+if [ -z "${PG_CONTAINER:-}" ]; then
+  PG_CONTAINER="n8n-postgres-${DN}"
+  if [ -f "${REPO_ROOT}/.generated/parts.off" ] \
+     && grep -qxF -- "${PG_CONTAINER%-"${DN}"}" "${REPO_ROOT}/.generated/parts.off"; then
+    PG_CONTAINER="supabase-db-${DN}"
+  fi
+fi
+# n8n_db_admin — the role that drops and makes n8n's database (a restore, a dump's load): on n8n's own Postgres its
+# own role (.env POSTGRES_USER, that server's superuser, and its only role); on the platform's sql `supabase_admin`,
+# its superuser over 127.0.0.1 (as platform-base/postgres's own hooks reach it) — n8n's role there creates no
+# database, and no other role is made a member of it (apps/n8n/hooks/prepare)
+n8n_db_admin() { case "${PG_CONTAINER}" in supabase-db-*) echo supabase_admin ;; *) read_env POSTGRES_USER ;; esac; }
+# compiled_services <svc>… — of the services named, the ones this office's compiled project declares, in the order
+# given. A compose command that names one the project does not have refuses ALL of them ("no such service"), and an
+# office need not run every service of an app: n8n's second worker is a part a new office does not run (DGO-2542).
+# When compose cannot be asked, the names come back as given. An EMPTY answer is none of them: a caller never hands
+# it to compose as it is — a compose verb given no service acts on every service of the office.
+compiled_services() {
+  local have s out=""
+  have="$(dcx config --services 2>/dev/null)" && [ -n "${have}" ] || { printf '%s\n' "$*"; return 0; }
+  for s in "$@"; do _is_line "${s}" "${have}" && out="${out:+${out} }${s}"; done
+  printf '%s\n' "${out}"
+}
 
 # colors (disabled when stdout is not a TTY, e.g. CI logs)
 if [ -t 1 ]; then c0=$'\033[0m'; c1=$'\033[1m'; cr=$'\033[31m'; cg=$'\033[32m'; cy=$'\033[33m'
@@ -168,26 +213,29 @@ else c0=""; c1=""; cr=""; cg=""; cy=""; fi
 ok()   { echo "  ${cg}✓${c0} $*"; }
 warn() { echo "  ${cy}!${c0} $*"; }
 bad()  { echo "  ${cr}✗${c0} $*"; }
-log()  { echo "[${LOG_TAG:-bbox}] $*"; }
+# The command's name in what this library prints (DGO-2484): dgo — or «bbox» when the old name's alias called it (dgo
+# sets CLI before it sources this file), so a tool that reads «./bbox …»'s output reads the bytes it always read.
+cli_name() { if [ "${CLI:-}" = bbox ]; then echo bbox; else echo dgo; fi; }
+log()  { echo "[${LOG_TAG:-$(cli_name)}] $*"; }
 # say — the same trap `die` had below, hit again. `say` was defined in bbox and, separately, in
 # scripts/onboarding, but never here — so the moment a shared helper in THIS file used it
 # (ensure_network, run_app_hooks) it worked from those two callers and died with
 # "say: command not found" from anything else that sources the library, such as an app's hook.
 # Callers that want their own prefix still override it after sourcing; onboarding does.
-say()  { echo "${c1}[${LOG_TAG:-bbox}]${c0} $*"; }
+say()  { echo "${c1}[${LOG_TAG:-$(cli_name)}]${c0} $*"; }
 # die — abort loudly. ui-map.sh called `|| die "UI inventory has drift"` but nothing ever
 # defined it, so bash printed "die: command not found" and CARRIED ON: a hard gate that
 # could not fail. Defined here so every script that sources lib.sh gets it.
-die()  { echo "${cr}[${LOG_TAG:-bbox}] error:${c0} $*" >&2; exit 1; }
+die()  { echo "${cr}[${LOG_TAG:-$(cli_name)}] error:${c0} $*" >&2; exit 1; }
 
 # ── BBOX_TMP — scratch paths that cannot collide between users ───────────────────────────────
 # A FIXED path under /tmp is a trap on any host where bbox is run by more than one user, and it
 # fails in the most confusing way available.
 #
-# Measured 2026-07-30. Someone ran bbox as `owner`, which left /tmp/bbox-glitchtip-push.log owned
+# Measured 2026-07-30. Someone ran dgo as `owner`, which left /tmp/bbox-glitchtip-push.log owned
 # by owner, mode 644. Every later run as root then died on the REDIRECT:
 #
-#   ./bbox: line 268: /tmp/bbox-glitchtip-push.log: Permission denied
+#   «./bbox: line 268: /tmp/bbox-glitchtip-push.log: Permission denied»
 #
 # Root, denied write on a 644 file it does not own — because `fs.protected_regular=2` (default on
 # this kernel) forbids writing to another user's file in a sticky world-writable directory, and
@@ -208,7 +256,7 @@ chmod 700 "${BBOX_TMP}" 2>/dev/null || true
 export BBOX_TMP
 
 # ── Git-Bash is not a way to run this stack ─────────────────────────────────────────────────
-# On Windows the entry point is bbox.cmd, which forwards into the WSL distro. Running bbox directly
+# On Windows the entry point is dgo.cmd, which forwards into the WSL distro. Running dgo directly
 # from Git-Bash reaches neither engine that matters: the project engine's socket lives inside the
 # distro and is not visible from Win32, so the only daemon Git-Bash can actually see is Docker
 # Desktop's — which is precisely the engine this stack must never deploy into.
@@ -220,7 +268,7 @@ export BBOX_TMP
 # pointer, not a fallback.
 case "$(uname -s 2>/dev/null)" in
   MINGW*|MSYS*|CYGWIN*)
-    die "running under Git-Bash. On Windows, run bbox.cmd from CMD/PowerShell in the repo directory instead (e.g. 'bbox.cmd run'). Git-Bash can only reach Docker Desktop, which this stack never uses. See ai/context/running-on-wsl.md." ;;
+    die "running under Git-Bash. On Windows, run dgo.cmd from CMD/PowerShell in the repo directory instead (e.g. 'dgo.cmd run'). Git-Bash can only reach Docker Desktop, which this stack never uses. See context/dgo/running-on-wsl.md." ;;
 esac
 
 # ── which docker ENGINE this stack talks to ─────────────────────────────────────────────────
@@ -237,7 +285,7 @@ esac
 #                                                            authentik+glitchtip+redis, created by
 #                                                            an earlier run that landed in the wrong
 #                                                            engine and reported success
-# The next `bbox run` would have deployed into Desktop's again and left the real stack dark.
+# The next `dgo run` would have deployed into Desktop's again and left the real stack dark.
 #
 # It is not merely confusing. Desktop's daemon is not started with DOCKER_MIN_API_VERSION=1.24, so
 # traefik v3.3's docker provider discovers ZERO routers there and every *.localhost 404s while
@@ -245,7 +293,7 @@ esac
 #
 # So the project owns its own endpoint, one Docker Desktop has no reason to touch, and pins
 # DOCKER_HOST to it. Desktop may be installed, running, or absent; it is simply irrelevant. bbox's
-# need_docker PROVISIONS that socket; this only SELECTS it, and it lives here rather than in bbox so
+# need_docker PROVISIONS that socket; this only SELECTS it, and it lives here rather than in dgo so
 # scripts/dc and every other entry point that sources lib.sh get the same engine for free.
 # EXPORTED, because it is not only the CLI that needs the right engine: traefik, machine,
 # connections, app-management, any-concurrency and portainer all bind-mount the docker socket, and
@@ -255,11 +303,25 @@ esac
 # *.localhost while reporting healthy. Measured 2026-07-30: opening Docker Desktop re-bound
 # /var/run/docker.sock inside the distro, and stopping Desktop's stray containers took the whole
 # site down while all 39 real containers stayed up and healthy.
-export BBOX_DOCKER_SOCK="${BBOX_DOCKER_SOCK:-/run/bbox-docker.sock}"
+#
+# THE NAME (cli-105, DGO-2484): the project socket is /run/dgo-docker.sock, and for one release docker.service listens on
+# /run/bbox-docker.sock beside it (ensure_project_engine's drop-in) — two sockets dockerd makes before it brings back a
+# single container, never a link made after it. THE DEFAULT STAYS THE FORMER PATH THIS RELEASE, the one every office's
+# containers mount: while it is a socket, or while the new one is not one either (need_docker provisions both). A
+# default that moved when dockerd first listened on the new path would move the host's choice and not the one a
+# container made earlier carries (BBOX_HOST_DOCKER_SOCK, for a `dc up` from inside it): each would recreate the edge
+# back to its own. So nothing is recreated by the rename, and cli-108 moves every office to the new path at once.
+DGO_PROJECT_SOCK=/run/dgo-docker.sock
+DGO_FORMER_SOCK=/run/bbox-docker.sock   # the former path, answered until cli-108
+dgo_default_sock() {
+  if [ -S "${DGO_FORMER_SOCK}" ] || [ ! -S "${DGO_PROJECT_SOCK}" ]; then printf '%s' "${DGO_FORMER_SOCK}"
+  else printf '%s' "${DGO_PROJECT_SOCK}"; fi
+}
+export BBOX_DOCKER_SOCK="${BBOX_DOCKER_SOCK:-$(dgo_default_sock)}"
 
 # Desktop names itself: `docker info` reports OperatingSystem "Docker Desktop". One call per
 # candidate — prints "desktop", "native", or nothing at all when the endpoint is dead.
-bbox_endpoint_kind() {
+dgo_endpoint_kind() {
   local os
   os="$( docker -H "$1" info --format '{{.OperatingSystem}}' 2>/dev/null )" || return 0
   [ -n "${os}" ] || return 0
@@ -268,7 +330,7 @@ bbox_endpoint_kind() {
 
 # Resolve once, then inherit: exported, so compose and every child script reuse the decision.
 # BBOX_DOCKER_HOST is the escape hatch — taken verbatim, no probing.
-# bbox_engine_chosen <endpoint> — record ONE engine decision for both the CLI and the containers.
+# dgo_engine_chosen <endpoint> — record ONE engine decision for both the CLI and the containers.
 #
 # DOCKER_HOST is what the CLI talks to. BBOX_DOCKER_SOCK is what compose interpolates into the
 # socket bind-mount of traefik, machine, connections, app-management and any-concurrency. They
@@ -287,7 +349,7 @@ bbox_endpoint_kind() {
 # (the in-container `docker exec ... node` calls are a different thing and always fine). A bare
 # `node` resolves from an interactive login shell and NOT from a script, a hook, a cron job, or
 # CI — those inherit a PATH without the userland install dirs a version manager adds via
-# .bashrc. That asymmetry is a trap: `bbox n8n push indox --wf X` succeeded by hand and, minutes
+# .bashrc. That asymmetry is a trap: `dgo n8n push indox --wf X` succeeded by hand and, minutes
 # later, the identical command from a background script died with
 #     apps/n8n/hooks/push-app: line 124: node: command not found
 # which reads as a broken push rather than a missing PATH entry. The same bug, in the Python
@@ -296,7 +358,7 @@ bbox_endpoint_kind() {
 #
 # $NODE_BIN wins, then PATH, then the usual install locations. Deliberately the same search
 # order as _node() in scripts/refactor/n8n_blueprint.py — two languages, one rule.
-bbox_node() {
+dgo_node() {
   if [ -n "${BBOX_NODE_RESOLVED:-}" ]; then printf '%s' "${BBOX_NODE_RESOLVED}"; return 0; fi
   local _c
   for _c in "${NODE_BIN:-}" "$(command -v node 2>/dev/null || true)"             "${HOME}/.local/bin/node" "${HOME}/.local/opt/node/bin/node"             /usr/local/bin/node /usr/bin/node; do
@@ -310,33 +372,33 @@ bbox_node() {
   die "no \`node\` on this host, and blueprints are TypeScript. Looked at \$NODE_BIN, PATH, ~/.local/bin/node, ~/.local/opt/node/bin/node, /usr/local/bin/node, /usr/bin/node. Install node, or set NODE_BIN=/path/to/node."
 }
 
-bbox_engine_chosen() {
+dgo_engine_chosen() {
   export DOCKER_HOST="$1" BBOX_ENGINE_RESOLVED=1
   # Only a unix socket can be bind-mounted; a tcp:// engine leaves BBOX_DOCKER_SOCK alone, and
-  # bbox_assert_engine_socket below is what refuses to start a socket-mounting stack against it.
+  # dgo_assert_engine_socket below is what refuses to start a socket-mounting stack against it.
   case "$1" in unix://*) export BBOX_DOCKER_SOCK="${1#unix://}" ;; esac
 }
 
-bbox_select_engine() {
+dgo_select_engine() {
   [ -n "${BBOX_ENGINE_RESOLVED:-}" ] && return 0
   if [ -n "${BBOX_DOCKER_HOST:-}" ]; then
-    bbox_engine_chosen "${BBOX_DOCKER_HOST}"; return 0
+    dgo_engine_chosen "${BBOX_DOCKER_HOST}"; return 0
   fi
   local ep
   for ep in "unix://${BBOX_DOCKER_SOCK}" "${DOCKER_HOST:-}" "unix:///var/run/docker.sock" "unix:///run/docker.sock"; do
     [ -n "${ep}" ] || continue
-    [ "$(bbox_endpoint_kind "${ep}")" = native ] || continue
-    bbox_engine_chosen "${ep}"; return 0
+    [ "$(dgo_endpoint_kind "${ep}")" = native ] || continue
+    dgo_engine_chosen "${ep}"; return 0
   done
   return 1   # nothing non-Desktop reachable — need_docker provisions the project's own daemon
 }
 
-# bbox_assert_engine_socket — refuse to hand containers something that is not a socket.
+# dgo_assert_engine_socket — refuse to hand containers something that is not a socket.
 #
 # The whole class of bug above is invisible precisely because Docker is helpful: it creates the
 # missing source rather than failing. One stat turns "the edge proxy is healthy and nothing
 # routes" into a sentence naming the actual path.
-bbox_assert_engine_socket() {
+dgo_assert_engine_socket() {
   [ -S "${BBOX_DOCKER_SOCK}" ] && return 0
   if [ -d "${BBOX_DOCKER_SOCK}" ]; then
     die "BBOX_DOCKER_SOCK=${BBOX_DOCKER_SOCK} is a DIRECTORY, not a socket — Docker created it
@@ -348,7 +410,7 @@ bbox_assert_engine_socket() {
   die "BBOX_DOCKER_SOCK=${BBOX_DOCKER_SOCK} does not exist. The engine in use is
    \$DOCKER_HOST=${DOCKER_HOST:-<unset>}; containers cannot be handed a socket that is not there."
 }
-bbox_select_engine || true
+dgo_select_engine || true
 
 # dcx — the ONLY correct way to invoke docker compose for this stack.
 #
@@ -369,7 +431,7 @@ bbox_select_engine || true
 # punctuation left after normalising, yields an EMPTY name and every compose call dies with
 # "project name must not be empty" — measured 2026-09-17 on a Mac whose clone was
 # "הלשכה הדיגיטלית שלי ". The failure cascades: every wait loop that shells compose times out
-# instantly and `bbox run` reports SSO/glitchtip/health failures that are nothing of the sort.
+# instantly and `dgo run` reports SSO/glitchtip/health failures that are nothing of the sort.
 #
 # The fix sets a name ONLY when compose's own derivation would be empty. A Latin basename keeps
 # compose's derivation byte-for-byte — this must never re-point an existing deployment (the VPS's
@@ -381,7 +443,7 @@ bbox_select_engine || true
 # good compose name — for a project that does not exist. Measured 2026-09-30 21:13: every
 # `./scripts/dc exec` from the agent's shell answered `service "project-pln" is not running`
 # (compose: "project has been loaded without an explicit name from a symlink. Using name office"),
-# so the agent's own hooks (`bbox project-pln tasks`) printed nothing while the same command worked
+# so the agent's own hooks (`dgo project-pln tasks`) printed nothing while the same command worked
 # from the host. `pwd -P` resolves the symlink to the bind-mounted host path, and the derivation
 # below then agrees with the host's byte for byte.
 #
@@ -448,17 +510,17 @@ compose_args() {
     # tr -d '\r': Windows python prints CRLF, and a trailing CR inside the path makes docker
     # fail with "The filename, directory name, or volume label syntax is incorrect."
   done < <( cd "${REPO_ROOT}" && python3 platform/manager/reconcile.py compose-files 2>/dev/null | tr -d '\r' )
-  # A folder the office MOVED out of (`bbox home move`, DGO-2019) runs no compose: it is the same project, and a `dc up`
-  # here would recreate every container on this stale copy (bbox refuses there too; scripts/dc reads only this file)
+  # A folder the office MOVED out of (`dgo home move`, DGO-2019) runs no compose: it is the same project, and a `dc up`
+  # here would recreate every container on this stale copy (dgo refuses there too; scripts/dc reads only this file)
   if [ -f "${REPO_ROOT}/MOVED-TO.txt" ]; then
-    echo "[bbox] this folder was moved — the office runs from $(head -1 "${REPO_ROOT}/MOVED-TO.txt"): compose is not run here" >&2
+    echo "[$(cli_name)] this folder was moved — the office runs from $(head -1 "${REPO_ROOT}/MOVED-TO.txt"): compose is not run here" >&2
     a="${a} -f MOVED-TO.txt-this-folder-was-moved.yml"
   fi
   # A store that cannot move to data/<app>/ on this office yet runs from its volume (DGO-2019): one file per app,
-  # written by platform/manager/datahome.py at every bbox run, and read only while that app is compiled — a file
+  # written by platform/manager/datahome.py at every dgo run, and read only while that app is compiled — a file
   # naming a service compose no longer has would fail every command of the office. A store whose move no run has
   # decided yet is added here first (`waits`: files only, no engine), so a change that lands between two runs — a
-  # pull, a commit in the checkout — never starts an app on an empty folder before `bbox run` has looked at it.
+  # pull, a commit in the checkout — never starts an app on an empty folder before `dgo run` has looked at it.
   # FAILS CLOSED, narrowly: when `waits` cannot read the stores, an app whose move no run has decided (no record in
   # data/.moves/<app>/, no wait file) is given a compose file that does not exist, so compose refuses to run instead
   # of starting that app on an empty folder; the message says why. An app already decided is never held.
@@ -469,35 +531,42 @@ compose_args() {
   if [ -n "${moving}" ] \
      && ! ( cd "${REPO_ROOT}" && COMPOSE_PROJECT_NAME="$(office_project)" python3 platform/manager/datahome.py waits ) \
           >/dev/null 2>&1; then
-    for m in ${moving}; do
+    # one path a line: a checkout under a folder with a space («Portable DGO», the Dell) split each path in two, and the
+    # refusal below named «Desktop:» instead of the app (the C5 drill, 2026-11-28)
+    while IFS= read -r m; do
+      [ -n "${m}" ] || continue
       aid="$(basename "$(dirname "${m}")")"
       [ -d "${REPO_ROOT}/data/.moves/${aid}" ] && continue
       undecided="${undecided} ${aid}"
       [ -f "${REPO_ROOT}/data/.moves/wait/${aid}.yml" ] && continue
-      echo "[bbox] ${aid}: the data move cannot say where its state is (platform/manager/datahome.py waits failed) — compose is not run until it can: ./bbox data plan" >&2
-      a="${a} -f data/.moves/REFUSED-${aid}-see-bbox-data-plan.yml"
-    done
+      echo "[$(cli_name)] ${aid}: the data move cannot say where its state is (platform/manager/datahome.py waits failed) — compose is not run until it can: ./$(cli_name) data plan" >&2
+      a="${a} -f data/.moves/REFUSED-${aid}-see-dgo-data-plan.yml"
+    done <<<"${moving}"
     while IFS= read -r inc; do
       raid="$(basename "$(dirname "${inc}")")"
       [ -f "${REPO_ROOT}/data/.moves/wait/${raid}.yml" ] && continue
       for aid in ${undecided}; do
         [ "${aid}" != "${raid}" ] && grep -qE "data/${aid}([^A-Za-z0-9_.-]|\$)" "${REPO_ROOT}/${inc}" 2>/dev/null || continue
-        echo "[bbox] ${raid}: it reads ${aid}'s store, which the data move cannot place yet (waits failed) — compose is not run until it can: ./bbox data plan" >&2
-        a="${a} -f data/.moves/REFUSED-${raid}-see-bbox-data-plan.yml"
+        echo "[$(cli_name)] ${raid}: it reads ${aid}'s store, which the data move cannot place yet (waits failed) — compose is not run until it can: ./$(cli_name) data plan" >&2
+        a="${a} -f data/.moves/REFUSED-${raid}-see-dgo-data-plan.yml"
         break
       done
-    done < <(sed -n 's/^- \(.*\/docker-compose\.yml\)$/\1/p' "${REPO_ROOT}/.generated/compose.yml" 2>/dev/null)
+    # an app compiled without a part the office does not run is included from its own folder as
+    # `- path: .generated/parts/<id>.yml` + `  project_directory: <root>/<id>` (DGO-2542): its own file is read here
+    done < <(sed -n -e 's/^- \(.*\/docker-compose\.yml\)$/\1/p' -e 's/^  project_directory: \(.*\)$/\1\/docker-compose.yml/p' \
+               "${REPO_ROOT}/.generated/compose.yml" 2>/dev/null)
   fi
   for f in "${REPO_ROOT}"/data/.moves/wait/*.yml; do
     [ -f "${f}" ] || continue
-    grep -qF "/$(basename "${f}" .yml)/docker-compose.yml" "${REPO_ROOT}/.generated/compose.yml" 2>/dev/null \
+    { grep -qF "/$(basename "${f}" .yml)/docker-compose.yml" "${REPO_ROOT}/.generated/compose.yml" 2>/dev/null \
+        || grep -qxE "  project_directory: [A-Za-z0-9._/-]+/$(basename "${f}" .yml)" "${REPO_ROOT}/.generated/compose.yml" 2>/dev/null; } \
       && a="${a} -f data/.moves/wait/$(basename "${f}")"
   done
   # OVERLAYS — extra -f files appended AFTER the compiled ones, so compose merges them on top.
-  # scripts/dc has always read this; dcx (i.e. every bbox verb) did not, so an overlay applied
-  # under ./scripts/dc and silently did nothing under ./bbox run. That split also meant
+  # scripts/dc has always read this; dcx (i.e. every dgo verb) did not, so an overlay applied
+  # under ./scripts/dc and silently did nothing under ./dgo run. That split also meant
   # platform/profiles/ci-images.yml — the prebuilt-image overlay the indox-e2e lane depends on —
-  # could never be combined with a bbox verb. One list, both entry points.
+  # could never be combined with a dgo verb. One list, both entry points.
   for f in ${OVERLAYS:-}; do
     [ -n "${f}" ] && a="${a} -f ${f}"
   done
@@ -513,7 +582,7 @@ compose_args() {
 # /mnt/wsl/docker-desktop/cli-tools/ — docker-compose among them — and that directory outranks the
 # distro's. So `docker compose version` reported v2.34.0-desktop.1 while the package this project
 # installs (docker-compose-plugin, via debian-install.sh) sat unused at the path below at v5.3.1.
-# Every bbox run had been driving the project engine with Docker Desktop's compose binary, and
+# Every dgo run had been driving the project engine with Docker Desktop's compose binary, and
 # uninstalling Desktop would have dangled the symlink and broken the CLI while the engine, images
 # and volumes stayed perfectly healthy.
 #
@@ -555,7 +624,7 @@ export BBOX_REPO_HOST="${REPO_ROOT}"
 # .env setting unreachable, i.e. exactly the "hardcoded somewhere else" failure this replaces.
 #
 # A CONTAINER THAT RUNS COMPOSE IS NOT THE HOST, and its own /etc/timezone says UTC: an n8n brought
-# up from the apps screen or by an agent ran its schedule three hours off the one `bbox run` made
+# up from the apps screen or by an agent ran its schedule three hours off the one `dgo run` made
 # (measured 2026-10-06 — 11 services compiled differently by who asked). Such a container is handed
 # the host's zone when it is created (BBOX_HOST_TZ, in its own compose file) and answers with it.
 host_tz() {
@@ -702,17 +771,34 @@ _dcx_exec_direct() {
   DCX_DIRECT=(docker exec -i ${opts[@]+"${opts[@]}"} "${ids}" "$@")
 }
 
+# images_record <since epoch> <HEAD then> [<image ref>…] — after a build, which commit each image it MADE was built
+# from (v040-1001, C1). scripts/version.py writes data/versions/images.json, and `dgo version` reads it. An image is
+# added only when it was created since <since> and is not recorded yet: a cache hit keeps its image and its entry.
+# The commit is HEAD as the build BEGAN (build_head): a long build on a checkout others commit to ends at another one.
+# The commit is NEVER put in a service's compose config. A value there that moves with every commit would give every
+# image a new ID and every service a new config hash, so each take would rebuild and recreate the whole office. The
+# extra refs are images built outside compose (ccr_build_serial), which carry no compose project label. A record
+# that cannot be written is one line on stderr: it never fails the build.
+images_record() {
+  ( cd "${REPO_ROOT}" && python3 "$(npath "${REPO_ROOT}/scripts/version.py")" record --since "$1" \
+      --project "$(office_project)" --head "${2:-}" "${@:3}" ) \
+    || echo "[$(cli_name)] the build's version record was not written (scripts/version.py record) — the build stands" >&2
+  return 0
+}
+# build_head — HEAD as a build begins, or nothing (a container with no git: the record reads .git itself). One call.
+build_head() { git -C "${REPO_ROOT}" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null || true; }
+
 dcx() {
   if [ "${1:-}" = exec ] && _dcx_exec_direct "${@:2}"; then
     "${DCX_DIRECT[@]}"; return $?
   fi
   [ -x "${BBOX_COMPOSE}" ] \
-    || die "compose plugin missing at ${BBOX_COMPOSE} — run: bbox install debian (installs docker-compose-plugin)"
+    || die "compose plugin missing at ${BBOX_COMPOSE} — run: ./$(cli_name) install debian (installs docker-compose-plugin)"
   export_host_tz
   export_cert_resolver
   # n8n-postgres's nofile request, capped to this host's hard limit for THIS process (DGO-125): every caller
   # that creates a container gets it — app-management's `scripts/dc up`, a hook's own `dcx up` — and not only
-  # `bbox run` and the baseline, which used to leave the cap in .env for the others. Only for a command that
+  # `dgo run` and the baseline, which used to leave the cap in .env for the others. Only for a command that
   # creates containers: `scripts/dc config` is what packaging ships (make-runtime-compose.py), and it must
   # not depend on the build host. A no-op where the limit already meets the request; a `[bbox]` notice on
   # stderr, which a caller reading compose's own error skips (converge.py).
@@ -720,11 +806,13 @@ dcx() {
   # What must be refused is handing a CONTAINER something that is not a socket — so it is asked of
   # the commands that create one. `config` needs no engine at all, and a lane without one runs it
   # (`scripts/dc config`, which comes through here now).
-  if compose_is_recreate "$@"; then bbox_assert_engine_socket; fi
+  if compose_is_recreate "$@"; then dgo_assert_engine_socket; fi
   deploy_ledger_gate "$@" || return 1      # never a build or recreate that drops what runs here
   compose_admit "$@" || return 1     # a build on a disk under its floor, where the office enforces it (DGO-1393)
-  local rc=0 later=0 held_rc=0
+  local rc=0 later=0 held_rc=0 built_since="" built_head=""
   local -a asked=("$@")
+  # a build is timed from here, so that what it made is recorded below by its commit (images_record, v040-1001)
+  if compose_is_build "$@"; then built_since="$(date +%s)"; built_head="$(build_head)"; fi
   # an app at work is not recreated under its people (DGO-2129): its services leave the command, and come up after it
   if compose_when_idle_split _dcx_run "$@"; then
     later=1
@@ -757,6 +845,8 @@ dcx() {
     image_refresh "${asked[@]}"
     netns_rejoin || rc=$?; cpu_caps_apply
   fi
+  # what the build made, whatever its exit (a build that failed halfway made images too); it changes no exit code
+  [ -z "${built_since}" ] || images_record "${built_since}" "${built_head}"
   [ "${rc}" -ne 0 ] || deploy_ledger_record "${asked[@]}"
   [ "${rc}" -ne 0 ] || rc="${held_rc}"
   return "${rc}"
@@ -776,7 +866,7 @@ dcx() {
 # run names every container it would re-create. (Comparing `config --hash` with the hash a
 # container is stamped with was tried first and cried wolf for six services: the two are not the
 # same number for a service that reads an env_file or lives in another service's namespace.)
-# `bbox status` prints it and scripts/config-by-caller.sh asks the same question; what brings them
+# `dgo status` prints it and scripts/config-by-caller.sh asks the same question; what brings them
 # in line is a bring-up, which re-creates exactly these. No admission slot is taken: it is a question.
 #
 # The question has to be asked AS a bring-up asks it. The host's time zone is part of what dcx hands
@@ -784,9 +874,9 @@ dcx() {
 # names all eleven — the same trap as a service brought up from a shell that never exported it.
 #
 # With a ceiling: on a clean machine whose base was only half up, the dry run was still waiting 300 s
-# later and `bbox status` never answered (the fresh-install run, DGO-1038). Past 60 s it says so on
+# later and `dgo status` never answered (the fresh-install run, DGO-1038). Past 60 s it says so on
 # stderr and RETURNS 3 — "could not tell", never a silent "nothing is stale": config-by-caller.sh (and
-# so `bbox baseline`'s one-identity check) read an empty answer as "would re-create: none" (its reader).
+# so `dgo baseline`'s one-identity check) read an empty answer as "would re-create: none" (its reader).
 stale_containers() {
   local out rc
   out="$( ( export_host_tz; export_cert_resolver; ccr_clamp_nofile --notice
@@ -800,7 +890,7 @@ stale_containers() {
     | sort -u || true
   case "${rc}" in
     124|137)   # timeout's TERM (124), or its KILL 5 s later for a compose that ignored the TERM (137)
-      echo "[bbox] stale check: compose's dry run did not answer in 60 s — what is stale is unknown" >&2
+      echo "[$(cli_name)] stale check: compose's dry run did not answer in 60 s — what is stale is unknown" >&2
       return 3 ;;
     0|"") ;;
     *)         # compose STOPPED partway (measured 2026-11-11: «No such image» under --no-build, exit 1) — the names
@@ -810,7 +900,7 @@ stale_containers() {
              | head -1 | cut -c1-200)"
       [ -n "${why}" ] || why="$(printf '%s\n' "${out}" | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' | grep -v '__stale_rc=' \
              | grep -v '^[[:space:]]*$' | tail -1 | cut -c1-200)"
-      echo "[bbox] stale check: compose's dry run exited ${rc} — the list may be partial: ${why:-(it said nothing)}" >&2 ;;
+      echo "[$(cli_name)] stale check: compose's dry run exited ${rc} — the list may be partial: ${why:-(it said nothing)}" >&2 ;;
   esac
   return 0
 }
@@ -821,13 +911,13 @@ stale_containers() {
 # A container name is global to the engine; a compose project is not. A container created for this
 # deployment from somewhere compose named differently — another clone, a path it derived another
 # project from, a hand-run compose — is invisible to this project's `down` and immovable for its
-# `up`: `bbox stop` leaves it serving, and the next bring-up dies on "container name already in
+# `up`: `dgo stop` leaves it serving, and the next bring-up dies on "container name already in
 # use" PARTWAY, with whatever came after it in the order never created. Measured 2026-08-22: one
 # such container, and the bring-up it broke left the gateway and the object store uncreated — seen
 # by a person as a DNS error in a dashboard, three layers from the cause
 # (issues/compose-project-name-follows-cwd.yaml). The names are the compiled configuration's own
-# and the labels are the engine's, so nothing here is a list. `bbox status` prints what this finds
-# and `bbox run` refuses to start over it — saying which project holds what — instead of colliding.
+# and the labels are the engine's, so nothing here is a list. `dgo status` prints what this finds
+# and `dgo run` refuses to start over it — saying which project holds what — instead of colliding.
 foreign_containers() {
   ( export_host_tz; export_cert_resolver; _dcx_run config --format json 2>/dev/null ) | python3 -c '
 import json, subprocess, sys
@@ -848,12 +938,12 @@ for line in ps.splitlines():
 # off_services — the compose services this office's DECLARED state says must NOT be running:
 # `service<TAB>app<TAB>disposition`, one per line. Empty when every declared service is on.
 #
-# WHY THIS EXISTS. `bbox status` and `scripts/baseline.sh` called any container that was not Up a
+# WHY THIS EXISTS. `dgo status` and `scripts/baseline.sh` called any container that was not Up a
 # problem, and a container's NAME cannot tell whether its app is supposed to run at all. Measured on
 # hp-laptop, 2026-11-01: `authentik` is `{state: disabled, by: cli}` (this office's identity moved to
-# `forward-auth`), its four containers sit exactly where `bbox apps disable` left them, and every
+# `forward-auth`), its four containers sit exactly where `dgo apps disable` left them, and every
 # daily health read opened with two permanent `DOWN:` lines. A warning that is always there is a
-# warning nobody reads — and DOWN is the one line meant to catch a real failure. `bbox baseline`'s
+# warning nobody reads — and DOWN is the one line meant to catch a real failure. `dgo baseline`'s
 # P3 census had the same two containers inside its "problems" list, for the same reason.
 #
 # The answer is NOT a second mapping: it is the COMPILER's own, through the module that renders the
@@ -873,7 +963,9 @@ try:
     import reconcile as R
     cat, state = R.load_catalog(), R.load_state()
     order, _diags = R.resolve(cat, state)
-    must = set(R.lane_services(cat, order))
+    off = R.running_parts(cat, state, order)[1]                 # (running, off, served)
+    offmap = R.parts_off_services(cat, order, off)
+    must = set(R.lane_services(cat, order, off=[s for d in offmap.values() for s in d]))
 except Exception:
     raise SystemExit(1)
 for aid in sorted(cat):
@@ -883,6 +975,13 @@ for aid in sorted(cat):
     for svc in R.compose_services(cat[aid]):
         if svc not in must:
             print(f"{svc}\t{aid}\t{dispo}")
+# a part this office does not run (DGO-2542): its services under the part's own id, so `dgo apps disable
+# n8n-worker-2` stops the worker and its runner
+for aid in order:
+    for p in R.app_parts(cat[aid]):
+        if p["id"] in off:
+            for svc in R.part_services(p):
+                print(f"{svc}\t{p['id']}\tdisabled")
 PY
   )
 }
@@ -890,16 +989,16 @@ PY
 # stop_off_apps <app>… — an app switched off stops (DGO-995): its running containers in THIS compose project,
 # for the services off_services names — so never one an enabled app still requires (the apps screen's rule:
 # switched off is not stopped while another app needs it). Stopped, not removed: its volumes and its container
-# stay, and `bbox apps enable` + `bbox run` bring it back. Prints one line per app; non-zero when a stop failed.
+# stay, and `dgo apps enable` + `dgo run` bring it back. Prints one line per app; non-zero when a stop failed.
 stop_off_apps() {
   local off app svcs svc ids stopped failed=0 project
-  # The project's name as compose itself resolves it (what `bbox status` prints): lib.sh exports COMPOSE_PROJECT_NAME
+  # The project's name as compose itself resolves it (what `dgo status` prints): lib.sh exports COMPOSE_PROJECT_NAME
   # only when .env pins it or the folder gives compose no name — on a Latin-named checkout (vps1's
   # digital-office) it is empty, and an empty label filter matches no container (the second reader).
   project="${COMPOSE_PROJECT_NAME:-}"
   [ -n "${project}" ] || project="$(dcx config --format json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("name") or "")' 2>/dev/null)"
-  [ -n "${project}" ] || { say "${cr}could not tell this office's compose project — nothing stopped; \`bbox status\` says what runs${c0}"; return 1; }
-  off="$(off_services)" || { say "${cy}could not read which services are off (the compiler did not answer) — nothing stopped; \`bbox run\` and \`bbox status\` say what runs${c0}"; return 1; }
+  [ -n "${project}" ] || { say "${cr}could not tell this office's compose project — nothing stopped; \`$(cli_name) status\` says what runs${c0}"; return 1; }
+  off="$(off_services)" || { say "${cy}could not read which services are off (the compiler did not answer) — nothing stopped; \`$(cli_name) run\` and \`$(cli_name) status\` say what runs${c0}"; return 1; }
   for app in "$@"; do
     svcs="$(printf '%s\n' "${off}" | awk -F'\t' -v a="${app}" '$2 == a { print $1 }')"
     if [ -z "${svcs}" ]; then
@@ -916,6 +1015,22 @@ stop_off_apps() {
     done
     if [ -n "${stopped}" ]; then say "${app}: switched off — stopped: ${stopped} (volumes kept)"
     else say "${app}: switched off — nothing of it was running"; fi
+  done
+  # …and every PART this office does not run now (DGO-2542): one goes off with another app too — the app that used
+  # what it serves switched off — and its services are in no compose project any more, so a container of one still
+  # running is an orphan. Said only when something was running.
+  local part
+  for part in $(cat "${REPO_ROOT}/.generated/parts.off" 2>/dev/null); do
+    case " $* " in *" ${part} "*) continue ;; esac
+    stopped=""
+    for svc in $(printf '%s\n' "${off}" | awk -F'\t' -v a="${part}" '$2 == a { print $1 }'); do
+      ids="$(docker ps -q --filter "label=com.docker.compose.project=${project}" \
+                          --filter "label=com.docker.compose.service=${svc}")" || { failed=1; continue; }
+      [ -n "${ids}" ] || continue
+      # shellcheck disable=SC2086
+      if docker stop -t 20 ${ids} >/dev/null; then stopped="${stopped:+${stopped} }${svc}"; else failed=1; say "${cr}${part}: could not stop ${svc}${c0}"; fi
+    done
+    [ -z "${stopped}" ] || say "${part}: off with it — stopped: ${stopped} (volumes kept)"
   done
   return "${failed}"
 }
@@ -956,7 +1071,7 @@ netns_rejoin() {
 # file as a new one, so after a pull the container goes on with the old file — on Linux its old
 # content, through the Mac engine's shared folder no file at all — and compose sees nothing to do: the
 # definition did not move. Measured 2026-10-31 (DGO-1040): the 10-30 harvest replaced browser42's
-# group-manager.py and logins.py; the MacBook's task runner, up since 10-26, answered every `bbox b42
+# group-manager.py and logins.py; the MacBook's task runner, up since 10-26, answered every `dgo b42
 # task` with "task command emitted invalid JSON" from then on (`/group-manager.py: No such file`
 # inside), the HP's the same, and the caddy in front of them still served the old Caddyfile. So after
 # every `up`, a running container with a read-only file mount whose file changed after the container
@@ -1008,7 +1123,7 @@ for c in rows:
   # the compiled config only now, when something IS stale: every hook's `up -d <svc>` comes through here
   while IFS= read -r s; do [ -n "${s}" ] && declared+=("${s}"); done < <(_dcx_run config --services 2>/dev/null || true)
   [ "${#declared[@]}" -gt 0 ] || return 0
-  self="$(bbox_self_service 2>/dev/null || true)"
+  self="$(dgo_self_service 2>/dev/null || true)"
   keep=""
   while IFS= read -r s; do
     [ -n "${s}" ] && [ "${s}" != "${self}" ] || continue
@@ -1058,7 +1173,7 @@ image_refresh() {
   # recreate to the self-update hook, so it is ALWAYS stale here), then docker's. Inside a container whose own service
   # cannot be named, nothing is recreated at all: a recreate from inside it would stop this very command (the reader)
   self="${COMPOSE_SELF:-}"
-  [ -n "${self}" ] || self="$(bbox_self_service 2>/dev/null || true)"
+  [ -n "${self}" ] || self="$(dgo_self_service 2>/dev/null || true)"
   # BBOX_DOCKERENV: where «this runs in a container» is read — /.dockerenv, unless a test says otherwise. The test that
   # read the real one passed on the Mac and failed in the CI runner, which IS a container (batch 95, G72)
   if [ -z "${self}" ] && [ -f "${BBOX_DOCKERENV:-/.dockerenv}" ]; then
@@ -1084,7 +1199,7 @@ image_refresh() {
   _dcx_run up -d --no-deps --force-recreate ${keep} || say "${cy}could not recreate ${keep}(above)${c0}"
   ids="$(_dcx_run ps -q 2>/dev/null)" || return 0
   # `if`, not `&&`: a loop whose last read is no recreated service would end non-zero, and kill a `set -e` caller
-  # (bbox apply, bbox rollback) right here (the reader)
+  # (dgo apply, dgo rollback) right here (the reader)
   # shellcheck disable=SC2086 — a list of container ids
   left="$(_image_stale ${ids} | while IFS= read -r s; do if [[ " ${keep}" == *" ${s} "* ]]; then printf '%s ' "${s}"; fi; done)" || left=""
   [ -z "${left}" ] || say "${cr}${left}still running an image that is not the one its tag names — this office runs the code before it (issues/dc-up-build-builds-a-new-image-and-leaves-the-container-on-the-old-one.yaml)${c0}"
@@ -1143,7 +1258,7 @@ cpu_caps_apply() {
 
 # ── HEAVY-JOB ADMISSION: one heavy job at a time on this engine, and only when memory allows ─────
 # The office runs several agents at once, and each can start a heavy job: an image build, a full
-# `bbox run`, a ui-map (2+ Chromium shards), a baseline. Measured 2026-09-30 on the 5 GiB macOS
+# `dgo run`, a ui-map (2+ Chromium shards), a baseline. Measured 2026-09-30 on the 5 GiB macOS
 # engine: a ui-map, a Plane recreate, nine `dgo-extend` rebuilds and a git rebuild overlapped — load 223,
 # swap 4096/4096 MiB, 77 MiB free. bina-ds then failed its healthcheck, the office agent's page
 # answered 404, and every agent's LLM stream timed out, so no agent could even stop its own job.
@@ -1151,7 +1266,7 @@ cpu_caps_apply() {
 # heavy_admit <label> takes ONE engine-wide slot — an flock on data/.locks/heavy, which the host,
 # the engine and every container that mounts the checkout (bina-ds does) see as the same lock —
 # then waits until MemAvailable >= BBOX_HEAVY_MIN_MB before returning. The slot is held by the
-# calling process and released when it exits, crashes included; nested calls (bbox run → dc build,
+# calling process and released when it exits, crashes included; nested calls (dgo run → dc build,
 # ui-map → dc) inherit BBOX_HEAVY_HELD and pass straight through. Waiting is not failing: a caller
 # that finds the slot busy says who holds it and waits (BBOX_HEAVY_WAIT, default 3 h) — it does
 # not error. BBOX_HEAVY=off disables it for one command (CI runners own their machine).
@@ -1166,12 +1281,23 @@ heavy_admit() {
   local limit="${BBOX_HEAVY_WAIT:-10800}" need="${2:-${BBOX_HEAVY_MIN_MB:-1200}}" avail fd
   mkdir -p "${dir}" 2>/dev/null || return 0
   exec {fd}>>"${dir}/heavy" || return 0
-  while ! flock -n "${fd}"; do
-    if [ $(( waited - said )) -ge 60 ]; then
+  while :; do
+    if flock -n "${fd}"; then
+      heavy_first_waits "${dir}" "${need}" || break
+      flock -u "${fd}"                         # …a follow cycle waits for the slot: it goes first (heavy_first_begin)
+      if [ $(( waited - said )) -ge 60 ]; then
+        say "waiting: a follow cycle is first in line for the heavy-job slot — $(cut -d' ' -f3- "${dir}/heavy.first" 2>/dev/null)" >&2
+        said="${waited}"
+      fi
+    elif [ $(( waited - said )) -ge 60 ]; then
       say "waiting for the heavy-job slot (one at a time on this engine) — held by: $(cat "${dir}/heavy.holder" 2>/dev/null || echo '?')" >&2
       said="${waited}"
     fi
-    [ "${waited}" -ge "${limit}" ] && die "the heavy-job slot is still busy after ${limit}s — held by: $(cat "${dir}/heavy.holder" 2>/dev/null || echo '?')"
+    if [ "${waited}" -ge "${limit}" ]; then
+      heavy_first_waits "${dir}" "${need}" \
+        && die "the heavy-job slot went to a follow cycle first in line, still waited for after ${limit}s — $(cut -d' ' -f3- "${dir}/heavy.first" 2>/dev/null)"
+      die "the heavy-job slot is still busy after ${limit}s — held by: $(cat "${dir}/heavy.holder" 2>/dev/null || echo '?')"
+    fi
     sleep 10; waited=$(( waited + 10 ))
   done
   while avail="$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo 2>/dev/null)"; [ -n "${avail}" ] && [ "${avail}" -lt "${need}" ]; do
@@ -1196,6 +1322,57 @@ heavy_admit() {
   printf '%s | pid %s on %s | since %s\n' "${label}" "${BASHPID:-$$}" "$(hostname 2>/dev/null)" "$(date -u '+%F %T UTC')" > "${dir}/heavy.holder" 2>/dev/null || true
   # BBOX_HEAVY_PID: the process that ADMITTED — the only one whose heavy_release may unlock (below)
   export BBOX_HEAVY_HELD=1 BBOX_HEAVY_FD="${fd}" BBOX_HEAVY_PID="${BASHPID:-$$}"
+}
+
+# ── A FOLLOW CYCLE GOES FIRST (DGO-1887) ────────────────────────────────────────────────────────────
+# The HP on 2026-11-27: most of its follow cycles that day gave their turn away because a heavy job held the slot. The
+# agents' builds (`dgo run`, `compose up`) took it one after another; every waiter polls `flock -n` and whoever polls
+# first after a release wins; the follow lost each release, skipped after DGO_FOLLOW_SLOT_WAIT, and the office stayed
+# behind its line (49 commits at 20:0xZ, while vps1 and the Dell were current). So a cycle that finds the slot busy SAYS
+# it waits — data/.locks/heavy.first, «<beat> <start> <label>», rewritten every 5 s by a beat of its own while the cycle
+# lives — and another BUILD that finds the slot free while it is said gives the slot back and waits on.
+#   * a smaller job (a recreate, a restore: a floor under a build's) is never held — a heal must not wait for a take;
+#   * the cycle's own jobs never are (heavy_first_begin exports BBOX_HEAVY_FIRST);
+#   * a word nobody rewrote for HEAVY_FIRST_FRESH_S, or older than HEAVY_FIRST_MAX_S, is nobody's: the follow runs in a
+#     container of its own and the agents in others, so a pid proves nothing here — the beat does.
+HEAVY_FIRST_FRESH_S="${HEAVY_FIRST_FRESH_S:-30}"
+HEAVY_FIRST_MAX_S="${HEAVY_FIRST_MAX_S:-7200}"
+
+heavy_first_begin() {   # <label> — a follow cycle waits for the slot: it is first in line until heavy_first_end
+  local f="${REPO_ROOT}/data/.locks/heavy.first" start parent="${BASHPID:-$$}"
+  [ -z "${_HEAVY_FIRST_BEAT:-}" ] || return 0
+  mkdir -p "${REPO_ROOT}/data/.locks" 2>/dev/null || return 0
+  start="$(date +%s)"
+  export BBOX_HEAVY_FIRST=1
+  # The beat lives only while the cycle does: a cycle killed past its EXIT trap (kill -9) leaves no beat behind to
+  # hold every build back — it stops within 5 s and its word goes stale. It keeps none of the cycle's output open,
+  # so a caller reading that output to its end is never held either (the second reader, DGO-1887). Its sleep is waited
+  # for, not run in the foreground: bash runs a trap only once a foreground child ends, so heavy_first_end's kill +
+  # wait sat out the rest of every `sleep 5` — every cycle up to 5 s longer, the take's suite past G72's 900 s.
+  ( z=""; trap 'kill "${z}" 2>/dev/null; exit 0' TERM
+    while kill -0 "${parent}" 2>/dev/null; do
+      printf '%s %s %s\n' "$(date +%s)" "${start}" "$1" > "${f}" 2>/dev/null; sleep 5 & z=$!; wait "${z}"
+    done ) </dev/null >/dev/null 2>&1 &
+  _HEAVY_FIRST_BEAT=$!
+}
+
+heavy_first_end() {     # the cycle is over: its beat stops and its word goes
+  [ -n "${_HEAVY_FIRST_BEAT:-}" ] || return 0
+  kill "${_HEAVY_FIRST_BEAT}" 2>/dev/null; wait "${_HEAVY_FIRST_BEAT}" 2>/dev/null
+  _HEAVY_FIRST_BEAT=""
+  rm -f "${REPO_ROOT}/data/.locks/heavy.first" 2>/dev/null
+  return 0
+}
+
+heavy_first_waits() {   # <locks dir> <need MB> — must THIS job, finding the slot free, let a waiting follow go first?
+  local f="$1/heavy.first" beat start label now
+  [ "${BBOX_HEAVY_FIRST:-}" = 1 ] && return 1
+  [ "${2:-0}" -ge "${BBOX_HEAVY_MIN_MB:-1200}" ] 2>/dev/null || return 1
+  [ -f "${f}" ] || return 1
+  read -r beat start label < "${f}" 2>/dev/null || return 1
+  case "${beat}${start}" in ''|*[!0-9]*) return 1 ;; esac
+  now="$(date +%s)"
+  [ $(( now - beat )) -le "${HEAVY_FIRST_FRESH_S}" ] && [ $(( now - start )) -le "${HEAVY_FIRST_MAX_S}" ]
 }
 
 # heavy_would_note <locks dir> <label> <would> — ONE line per admission in data/.locks/heavy.would: when, which job,
@@ -1226,7 +1403,7 @@ heavy_would_note() {
 # set close-on-exec on `exec {fd}>>` (measured 2026-10-09: a lock taken in a shell, whose only child
 # is `sleep 25`, is STILL held one second after that shell exits), so every child inherits the slot
 # and the last one to die releases it. run_capture.sh's shard watchdogs are `( sleep 900; … ) &` —
-# they outlive the capture on purpose, so a finished `bbox ui-map` kept the slot for up to 15 more
+# they outlive the capture on purpose, so a finished `dgo ui-map` kept the slot for up to 15 more
 # minutes and the NEXT heavy job (a second profile, a build) sat in "waiting for the heavy-job slot —
 # held by: ui-map --profile desktop | pid …" naming a process that no longer existed. Measured on
 # both offices the same afternoon: on srv000001 `flock -n data/.locks/heavy` answered busy with only
@@ -1237,16 +1414,16 @@ heavy_detach() {
   [ -n "${BBOX_HEAVY_FD:-}" ] || return 0
   # The braces matter: a bare `exec … 2>/dev/null` applies EVERY redirection to this shell for good,
   # so the caller's stderr went to /dev/null with the fd — harmless in a watchdog child, but
-  # heavy_release runs this in `bbox run` itself, which then failed hooks without a reason (DGO-1024).
+  # heavy_release runs this in `dgo run` itself, which then failed hooks without a reason (DGO-1024).
   { exec {BBOX_HEAVY_FD}>&-; } 2>/dev/null || true
 }
 
 # heavy_release — give the slot back EARLY: the job's heavy part is over, and what it waits on next
-# is work ANOTHER process does under the same slot. `bbox run` → `ensure_converged` asks app-management
+# is work ANOTHER process does under the same slot. `dgo run` → `ensure_converged` asks app-management
 # to converge, and its pushes restart n8n through `dcx` → heavy_admit, in the control plane's own
 # container (it mounts the checkout, so the same lock) — never a child of this run, so nothing is
 # inherited. The run held the slot while it waited, the push waited on the run: 20 minutes, a timeout,
-# and n8n at 0 of 4 workflows when `bbox run` said it was done (DGO-1024, the cloud proof of 5f5b995b).
+# and n8n at 0 of 4 workflows when `dgo run` said it was done (DGO-1024, the cloud proof of 5f5b995b).
 # A heavy step this job takes afterwards admits again, like any other job.
 #
 # UNLOCKED, not only closed. The lock belongs to the open file description, and every child this job
@@ -1255,8 +1432,8 @@ heavy_detach() {
 # duplicate releases it for all of them (flock(2)) — which is also why heavy_detach, run by a child
 # while its job goes on, only closes.
 #
-# And for the same reason only the job that ADMITTED releases. A nested caller — `bbox baseline` runs
-# `bbox run` under its own slot — inherits the descriptor, and its unlock freed the PARENT's slot, so
+# And for the same reason only the job that ADMITTED releases. A nested caller — `dgo baseline` runs
+# `dgo run` under its own slot — inherits the descriptor, and its unlock freed the PARENT's slot, so
 # every heavy step the baseline took afterwards ran unguarded beside other jobs (the second reader of
 # DGO-1024). A nested job's slot is its parent's: its release changes nothing, and it stays covered —
 # a nested run that gave up its pass-through waited on its own parent at its next build. `exec` keeps
@@ -1301,7 +1478,7 @@ disk_free_gb() {
   if [ -n "${root}" ] && [ -d "${root}" ]; then b="$(df -Pk "${root}" 2>/dev/null | awk 'NR == 2 {print int($4 / 1048576)}')"
   elif [ -f /.dockerenv ]; then b="$(df -Pk / 2>/dev/null | awk 'NR == 2 {print int($4 / 1048576)}')"; fi
   # …and under WSL, the Windows drive the distro's own disk is a FILE on (ext4.vhdx): once the office's folder lives on
-  # that disk (`bbox home move`, DGO-2019) nothing above reads C:, while every byte written still grows C:
+  # that disk (`dgo home move`, DGO-2019) nothing above reads C:, while every byte written still grows C:
   if [ -d /mnt/c ] && grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then
     local c; c="$(df -Pk /mnt/c 2>/dev/null | awk 'NR == 2 {print int($4 / 1048576)}')"
     if [ -n "${c}" ]; then
@@ -1333,7 +1510,7 @@ disk_reclaim() {
 
 # disk_floor_gb — the free GiB a heavy job needs: BBOX_DISK_MIN_GB from the environment or .env; else 20 under WSL —
 # the Windows drive holds the growing .vhdx whether the checkout is on it (/mnt/<drive>/…) or on the distro's own disk
-# after `bbox home move` (DGO-2019), 20 GB is the rule since DGO-625 and the floor platform-keepalive.ps1's health check
+# after `dgo home move` (DGO-2019), 20 GB is the rule since DGO-625 and the floor platform-keepalive.ps1's health check
 # calls unhealthy — and 5 anywhere else (vps1 builds with 10 GB free of 99; a build needs a few GB, and none should
 # start with less).
 disk_floor_gb() {
@@ -1350,9 +1527,9 @@ disk_floor_gb() {
 # disk_admit <label> — before a heavy job: when the disk is under its floor (disk_floor_gb), the rebuildable is given
 # back first (disk_reclaim --cache); still under it, the job is REFUSED (1, said) on an office that declares
 # BBOX_DISK_ENFORCE=1 — a build on a full disk fails half-way at best, and under WSL stops the whole office — and on
-# any other it starts with a warning. Warn first, then refuse (AGENTS.md, «tightening a contract»): `bbox run` is
+# any other it starts with a warning. Warn first, then refuse (AGENTS.md, «tightening a contract»): `dgo run` is
 # what every office, installer and phone guest boots with, and an office already under its floor would otherwise roll
-# back the very take that brings this. Once per job: a nested heavy step (bbox baseline → bbox run → its builds)
+# back the very take that brings this. Once per job: a nested heavy step (dgo baseline → dgo run → its builds)
 # passes on BBOX_DISK_ADMITTED, as on BBOX_HEAVY_HELD — a check that refused in the middle of a run would leave half
 # an office. BBOX_DISK_MIN_GB=0 turns it off for one command; a disk that cannot be read admits (the check is not the job).
 disk_admit() {
@@ -1368,16 +1545,16 @@ disk_admit() {
   fi
   if [ -n "${free}" ] && [ "${free}" -lt "${floor}" ]; then
     if [ "${BBOX_DISK_ENFORCE:-$(read_env_value BBOX_DISK_ENFORCE)}" = 1 ]; then
-      say "${cr}'${label}' is not started: ${free} GiB free, under the floor of ${floor} GiB (BBOX_DISK_MIN_GB; this office declares BBOX_DISK_ENFORCE=1). What holds the space: \`./bbox machine storage\`; under WSL the distro's sparse .vhdx gives back what it trims (scripts/windows/platform-disk-trim.ps1). To run it anyway: BBOX_DISK_MIN_GB=0 ./bbox … (DGO-1393).${c0}" >&2
+      say "${cr}'${label}' is not started: ${free} GiB free, under the floor of ${floor} GiB (BBOX_DISK_MIN_GB; this office declares BBOX_DISK_ENFORCE=1). What holds the space: \`./$(cli_name) machine storage\`; under WSL the distro's sparse .vhdx gives back what it trims (scripts/windows/platform-disk-trim.ps1). To run it anyway: BBOX_DISK_MIN_GB=0 ./$(cli_name) … (DGO-1393).${c0}" >&2
       return 1
     fi
-    say "${cy}'${label}' starts with only ${free} GiB free, under the floor of ${floor} GiB: free space (\`./bbox machine storage\`) — an office that declares BBOX_DISK_ENFORCE=1 refuses it (DGO-1393).${c0}" >&2
+    say "${cy}'${label}' starts with only ${free} GiB free, under the floor of ${floor} GiB: free space (\`./$(cli_name) machine storage\`) — an office that declares BBOX_DISK_ENFORCE=1 refuses it (DGO-1393).${c0}" >&2
   fi
   export BBOX_DISK_ADMITTED=1
   return 0
 }
 
-# office_branch_value <KEY> — a key of the office's branch rule as its guard reads it (.claude/hooks/office-branch.py):
+# office_branch_value <KEY> — a key of the office's branch rule as its guard reads it (scripts/claude-hooks/office-branch.py):
 # the environment first, else the LAST line of .env that sets it, `export` allowed. A trailing comment, quotes and
 # blanks (a tab, a CR) are not part of a branch name or a 1. Not read_env_value: that one takes the first line and
 # keeps the blanks before an aligned ` # comment`.
@@ -1392,13 +1569,13 @@ office_branch_value() {
 }
 
 # office_branch_admit <label> — before a heavy job: the checkout is on the branch this office declares (DGO_BRANCH in
-# .env, AGENTS.md rule 6), or the job is said to run from another office's line. .claude/hooks/office-branch.py holds
-# the rule for a Claude session's git; Azaria, Copilot and a person at the shell reach `bbox run` without it, and a
+# .env, AGENTS.md rule 6), or the job is said to run from another office's line. scripts/claude-hooks/office-branch.py holds
+# the rule for a Claude session's git; Azaria, Copilot and a person at the shell reach `dgo run` without it, and a
 # fix landed on whatever branch the checkout happened to be on (S8, S20; DGO-850). Warn first, then refuse (AGENTS.md,
 # «tightening a contract»): an office that declares DGO_BRANCH_ENFORCE=1 refuses the job (1, said); every other one
 # warns and starts it. An office with no DGO_BRANCH, or a folder that is not its own git checkout (no git, or a
 # folder inside some other repository), admits silently. DGO_GIT_OVERRIDE=1 passes, said, as it does at the guard.
-# Once per job, as disk_admit: a nested step (the sandbox's re-exec of `bbox run`, `bbox baseline` → `bbox run`)
+# Once per job, as disk_admit: a nested step (the sandbox's re-exec of `dgo run`, `dgo baseline` → `dgo run`)
 # passes on BBOX_BRANCH_ADMITTED. A detached checkout, as a converge deploys a declared commit or a rebase leaves
 # one, is said and never refused.
 office_branch_admit() {
@@ -1428,7 +1605,7 @@ office_branch_admit() {
   fi
   enforce="$(office_branch_value DGO_BRANCH_ENFORCE)"
   if [ "${enforce}" = 1 ]; then
-    say "${cr}'${label}' is not started: this office runs from ${want} (DGO_BRANCH), and the checkout is on ${head}. A fix made on ${head} is not on ${want}, and the other offices take ${want}'s work (AGENTS.md rule 6). Go back with \`git switch ${want}\`, or run it anyway with DGO_GIT_OVERRIDE=1 ./bbox … and the reason (DGO-850).${c0}" >&2
+    say "${cr}'${label}' is not started: this office runs from ${want} (DGO_BRANCH), and the checkout is on ${head}. A fix made on ${head} is not on ${want}, and the other offices take ${want}'s work (AGENTS.md rule 6). Go back with \`git switch ${want}\`, or run it anyway with DGO_GIT_OVERRIDE=1 ./dgo … and the reason (DGO-850).${c0}" >&2
     return 1
   fi
   say "${cy}'${label}' runs from ${head}, and this office's branch is ${want} (DGO_BRANCH): a fix made here is not on ${want} (AGENTS.md rule 6) — an office that declares DGO_BRANCH_ENFORCE=1 refuses it (DGO-850).${c0}" >&2
@@ -1496,7 +1673,7 @@ compose_is_up() {
 # compose_admit ARGS… — the one admission line every compose entry point uses (dcx, scripts/dc):
 # a build takes the slot with the build memory floor, a recreate with the recreate floor
 # (BBOX_RECREATE_MIN_MB, default 400 MiB), anything else passes. Nested calls pass through on
-# BBOX_HEAVY_HELD, so `bbox run` (build, then up) holds the slot once for its whole life.
+# BBOX_HEAVY_HELD, so `dgo run` (build, then up) holds the slot once for its whole life.
 # A build also needs the disk floor (disk_admit, DGO-1393); a recreate writes too little to be refused for it.
 compose_admit() {
   if compose_is_build "$@"; then heavy_admit "compose $*"; disk_admit "compose $*" || return 1
@@ -1573,7 +1750,7 @@ deploy_ledger_record() {
 # CLI reaches the engine, and the bind-mount SOURCE compose interpolates into every service that
 # holds the socket — a path on the HOST, whoever asks. A container that runs compose was mounting
 # the socket at /var/run/docker.sock and compiling THAT as the source: 8 services came out different
-# from `bbox run`'s and were re-created at every alternation, and on a machine where that path is
+# from `dgo run`'s and were re-created at every alternation, and on a machine where that path is
 # another engine they would have been handed it (measured 2026-10-06). Such a container is handed
 # the host's path when it is created (BBOX_HOST_DOCKER_SOCK, in its own compose file), and compose
 # — which talks to the engine through DOCKER_HOST — interpolates that.
@@ -1588,14 +1765,14 @@ _dcx_run_for() {
 }
 
 # ── SELF-GUARD: a compose command that would replace the container it is running in ─────────────
-# The office agent's harness runs inside a container, and its shell runs ./bbox and ./scripts/dc
+# The office agent's harness runs inside a container, and its shell runs ./dgo and ./scripts/dc
 # against the engine. Any command there that recreates, restarts or stops THAT container kills the
 # process running compose before compose is done: the old container goes first, the client dies with
 # it, and the replacement is left in `Created`. Measured 2026-09-29 05:03: one
 # `./scripts/dc up -d --build bina-ds` took the harness down for 8 hours, and every agent in it.
 #
 # Both compose entry points (dcx here, scripts/dc) pass through this guard, and it names NO app:
-# "whose container am I in" is asked of the ENGINE (`bbox_self_service`), so the same protection
+# "whose container am I in" is asked of the ENGINE (`dgo_self_service`), so the same protection
 # covers any app that runs compose from inside itself. What the guard then does, for the service it
 # turns out to be in:
 #   * up/create/restart  — runs the command for every OTHER service as usual, builds the self
@@ -1617,7 +1794,7 @@ COMPOSE_SELF=""
 #: used to carry as an app's name. Asked of the engine: the running container whose `Config.Hostname`
 #: is ours, and the compose service label on it. That also covers containers started before any
 #: marker env var existed, and it cannot go stale when an app is renamed or its container recreated.
-bbox_self_service() {
+dgo_self_service() {
   [ -f /.dockerenv ] || return 1
   command -v docker >/dev/null 2>&1 || return 1
   local me ids
@@ -1652,7 +1829,7 @@ compose_self_guard() {
   local sub="" s implicit=0 self_hit=0 build=0 rc=0
   while [ $# -gt 0 ]; do case "$1" in -*) pre+=("$1"); shift ;; *) sub="$1"; shift; break ;; esac; done
   case "${sub}" in up|create|restart|stop|kill|rm|down|pause) ;; *) return 1 ;; esac
-  COMPOSE_SELF="$(bbox_self_service)" || return 1
+  COMPOSE_SELF="$(dgo_self_service)" || return 1
   [ -n "${COMPOSE_SELF}" ] || return 1
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1711,7 +1888,7 @@ compose_self_guard() {
 
 # ── WHEN IDLE: an app at work is not recreated under its people (DGO-2129) ──────────────────────────
 # Claude Desktop hosts every agent session of the office. On 2026-11-19 the HP's follow took dgo-stable, and its
-# `bbox run` recreated bina-claude-desktop-hp at 18:39Z mid-work: the release's gates, Examplex, BS Group and the rest
+# `dgo run` recreated bina-claude-desktop-hp at 18:39Z mid-work: the release's gates, Examplex, BS Group and the rest
 # died with it, and nobody was resumed until the morning. An app says it hosts such work in its app.json,
 # `"recreate": "when-idle"` (platform/manager/when_idle.py lists them). Its own hooks/busy says when it is at work, by
 # the contract of every busy hook (Meet's): exit 0 and a line when busy, exit 1 when idle. Names no app.
@@ -1734,7 +1911,7 @@ compose_self_guard() {
 #   * After it: the services whose container changed (a new one, or a restart) go to its hooks/after-recreate. Claude
 #     Desktop resumes every session the recreate cut, one message each. It runs inside the command (the heavy slot the
 #     command was admitted with stays held meanwhile): a resume left to a detached process would die with follow's unit.
-# An instance's hooks are its template's, run with DGO_INSTANCE_* as bbox runs them. Every probe fails closed:
+# An instance's hooks are its template's, run with DGO_INSTANCE_* as dgo runs them. Every probe fails closed:
 #   * a catalog that cannot be read is answered from the last list read (data/when-idle.apps; hooks folders relative to
 #     the checkout, so it holds from /workspace/office and from /mnt/c/… alike), said; with none ever read, the command
 #     runs as it always did, said;
@@ -1748,7 +1925,7 @@ DCX_LATER_OPTS=()
 DCX_LATER_NAMED=0      # 1 when the command named its services (a held one is then its caller's to know: exit 75)
 COMPOSE_LATER=()       # "<app>\t<hooks dir>\t<instance of|->\t<key|->\t<services>\t<go|idle>\t<hooks it ships>" per app
 
-#: when_idle_hook <seconds> <hook> <app> <instance of|-> <key|-> [args…] — an app's hook, as bbox runs it: an instance's
+#: when_idle_hook <seconds> <hook> <app> <instance of|-> <key|-> [args…] — an app's hook, as dgo runs it: an instance's
 #: is its template's, told which copy it acts for (bbox, DGO-1920).
 when_idle_hook() {
   local cap="$1" h="$2" aid="$3" of="$4" key="$5"; shift 5
@@ -2044,7 +2221,7 @@ npath() {
 # THE BUG IT REMOVES. Containers that bind-mount the repo (app-management, data-management) have
 # no `user:` and their images declare no USER, so they run as uid 0 — a container's uid comes from
 # its IMAGE, never from whoever ran the CLI. When one of them shells `reconcile.py render`, every
-# file it writes under .generated/ lands root:root at mode 0644. The next `bbox n8n push`, running
+# file it writes under .generated/ lands root:root at mode 0644. The next `dgo n8n push`, running
 # as you, then dies with a raw Node EACCES naming a workflow you did not ask to touch (compileDir
 # writes the whole app). Measured twice: 2026-08-17 (the "fix" was rm -rf .generated, which broke
 # the live console) and 2026-08-26 (a hand chown, which is what this function replaces).
@@ -2053,7 +2230,7 @@ npath() {
 # by this toolchain and regenerable by `reconcile.py render`. Repairing its ownership changes no
 # content and loses nothing.
 #
-# WHY NO sudo AND NO HARDCODED UID. bbox already talks to a root-owned docker daemon, so it can
+# WHY NO sudo AND NO HARDCODED UID. dgo already talks to a root-owned docker daemon, so it can
 # borrow it for one throwaway container instead of prompting for a password — which matters
 # because agents and CI run with no tty and would hang forever on a sudo prompt. The uid/gid come
 # from `id` at runtime, so nothing in the repo names a user and this stays correct on any host.
@@ -2065,7 +2242,7 @@ ensure_generated_writable() {
   [ -d "$dir" ] || return 0
   # Root can write every file there, so there is nothing to repair — and "not mine" would be the OWNER's files,
   # which the `chown -R` below would hand to root: exactly the debris this exists to clear (DGO-121; an agent's
-  # container runs `bbox n8n push` as root). The compiler hands root's files back after its commands (hand_back).
+  # container runs `dgo n8n push` as root). The compiler hands root's files back after its commands (hand_back).
   [ "$(id -u)" = 0 ] && return 0
   # The check must look at the whole TREE, not just $dir. A write-probe on the top directory
   # passes while .generated/n8n/<app>/*.json underneath is root-owned — which is precisely the
@@ -2076,15 +2253,15 @@ ensure_generated_writable() {
   foreign="$(find "$dir" ! -user "$(id -u)" -print -quit 2>/dev/null || true)"
   [ -n "$foreign" ] || return 0
   command -v docker >/dev/null 2>&1 || {
-    echo "[bbox] ${foreign} is not owned by $(id -un) and docker is unavailable to repair it." >&2
+    echo "[$(cli_name)] ${foreign} is not owned by $(id -un) and docker is unavailable to repair it." >&2
     return 1; }
-  echo "[bbox] ${dir} contains files owned by another user (a container render ran as root) — repairing"
+  echo "[$(cli_name)] ${dir} contains files owned by another user (a container render ran as root) — repairing"
   docker run --rm -v "${dir}:/g" alpine:3 chown -R "$(id -u):$(id -g)" /g >/dev/null 2>&1 || {
-    echo "[bbox] could not repair ${dir}; see issues/n8n-push-cannot-recover-root-owned-generated.yaml" >&2
+    echo "[$(cli_name)] could not repair ${dir}; see issues/n8n-push-cannot-recover-root-owned-generated.yaml" >&2
     return 1; }
   foreign="$(find "$dir" ! -user "$(id -u)" -print -quit 2>/dev/null || true)"
-  [ -z "$foreign" ] && { echo "[bbox] ownership repaired"; return 0; }
-  echo "[bbox] ${foreign} still not owned by $(id -un) after repair" >&2; return 1
+  [ -z "$foreign" ] && { echo "[$(cli_name)] ownership repaired"; return 0; }
+  echo "[$(cli_name)] ${foreign} still not owned by $(id -un) after repair" >&2; return 1
 }
 
 # ncores / gtimeout — GNU coreutils are NOT in macOS base userland. `nproc` does not exist
@@ -2112,27 +2289,38 @@ cn() {
   local svc="$1" names; names="$(docker ps --format '{{.Names}}' 2>/dev/null)" || names=""
   local n; for n in "${svc}-${DN}" "${svc}"; do printf '%s\n' "$names" | grep -Fxq "$n" && { echo "$n"; return; }; done
   # `|| true`: empty IS the answer "not running", never a failure. Under `set -euo pipefail` the grep
-  # that matched nothing made `x="$(cn …)"` end its script without a word — `bbox run` exited 1 at
+  # that matched nothing made `x="$(cn …)"` end its script without a word — `dgo run` exited 1 at
   # ensure_converged, after a healthy bring-up, whenever the control plane was not in it (a targeted
   # run; the DGO-1040 drill). 32 callers in 17 files: one reads the status, and checks -n as well.
   printf '%s\n' "$names" | grep -E "^${svc}(-[a-z0-9-]+)?$" | head -1 || true
 }
 pgq()     { docker exec -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG_CONTAINER}" \
-              psql -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc "$1" 2>/dev/null | tr -d '\r'; }
+              psql -h 127.0.0.1 -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc "$1" 2>/dev/null | tr -d '\r'; }
 
-# ── Bring-up primitives (shared by `bbox run` and `scripts/onboarding`) ───────────────────────
-# Both live here rather than in bbox because BOTH entry points need them and neither names an app.
-# ensure_network was written twice — bbox had this, and onboarding open-coded the same
+# ── Bring-up primitives (shared by `dgo run` and `scripts/onboarding`) ───────────────────────
+# Both live here rather than in dgo because BOTH entry points need them and neither names an app.
+# ensure_network was written twice — dgo had this, and onboarding open-coded the same
 # inspect-or-create inline. Two implementations of "make sure the shared network exists" is one
 # more than the number of ways it can be right.
+# shared_network — the docker NAME of the network every service of this office joins: `traefik-network`,
+# unless the office names its own (an office beside another stack on one engine: .env BBOX_SHARED_NETWORK).
+# One reader, scripts/shared-network: it reads what the compiler RENDERED (.generated/shared-network.override.yml),
+# never .env, and refuses (exit 1) an overlay that is there and gives no name — falling back from it is joining the
+# network the office was told to avoid. Scripts that do not load this file call that reader directly.
+shared_network() {
+  bash "${REPO_ROOT}/scripts/shared-network" "${REPO_ROOT}"
+}
+
 ensure_network() {
-  docker network inspect traefik-network >/dev/null 2>&1 \
-    || { say "creating external network traefik-network"; docker network create traefik-network >/dev/null; }
+  local net
+  net="$(shared_network)" || return 1
+  docker network inspect "${net}" >/dev/null 2>&1 \
+    || { say "creating external network ${net}"; docker network create "${net}" >/dev/null; }
 }
 
 # run_app_hooks <verb> — run <root>/<id>/hooks/<verb> for every ENABLED app that has one.
 #
-# This is what lets the CLI stop knowing app names. bbox used to carry a bespoke function per app
+# This is what lets the CLI stop knowing app names. dgo used to carry a bespoke function per app
 # that needed something done before it could start: ensure_portainer_password (one gallery app's
 # admin secret, minted on every run even though the app ships DISABLED), ensure_acme_perms
 # (traefik's acme.json mode and its ACME contact address), ccr_warn_browser42 in this very library
@@ -2140,17 +2328,17 @@ ensure_network() {
 # be app-agnostic — and all of them in the WRONG PLACE besides, because installing an app from the
 # apps screen never runs bbox, so none of them fired on that path.
 #
-# The convention already existed for on-demand tooling (`bbox app <id> <verb>`, "an app is a folder;
+# The convention already existed for on-demand tooling (`dgo app <id> <verb>`, "an app is a folder;
 # its tooling belongs inside it"). This is the lifecycle-side counterpart, and it is the whole
 # mechanism: an app declares what it needs by having the file, and gets it in both paths.
 #
 # Verbs in use:
-#   prepare   before containers start                                          (`bbox run`)
-#   onboard   first-run seeding, after the stack is up and n8n is restored     (`bbox run`)
+#   prepare   before containers start                                          (`dgo run`)
+#   onboard   first-run seeding, after the stack is up and n8n is restored     (`dgo run`)
 #   refresh   the hosts this deployment declares changed — a server that serves a host SET is told
-#             to re-read it                                                        (`bbox run`)
+#             to re-read it                                                        (`dgo run`)
 #
-# `onboard` runs unconditionally on every `bbox run` (not just the interactive `bbox onboarding`
+# `onboard` runs unconditionally on every `dgo run` (not just the interactive `dgo onboarding`
 # flow) — each app's onboard hook is therefore responsible for being a safe no-op once its own
 # first-run work is already done, the same contract `push` already has for re-runs.
 #
@@ -2170,8 +2358,8 @@ ensure_network() {
 #                       first time someone rewords the message or a hook writes to stderr.
 #
 # Callers therefore choose. Bring-up verbs (`prepare`, `refresh`) do not fail the run: a failed bootstrap is
-# loud, and `bbox run` says it again at its end. A failed `onboard` ends a whole-stack run «NOT up», exit 3
-# (DGO-995: an app whose onboard refused is not up); a targeted run says it. `bbox baseline` does NOT,
+# loud, and `dgo run` says it again at its end. A failed `onboard` ends a whole-stack run «NOT up», exit 3
+# (DGO-995: an app whose onboard refused is not up); a targeted run says it. `dgo baseline` does NOT,
 # because reporting a green baseline over a failing app is the exact disease this repo is curing.
 run_app_hooks() {
   local verb="${1:?usage: run_app_hooks <verb>}" root aid hook rc=0 apps="${BBOX_APPS_SNAPSHOT:-}"
@@ -2210,7 +2398,7 @@ $1
 # idempotent, and one may need another's facts (a vault override follows only a person an app moved), so
 # the second pass is the one that counts. The facts go in a ledger (rename_note) that lives as long as this
 # call. Returns the second pass's count of apps that failed or refused; sets RENAME_CHANGED=1 when anything
-# was really written. `bbox rename-address` runs it (a replay of what waits has its own shape: _replay).
+# was really written. `dgo rename-address` runs it (a replay of what waits has its own shape: _replay).
 rename_address_passes() {
   local old="$1" new="$2" dry="${3:-0}" rc=0
   RENAME_CHANGED=0
@@ -2231,11 +2419,11 @@ rename_address_passes() {
   return "${rc}"
 }
 
-# _rename_lock <wait-seconds> / _rename_unlock — one at a time: a rename (`bbox rename-address`) and a
-# replay of what waits (`bbox run`) never run their hooks together — two env_set on one .env would lose one
+# _rename_lock <wait-seconds> / _rename_unlock — one at a time: a rename (`dgo rename-address`) and a
+# replay of what waits (`dgo run`) never run their hooks together — two env_set on one .env would lose one
 # write, and an account and its key would disagree. data/.locks/rename.lock, taken INSIDE bbox (DGO Extend's
 # rename-address.lock is its own, held around the whole command by the caller). No flock (a Mac host, where
-# bbox re-runs itself in the engine anyway) or a lock dir nobody can write runs unlocked, and says so.
+# dgo re-runs itself in the engine anyway) or a lock dir nobody can write runs unlocked, and says so.
 _rename_lock() {
   local dir="${REPO_ROOT}/data/.locks" fd
   [ -n "${BBOX_RENAME_LOCK_FD:-}" ] && return 0
@@ -2266,7 +2454,7 @@ _rename_unlock() {
 # and moved once it is on (run_pending_renames) — from each of those domains STRAIGHT to the office's
 # domain, never through the ones between, so a round trip (A→B, then B→A) is simply «from B to A». The
 # move is a rename's own shape, over every app that is on (the vault follows the people any app moves), so
-# the other apps move anyone of theirs still on that domain too — as `bbox rename-address` would.
+# the other apps move anyone of theirs still on that domain too — as `dgo rename-address` would.
 # note_pending_renames <old> <new> <dry 0|1>: the apps that are off, and any app that is on but still waits
 # (its people are on an older domain: it now owes the move to <new>). Says each; non-zero when the note
 # could not be written, or which apps are on could not be read (the caller keeps the rename as not done).
@@ -2302,7 +2490,7 @@ note_pending_renames() {
     if [ "${dry}" = 1 ]; then
       say "rename-address: ${aid} is off here — DRY RUN, its addresses would move when it is turned on"
     else
-      say "rename-address: ${aid} is off here — its addresses move to @${new} when it is turned on (the next bbox run)"
+      say "rename-address: ${aid} is off here — its addresses move to @${new} when it is turned on (the next $(cli_name) run)"
     fi
     lines="${lines:+${lines}
 }${aid} ${new} ${old}"
@@ -2366,7 +2554,7 @@ run_pending_renames() {
   local note="${REPO_ROOT}/data/.locks/rename-pending" cur on aid to froms from hook out="" rc=0 f moves="" waits=""
   [ -s "${note}" ] || return 0
   _rename_lock "${BBOX_RENAME_REPLAY_WAIT:-60}" \
-    || { say "${cy}addresses wait for the office's new domain, and the rename lock could not be taken (a rename running?) — the next bbox run moves them${c0}"; return 1; }
+    || { say "${cy}addresses wait for the office's new domain, and the rename lock could not be taken (a rename running?) — the next $(cli_name) run moves them${c0}"; return 1; }
   if ! cur="$(cat "${note}")"; then _rename_unlock; return 1; fi
   BBOX_APPS_SNAPSHOT="$( cd "${REPO_ROOT}" && python3 platform/manager/reconcile.py enabled-apps 2>/dev/null )"
   on="$(printf '%s\n' "${BBOX_APPS_SNAPSHOT}" | awk '{print $2}')"
@@ -2400,12 +2588,12 @@ run_pending_renames() {
     if [ -z "${REPLAY_FAILED}" ]; then
       # it failed before any app ran (no temporary ledger): nobody moved — every app waiting on this move
       # keeps it, never «moved» by default
-      say "${cy}rename-address: the move from @${from} could not start — the next bbox run tries again${c0}"
+      say "${cy}rename-address: the move from @${from} could not start — the next $(cli_name) run tries again${c0}"
       out="${out}$(printf '%s' "${waits}" | awk -v f="${from}" -v t="${to}" '$2 == t && $3 == f')"$'\n'; rc=1
       continue
     fi
     for f in ${REPLAY_FAILED}; do
-      say "${cy}rename-address: ${f} did not finish its move from @${from} — the next bbox run tries again${c0}"
+      say "${cy}rename-address: ${f} did not finish its move from @${from} — the next $(cli_name) run tries again${c0}"
       out="${out}${f} ${to} ${from}"$'\n'; rc=1
     done
   done <<<"${moves}"
@@ -2427,14 +2615,14 @@ run_pending_renames() {
 # a build can't verify certs), and the host caps ulimits low. Each helper below detects that
 # environment and adapts; when the tell-tale is absent (no proxy CA file, ample ulimits) it returns
 # immediately and changes NOTHING — so behaviour on the laptop and the VPS is byte-for-byte the same
-# as before. `bbox baseline` has always done the CA shadow; these lift it so `bbox run`/`bbox ui-map`
+# as before. `dgo baseline` has always done the CA shadow; these lift it so `dgo run`/`dgo ui-map`
 # are self-sufficient too. Override the CA path with PROXY_CA=… (or the legacy BASELINE_PROXY_CA).
 PROXY_CA="${PROXY_CA:-${BASELINE_PROXY_CA:-/root/.ccr/ca-bundle.crt}}"
 
 ccr_have_proxy_ca() { [ -f "${PROXY_CA}" ]; }   # true only inside a MITM-proxy sandbox
 
 # ── Container DNS, which is a different failure from "no egress" ─────────────────────────────
-# [2026-08-22] `bbox run` on a Debian host died ~22 services in, at
+# [2026-08-22] `dgo run` on a Debian host died ~22 services in, at
 #     RUN pip install --no-cache-dir -r requirements.txt   ->   exit code 1
 # and left 20 of 42 services up, so the console showed 2 apps instead of the full set. Measured on
 # that host:
@@ -2445,7 +2633,7 @@ ccr_have_proxy_ca() { [ -f "${PROXY_CA}" ]; }   # true only inside a MITM-proxy 
 # first misdiagnosed as ufw's DEFAULT_FORWARD_POLICY="DROP", which is Ubuntu's shipped default,
 # had been set for a month, and cannot be the cause because ICMP crosses the same FORWARD chain.
 #
-# This is a PRE-FLIGHT, not a fallback. bbox does not paper over a host whose container DNS is
+# This is a PRE-FLIGHT, not a fallback. dgo does not paper over a host whose container DNS is
 # broken -- it says so before spending five minutes discovering it inside a pip install. One
 # behaviour on every machine; the operator fixes their host.
 #
@@ -2463,7 +2651,7 @@ ccr_have_proxy_ca() { [ -f "${PROXY_CA}" ]; }   # true only inside a MITM-proxy 
 # carried over from a bigger machine is corrected on this one too.
 # Only ever lowers a value. A host with MORE cores than the profile asks for keeps the profile's
 # number, because that is a deliberate choice about how much of the box a service may take.
-bbox_clamp_cpus_to_host() {
+dgo_clamp_cpus_to_host() {
   local env_file="${REPO_ROOT}/.env" n
   [ -f "${env_file}" ] || return 0
   n="$(ncores 2>/dev/null || nproc 2>/dev/null || echo 0)"
@@ -2489,7 +2677,7 @@ PYCLAMP
 }
 
 
-bbox_container_dns_broken() {
+dgo_container_dns_broken() {
   [ -n "${BBOX_DNS_PROBED:-}" ] && return "${BBOX_DNS_BROKEN:-1}"
   export BBOX_DNS_PROBED=1 BBOX_DNS_BROKEN=1
   [ -n "${BBOX_ASSUME_DNS_OK:-}" ] && return 1
@@ -2516,7 +2704,7 @@ ccr_proxy_build_flags() {
   #     ERROR: Could not find a version that satisfies the requirement fastapi==0.115.6
   # There is no proxy to pass build-args for in that case, so the flag is emitted alone.
   if ! ccr_have_proxy_ca; then
-    bbox_container_dns_broken && printf -- '--network host'
+    dgo_container_dns_broken && printf -- '--network host'
     return 0
   fi
   local p="${HTTPS_PROXY:-${https_proxy:-}}"
@@ -2532,13 +2720,13 @@ CCR_APT_HTTPS_RUN='RUN for f in /etc/apt/sources.list /etc/apt/sources.list.d/de
 CCR_WEB_DOCS="https://code.claude.com/docs/en/claude-code-on-the-web"
 # Printed when a base image can't be pulled in the cloud sandbox — almost always the environment's
 # network policy blocking container image registries / layer CDNs (Docker Hub, GHCR), which bbox
-# cannot work around. `bbox run` turns this into a fast, clear failure instead of a cryptic deep-in-
+# cannot work around. `dgo run` turns this into a fast, clear failure instead of a cryptic deep-in-
 # the-build CDN error. Sets CCR_REGISTRY_BLOCKED so the caller can stop before the doomed build.
 ccr_egress_hint() {
   [ "${CCR_REGISTRY_BLOCKED:-0}" = 1 ] && return 0   # print once
   CCR_REGISTRY_BLOCKED=1
   bad "cannot pull base images — this environment's network policy is blocking container image"
-  bad "registries / layer CDNs (Docker Hub, GHCR). bbox can't build without them."
+  bad "registries / layer CDNs (Docker Hub, GHCR). dgo can't build without them."
   bad "Fix: recreate this Claude Code web environment with a network policy that ALLOWS container"
   bad "registries, then re-run. Docs: ${CCR_WEB_DOCS}   (Windows/VPS are unaffected.)"
 }
@@ -2546,7 +2734,7 @@ ccr_egress_hint() {
 # ccr_pull_base <image> — pull one base image and, when the pull fails, say WHY in docker's own words (DGO-1017).
 # The pull's stderr used to go to /dev/null and every failure was read as the network policy (ccr_egress_hint), so
 # «no space left on device» sent the reader to recreate a cloud environment. Now a full disk is the disk, with its
-# free space and the path (and sets CCR_DISK_FULL so `bbox run` stops with that); a network or registry error is the
+# free space and the path (and sets CCR_DISK_FULL so `dgo run` stops with that); a network or registry error is the
 # egress hint, as before; anything else is docker's own last line. Returns the pull's status.
 ccr_pull_base() {
   local b="$1" err rc=0 root free last
@@ -2594,7 +2782,7 @@ for s in json.load(sys.stdin).get("services", {}).values():
 
 # Re-tag each base image with the proxy CA injected, so every `FROM` in a build inherits trust
 # (no product Dockerfile is edited). Handles debian/slim, alpine, and the hardened n8nio/n8n image.
-# NO-OP when no proxy CA is present. Shared by bbox run / ui-map / baseline.
+# NO-OP when no proxy CA is present. Shared by dgo run / ui-map / baseline.
 ccr_shadow_bases() {
   ccr_have_proxy_ca || return 0
   local ca="${PROXY_CA}" sdir; sdir="$(mktemp -d)"; cp "$ca" "${sdir}/ccr-ca.crt"
@@ -2627,8 +2815,16 @@ ccr_shadow_bases() {
       # /usr/local/share/ca-certificates/*.crt into the bundle itself, so the proxy CA is in it.
       printf 'FROM %s\nCOPY ccr-ca.crt %s\n%s\nRUN set -e; mkdir -p /etc/ssl/certs; if ! command -v update-ca-certificates >/dev/null 2>&1; then apt-get -o Acquire::https::CAInfo=%s update && apt-get -o Acquire::https::CAInfo=%s install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*; fi; update-ca-certificates; test -s %s\n%s\n' "$b" "$RAW" "$CCR_APT_HTTPS_RUN" "$RAW" "$RAW" "$CAP" "$ENVS" > "${sdir}/Dockerfile"
     fi
+    # The shadow takes the base's TAG. A base pinned `name:tag@sha256:…` (gate G15) is shadowed FROM that digest —
+    # the pinned content — and named `name:tag`, since no tag can carry a digest. Each pinned base whose shadow WAS
+    # built is listed in CCR_SHADOWED_PINS, and ccr_build_serial drops only those digests from a FROM, so the FROM
+    # finds this shadow; a pinned base whose shadow failed keeps its digest, and its build fails where it is, pinned.
     # shellcheck disable=SC2046,SC2086 — proxy flags are intentionally word-split; empty off-cloud.
-    docker build $(ccr_proxy_build_flags) -q -t "$b" -f "${sdir}/Dockerfile" "${sdir}" >/dev/null 2>&1 && { n=$((n+1)); } || warn "shadow build failed for ${b}"
+    if docker build $(ccr_proxy_build_flags) -q -t "${b%@*}" -f "${sdir}/Dockerfile" "${sdir}" >/dev/null 2>&1; then
+      n=$((n+1)); [ "${b}" = "${b%@*}" ] || CCR_SHADOWED_PINS="${CCR_SHADOWED_PINS:-} ${b}"
+    else
+      warn "shadow build failed for ${b}"
+    fi
   done
   rm -rf "${sdir}"
   [ "$n" -gt 0 ] && log "proxy CA → CA-shadowed ${n} base image(s) so in-container pip/npm/git trust it"
@@ -2641,7 +2837,7 @@ ccr_shadow_bases() {
 # export a capped PG_NOFILE_* for this process so compose asks for something the kernel allows.
 # NO-OP when the host limit already meets the request or reports "unlimited" (normal laptop/VPS).
 # `--notice`: said as a `[bbox]` line on stderr (dcx's callers parse its stdout and its first other stderr line),
-# where `bbox run` and the baseline keep their warning in the run's own log.
+# where `dgo run` and the baseline keep their warning in the run's own log.
 ccr_clamp_nofile() {
   local notice=""; [ "${1:-}" = --notice ] && notice=1
   local hard; hard="$(ulimit -Hn 2>/dev/null)"
@@ -2652,7 +2848,7 @@ ccr_clamp_nofile() {
     local soft="${PG_NOFILE_SOFT:-1024}"; [ "${soft}" -gt "${hard}" ] && soft="${hard}"
     export PG_NOFILE_SOFT="${soft}"
     if [ -n "${notice}" ]; then
-      echo "[bbox] host nofile hard limit ${hard} < requested ${want} → PG_NOFILE_HARD=${hard} for this command" >&2
+      echo "[$(cli_name)] host nofile hard limit ${hard} < requested ${want} → PG_NOFILE_HARD=${hard} for this command" >&2
     else
       warn "host nofile hard limit ${hard} < requested ${want} → PG_NOFILE_HARD=${hard} for this run (else n8n-postgres won't start)"
     fi
@@ -2660,14 +2856,16 @@ ccr_clamp_nofile() {
   return 0
 }
 
-# browser42's base is DIGEST-PINNED (cloakhq/cloakbrowser@sha256:…), so the CA-shadow cannot retag
-# it to trust a MITM proxy: its build fails on a proxied sandbox and, because compose builds during
-# `up`, aborts the WHOLE bring-up.
+# browser42's base is DIGEST-PINNED (cloakhq/cloakbrowser@sha256:…), so the CA-shadow could not retag
+# it to trust a MITM proxy: its build failed on a proxied sandbox and, because compose builds during
+# `up`, aborted the WHOLE bring-up. Since DGO-2540 every third-party base is pinned so (gate G15):
+# ccr_shadow_bases shadows a pinned base FROM its digest under its tag, and ccr_build_serial builds from
+# Dockerfiles whose FROMs name that tag. A compose build (dcx build, its fallback) still reads the digest.
 #
 # This used to drop the `browser42` compose profile. That profile is GONE — it was a second switch
 # for whether the app runs, underneath platform.state.yaml, and it silently produced an app that
 # was enabled, compiled in, routed, and had no containers (gate G22). browser42 now ships
-# `enabled: false` like every other gallery app, so a plain `bbox run` never builds it and the
+# `enabled: false` like every other gallery app, so a plain `dgo run` never builds it and the
 # sandbox needs no accommodation.
 #
 # Kept as a WARNING rather than deleted: if an operator enables browser42 on a proxied host they
@@ -2676,12 +2874,22 @@ ccr_clamp_nofile() {
 # Free GiB available on the writable filesystem (0 if it can't be read).
 ccr_disk_avail_gb() { df -P "${REPO_ROOT}" 2>/dev/null | awk 'NR==2{print int($4/1048576)}' || echo 0; }
 
+# ccr_room_before <svc> — between serial builds, under CCR_DISK_MIN_GB (default 6) free: the build cache above its cap
+# goes back (disk_reclaim --cache, BBOX_BUILD_CACHE_GB). Not `docker builder prune -f`, which frees dangling cache
+# only: on 2026-11-30 the Dell's take of batch 177 rebuilt every image here, the cache grew to 45 GB of reclaimable
+# layers, `/` reached 100% and took the CI runners with it while this branch pruned nothing.
+ccr_room_before() {
+  [ "$(ccr_disk_avail_gb)" -lt "${CCR_DISK_MIN_GB:-6}" ] || return 0
+  warn "low disk ($(ccr_disk_avail_gb) GiB free) → the build cache above its cap goes back before ${1}"
+  disk_reclaim --cache
+}
+
 # Build the first-party images ONE AT A TIME (proxied envs only), via `docker build --network host`
 # so their `apt-get`/`pip`/`npm` reach a host-loopback egress proxy (`docker compose build` can't set
 # the network, and a strict proxy rejects plain-HTTP apt with 403 — the shadowed bases already switch
 # apt to https). Serial also avoids the concurrent-npm OOM ("Exit handler never called") on a small
-# host, and between builds it reclaims build cache whenever free disk dips below CCR_DISK_MIN_GB
-# (default 6) so the small cloud allowance doesn't fill to 100%. Returns non-zero if any build failed.
+# host, and between builds it gives back the build cache above its cap whenever free disk dips below
+# CCR_DISK_MIN_GB (default 6; ccr_room_before) so the disk doesn't fill to 100%. Returns non-zero if any build failed.
 # NO-OP off-cloud (the caller's normal parallel `docker compose build --pull` path stays as-is).
 #
 # WHICH services get built is not a list anyone maintains: it is every service the compiled compose
@@ -2700,7 +2908,7 @@ ccr_build_serial() {
   # Building over the host network is not a workaround for a broken host: it is the
   # same choice this function already makes for the proxy case, for the same reason
   # (`docker compose build` cannot set a build network, which is why this shells out).
-  ccr_have_proxy_ca || bbox_container_dns_broken || return 0
+  ccr_have_proxy_ca || dgo_container_dns_broken || return 0
   deploy_ledger_gate build || return 1     # it builds without dcx, so it asks the ledger itself (G90)
   local svcs="$*" rc=0
   log "proxied env → building first-party images serially (host network, proxy-aware apt)${svcs:+: ${svcs}}"
@@ -2744,7 +2952,7 @@ PY
   # downloads. It says so now rather than reporting a plain "build failed" ten minutes later.
   if [ -z "${specs}" ]; then
     warn "could not resolve build specs (python/compose) — falling back to compose build"
-    if bbox_container_dns_broken; then
+    if dgo_container_dns_broken; then
       warn "  ...and this host has NO container egress on the default bridge. compose build"
       warn "  cannot be given --network host, so package downloads will fail. Fix the spec"
       warn "  resolution (python3 + dcx config --format json) rather than trusting this build."
@@ -2753,18 +2961,32 @@ PY
     return "$rc"
   fi
   local pflags; pflags="$(ccr_proxy_build_flags)"
-  local s img ctx df argflags
+  local s img ctx df argflags imgs="" t0 h0; t0="$(date +%s)"; h0="$(build_head)"
   while IFS=$'\t' read -r s img ctx df argflags; do
+    imgs="${imgs} ${img}"
     [ -n "$s" ] || continue
-    if [ "$(ccr_disk_avail_gb)" -lt "${CCR_DISK_MIN_GB:-6}" ]; then
-      warn "low disk ($(ccr_disk_avail_gb) GiB free) → pruning build cache before ${s}"
-      docker builder prune -f >/dev/null 2>&1 || true
+    ccr_room_before "${s}"
+    # Behind the proxy a base pinned by digest is the shadow ccr_shadow_bases made under the base's TAG: a FROM naming
+    # the digest would skip it for the registry's copy, which cannot trust the proxy, and the build dies on TLS. So the
+    # build reads a copy of its Dockerfile whose FROM lines name the tag for each base in CCR_SHADOWED_PINS — its
+    # shadow was built FROM the digest, so it is the pinned content still. Any other digest stays as written, and so
+    # does every Dockerfile off the proxy (a host whose bridge has no egress builds over the host network as it is).
+    local dfile="${ctx}/${df}" pin sedx=""
+    for pin in ${CCR_SHADOWED_PINS:-}; do
+      grep -qsF "${pin}" "${dfile}" && sedx="${sedx}s#${pin//./\\.}#${pin%@*}#g;"
+    done
+    if ccr_have_proxy_ca && [ -n "${sedx}" ]; then
+      dfile="$(mktemp)"
+      sed -E "/^[[:space:]]*[Ff][Rr][Oo][Mm][[:space:]]/ { ${sedx} }" "${ctx}/${df}" > "${dfile}"
     fi
     # shellcheck disable=SC2086 — pflags/argflags are intentionally word-split.
-    if docker build ${pflags} ${argflags} -t "${img}" -f "${ctx}/${df}" "${ctx}"; then ok "built ${s}"; else bad "build failed: ${s}"; rc=1; fi
+    if docker build ${pflags} ${argflags} -t "${img}" -f "${dfile}" "${ctx}"; then ok "built ${s}"; else bad "build failed: ${s}"; rc=1; fi
+    [ "${dfile}" = "${ctx}/${df}" ] || rm -f "${dfile}"
   done <<EOF
 ${specs}
 EOF
+  # shellcheck disable=SC2086 — image refs; built by `docker build`, so they carry no compose label to be found by
+  images_record "${t0}" "${h0}" ${imgs}
   docker builder prune -f >/dev/null 2>&1 || true   # reclaim intermediate layers before bring-up
   return "$rc"
 }
@@ -2781,8 +3003,8 @@ EOF
 # 2026-11-05 on the Dell, dgo-carry created 11-04 from an image of 10-31, before the relay its checkout had.
 # ONLY THE SERVICES THIS OFFICE DECLARES (its compiled config, as filemount_refresh asks): a container of an app the
 # office has since disabled still runs and its sources still move, and «rebuild it» cannot work for it — handed to
-# `bbox run` by a take, its one name failed the whole rebuild (vps1, 2026-11-12: «no such service: chat», chat disabled
-# and its 10-17 container still up; none of the 13 stale services was rebuilt, DGO-1848). bbox status says such a
+# `dgo run` by a take, its one name failed the whole rebuild (vps1, 2026-11-12: «no such service: chat», chat disabled
+# and its 10-17 container still up; none of the 13 stale services was rebuilt, DGO-1848). dgo status says such a
 # container already, as «declared off, yet RUNNING». A config that cannot be read keeps every row: the run that follows
 # then fails loudly, as before, never a silent «nothing is stale».
 stale_images() {
@@ -2869,7 +3091,7 @@ PY
   )
 }
 
-# stale_image_services — the same, the service names alone (what `bbox run <svc…>` takes).
+# stale_image_services — the same, the service names alone (what `dgo run <svc…>` takes).
 stale_image_services() {
   stale_images | sed -E 's/ \([0-9]+h\)//g'
 }
@@ -2894,7 +3116,7 @@ stale_image_services() {
 #     moved away from, and every re-create of it would report forever.
 # A reference the engine no longer holds answers nothing and is skipped: that is an image GONE (the
 # container still runs it, which `docker ps` shows), not a tag that moved. Reads only — no restart, no
-# prune, no write; `bbox status` prints what this finds and nothing acts on it by itself.
+# prune, no write; `dgo status` prints what this finds and nothing acts on it by itself.
 image_drift() {
   local ids
   ids="$(docker ps -q 2>/dev/null || true)"
@@ -2954,7 +3176,7 @@ _dbx_containers() {
 #   - `n8n-hp` holds `Host(n8n.localhost)` and `n8n-webhook-hp` holds
 #     `Host(n8n.localhost) && (PathPrefix(/webhook/…) || …)` — the deliberate split in
 #     apps/n8n/AGENT.md ("/webhook/ is answered by n8n-webhook").
-# The finding is the one the note in `bbox status` describes: ANOTHER STACK's router owning a host this
+# The finding is the one the note in `dgo status` describes: ANOTHER STACK's router owning a host this
 # office also serves. The compose project is the engine's own answer to "whose container is this", so
 # the office's own project (derived from the deployment, never a list) is simply the majority answer,
 # and only a claim from a different one is reported.

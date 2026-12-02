@@ -35,17 +35,17 @@ description: "האפליקציה שמנהלת את כל האפליקציות: מ
 
 | פקודה | מה היא מראה |
 |---|---|
-| `./bbox app-management apps` | כל אפליקציה: מה מוצהר ומה רץ |
-| `./bbox app-management room <app>` | האם יש במחשב מעבד וזיכרון בשבילה |
-| `./bbox app-management job <app>` | ההתקדמות או התוצאה של ההדלקה או ההעברה האחרונה |
-| `./bbox app-management office` | הרשומה של הלשכה הזו |
+| `./dgo app-management apps` | כל אפליקציה: מה מוצהר ומה רץ |
+| `./dgo app-management room <app>` | האם יש במחשב מעבד וזיכרון בשבילה |
+| `./dgo app-management job <app>` | ההתקדמות או התוצאה של ההדלקה או ההעברה האחרונה |
+| `./dgo app-management office` | הרשומה של הלשכה הזו |
 
-לשנות: `./bbox apps enable <app>` ו-`./bbox apps disable <app>`, ואחריהן `./bbox run`. הן כותבות את ההחלטה ומהדרות. הן לא מעלות ולא עוצרות כלום בעצמן.
+לשנות: `./dgo apps enable <app>` ו-`./dgo apps disable <app>`, ואחריהן `./dgo run`. הן כותבות את ההחלטה ומהדרות. הן לא מעלות ולא עוצרות כלום בעצמן.
 
 ## איך בודקים שהיא עובדת
 
 - האריח «אפליקציות» נפתח ומראה את הרשימה.
-- `./bbox app-management apps` מחזיר את כל האפליקציות.
+- `./dgo app-management apps` מחזיר את כל האפליקציות.
 
 ## להעמיק
 

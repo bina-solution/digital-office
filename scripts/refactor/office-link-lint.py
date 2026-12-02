@@ -12,7 +12,7 @@ the sign-in before it was sent: `/a/bina-claude.hp-laptop/` (a proxy mount that 
 door — `{"error":"unknown_app"}` on his phone, on 11-04 and again on 11-06), `#/m/<tile>/<two UUIDs>` (a
 fragment, which does not survive a typed sign-in), `http://console.localhost/…` (on his phone, his phone).
 The standard is now ONE form, `https://<the hub's console>/go/<ref>`, resolved by the console at click time
-(platform-base/console/links.py) and handed out by ONE builder that opens it first (`bbox console link`,
+(platform-base/console/links.py) and handed out by ONE builder that opens it first (`dgo console link`,
 platform-base/console/link_cli.py). This gate is what keeps a new hand-built form from being written.
 
 WHAT IT LOOKS FOR, in code (comments are not read — the comment that documents a fix quotes the form it removed):
@@ -68,7 +68,7 @@ SHAPES = ((SHELL_ROUTE, "the shell's route (#/m/…) built by hand"),
 _BLOCK = re.compile(r"/\*.*?\*/|<!--.*?-->", re.S)
 _LINE = re.compile(r"""^\s*(?://|#(?!/m/)).*$|(?<=\s)//(?!/)[^"'`\n]*$""", re.M)
 
-SAYS = ("a link a person is given is built by the one builder — `./bbox console link <ref>` "
+SAYS = ("a link a person is given is built by the one builder — `./dgo console link <ref>` "
         "(platform-base/console/link_cli.py), which opens it past the sign-in first; in code, the form is "
         "`<hub console>/go/<ref>` (platform-base/console/links.py)")
 

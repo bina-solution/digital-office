@@ -11,7 +11,8 @@
 # ─────────────────────────────────────────────────────────────────────────────────────────────────
 # Two admission gates were built independently, months apart, against the same laptop:
 #
-#   ops/prejob_waitfree.sh              WAITS for memory before a CI job starts (poll, then fail)
+#   apps/ci-runner/prejob.sh            WAITS for memory before a CI job starts (poll, then fail; it was
+#                                       ops/prejob_waitfree.sh on the host runner until DGO-1797)
 #   scripts/ops/machine-health-guard.sh REFUSES a heavy job outright (--admit <class>, exit 3)
 #
 # They are not redundant — one blocks-and-waits for a job that will eventually run, the other
@@ -39,8 +40,9 @@
 : "${ADMISSION_MIN_AVAIL_MIB:=1536}"
 
 # Minimum MemAvailable to run a full 33-container stack bring-up, MiB. Higher than the figure
-# above because bringing the stack UP is the heaviest thing this machine does; prejob_waitfree.sh
-# is gating exactly that. Kept as GiB-granularity because its historical env var is GiB.
+# above because bringing the stack UP is the heaviest thing this machine does; the runner's door
+# (apps/ci-runner/prejob.sh, a `stack` class job) is gating exactly that. Kept as GiB-granularity
+# because its historical env var is GiB.
 : "${ADMISSION_STACK_MIN_AVAIL_GB:=6}"
 
 # Swap utilisation above which nothing heavy should start, percent. The documented precondition at
@@ -58,8 +60,8 @@
 : "${ADMISSION_MAX_RECENT_RESTARTS:=2}"
 
 # The start rule of ONE heavy job on a machine somebody may sit at (scripts/ops/heavy-ready.sh, DGO-1797).
-# The CPU package temperature a job starts under, °C — prejob_waitfree.sh's own figure (the Dell froze three
-# times at 93–96°C under a build; its CI_MAX_START_C still wins where it is set).
+# The CPU package temperature a job starts under, °C — the CI runner's door's own figure, apps/ci-runner/prejob.sh
+# (the Dell froze three times at 93–96°C under a build; its CI_MAX_START_C still wins where it is set).
 : "${HEAVY_MAX_START_C:=${CI_MAX_START_C:-80}}"
 # Seconds after a boot before a heavy job starts — the office settles first; a caller that IS the office's
 # bring-up passes 0 (its CI_MIN_UPTIME_S still wins where it is set).

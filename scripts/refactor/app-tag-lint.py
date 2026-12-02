@@ -19,7 +19,7 @@ instead of silently reverting to "which app owns this?" being an archaeology que
 
 WHAT COUNTS: the app tag expected for a workflow is determined by the blueprint directory it lives
 in (the same directory-to-app mapping `platform/manager/reconcile.py blueprints` resolves for
-`bbox n8n push`) — never by name-sniffing. A workflow fails if its `tags` array does not contain an
+`dgo n8n push`) — never by name-sniffing. A workflow fails if its `tags` array does not contain an
 object whose `name` equals that directory's expected app tag.
 
 WHICH TAG, AND WHAT HAPPENED TO THIS GATE. It was written for the 2026-08-06 vocabulary
@@ -36,12 +36,15 @@ retired ones, a draft that never ran, and six of INDOX's), the mail scheduler, a
 workspace agent's.
 
 TWO FILES ARE NOT under `apps/*/blueprint/n8n/` or `apps/n8n/blueprint/n8n/` at all, so no glob
-would find them, but both are LIVE in n8n today and are exactly the kind of orphan this gate exists
+would find them, but both were LIVE in n8n when this was written and are exactly the kind of orphan this gate exists
 to keep visible instead of invisible:
-  * `legacy/n8n/indox-sheets-era/indoxDocUploader01.json` — retired by an app consolidation but
-    still active live (see `ai/context/archive/indox-pre-2026-09/ERROR-RCA-2026-08-05.md`); no blueprint owns it, so
-    `bbox n8n push` never stages it and a tag written here does not reach the live instance on its
+  * `apps/indox/retired/indoxDocUploader01.json` — retired by an app consolidation but
+    still active live (see `context/private/docs/archive/indox-pre-2026-09/ERROR-RCA-2026-08-05.md`); no blueprint owns it, so
+    `dgo n8n push` never stages it and a tag written here does not reach the live instance on its
     own (it was additionally applied directly to the DB — see the task report). Expected: `indox-app`.
+    It was parked in the retirement archive until that archive was deleted (2026-11-29, DGO-2692);
+    it moved into its own app instead, outside blueprint/, so nothing pushes it. On the HP's n8n that
+    day it was absent (12 workflows); the "active live" above is the office of August's RCA.
   * (until 2026-09-03) `apps/mail/tests/ztestMailDiscovery01.json` — the harness of a workflow
     retired with the sync-item architecture; both files are gone, the entry with them.
 They are checked explicitly (EXTRA_FILES below) rather than left out the way G38's docstring left
@@ -82,7 +85,7 @@ def expected_tag(rel: str) -> str:
 
 # path (relative to REPO) -> expected app tag, for files outside every dir above — see docstring.
 EXTRA_FILES = {
-    "legacy/n8n/indox-sheets-era/indoxDocUploader01.json": "indox-app",
+    "apps/indox/retired/indoxDocUploader01.json": "indox-app",
     # apps/mail/tests/ztestMailDiscovery01.json was listed here until 2026-09-03: the harness (and
     # the mailDiscovery01 it drove) went with the sync-item cut, and the tests/ dir with the mail
     # consolidation.
@@ -127,7 +130,11 @@ def collect_real() -> list[tuple[str, dict, str]]:
     for relpath, tag in EXTRA_FILES.items():
         p = REPO / relpath
         if not p.exists():
-            continue  # moved/renamed — not this gate's job to notice (see legacy-ref-lint, G34)
+            # A listed file that is gone is a finding, not a skip: G34 noticed a move only while the file sat in
+            # legacy/, and that archive is deleted (2026-11-29) — a silent skip here would drop the check unseen.
+            records.append((relpath, {"id": "?", "name": "<MISSING: listed in EXTRA_FILES, not in the tree — "
+                                                          "repoint the entry or remove it>"}, tag))
+            continue
         doc = json.loads(p.read_text(encoding="utf-8"))
         records.append((relpath, doc, tag))
     return records

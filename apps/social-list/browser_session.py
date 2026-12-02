@@ -1,7 +1,7 @@
-# Lifted from apps/domain-internic/browser_session.py — ai/context/web-engine.md marks it "generic (lift as-is)". The
+# Lifted from apps/domain-internic/browser_session.py — context/dgo/web-engine.md marks it "generic (lift as-is)". The
 # only edit is the logger name. Gate G110 keeps the copies in step (it moved from apps/domains in b5e30566).
 """domains.browser_session — the reference client for `browser_session.v1`
-(ai/context/browser-session-connection.md).
+(context/dgo/browser-session-connection.md).
 
 Why this file exists at all, in an app about domains
 ----------------------------------------------------

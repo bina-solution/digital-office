@@ -196,7 +196,7 @@ class Check:
     def follow(self):
         if not self.started:
             raise Failed("the machine is a FIRST open's: a device someone else runs is not wiped for it — "
-                         "stop it (./bbox android-emulator stop) and run the check again")
+                         "stop it (./dgo android-emulator stop) and run the check again")
         free = df_column_gb(self.sh("df -k /data"), 3)
         if free is not None and free < MACHINE_DATA_GB:
             raise Failed(f"/data has {free:.1f} GB free and the app asks {MACHINE_DATA_GB} before it fetches: give "

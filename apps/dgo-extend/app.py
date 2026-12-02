@@ -602,7 +602,7 @@ def _dial_endpoint(office: dict) -> str:
 # other flow from the same machine crosses normally. Measured TWICE on this office, the same way both
 # times: 2026-10-04 on port 51820 and 2026-10-06 on 51832 — the tunnel counted its handshake
 # initiations as sent, `tcpdump` on the office's own machine showed every 148-byte initiation leaving
-# (`192.168.5.15.<port> > 93.184.216.5.51820`), the server's `tcpdump` saw NONE of them while 13-byte
+# (`192.168.5.15.<port> > 93.184.216.1.51820`), the server's `tcpdump` saw NONE of them while 13-byte
 # control packets on other source ports arrived, and `wg set wg0 listen-port 51830` (respectively
 # `wg set wg2 listen-port 51900`) handshook within seconds.
 #
@@ -1365,7 +1365,7 @@ def render_tunnel(oid: str = "") -> dict:
     home = cv.home_office()
     doc_id = identity.load()
     if not doc_id:
-        return _err("אין זהות למכונה הזאת — הרצ `bbox dgo identity`", 409)
+        return _err("אין זהות למכונה הזאת — הרצ `dgo link identity`", 409)
 
     pairs = _link_pairs(home, {k: v for k, v in records.items() if k != home.get("id")})
     out = []
@@ -1468,7 +1468,7 @@ _silent: dict = {}                                      # office → passes in a
 def _home_label(home: dict) -> dict:
     """This office's name for the far console, as the catalog's `label` (he/en).
 
-    The office's own record keeps ONE string (`bbox dgo link label`, the name a person recognizes on
+    The office's own record keeps ONE string (`dgo link label`, the name a person recognizes on
     the other side); the catalog publishes it under both keys, because a consumer renders one of them
     and an office with no English name should still say something rather than nothing.
     """
@@ -1648,8 +1648,11 @@ def build_catalog(now: int | None = None, office: str = "") -> dict:
     # from (`catalog.serve_with_agents`), so the port a peer reads is a port a door answers on. A
     # wildcard office used to publish no adapter at all (the number was popped below and only an
     # explicit `serve:` entry put it back), and a peer that cannot read the port cannot address it:
-    # `bbox b42 task --office hp-laptop` died on `no_agent_door` (DGO-570).
+    # `dgo b42 task --office hp-laptop` died on `no_agent_door` (DGO-570).
     doors = catalog.serve_with_agents(registry, home.get("serve"), office, withheld)
+    # Does the office this is FOR read a screen and its agent door on one port (C39, `catalog.ONE_PORT`)?
+    # Its own catalog says so; a caller inside this office runs this code, and does.
+    one_port = not office or catalog.ONE_PORT in catalog.peer_reads(STATE_DIR, office)
     rows = []
     for row in (reg.get("apps") or []):
         if not isinstance(row, dict):
@@ -1657,6 +1660,7 @@ def build_catalog(now: int | None = None, office: str = "") -> dict:
         # one app's port is not every tile's (an app with two tiles listens on two, DGO-1269) — counted
         # over the WHOLE registry, not the rows `serve.only` left for this office
         spec = catalog.tile_spec(serve, row, registry.get("apps") or [])
+        door = doors.get(str(row.get("app"))) or doors.get(str(row.get("alias"))) or {}
         row = dict(row)
         # An agent API is published when this office OPENS it, and the delivery plan opens one only
         # for an app `serve:` names with its `agent_api_port` (`linkproxy._serve_doors`). The
@@ -1666,11 +1670,14 @@ def build_catalog(now: int | None = None, office: str = "") -> dict:
         # MacBook's whole plan down (hp-laptop's 3081, 2026-10-05).
         row.pop("agent_api_port", None)
         try:
-            if spec.get("port"):
-                row["port"] = int(spec["port"])
+            # the entry's port when it names one of the app's tiles, else the registry's (C39): the HP's
+            # stale `bina-ds: {port: 3080}` framed the DeepSeek harness on every peer after EXU-64 moved
+            # Azaria's screen to 3081 — its agent door, the same 3081, is kept below
+            row["port"] = catalog.tile_port(spec, row, registry.get("apps") or [],
+                                            door.get("agent_api_port") if isinstance(door, dict) else 0,
+                                            one_port)
         except (TypeError, ValueError):
             continue
-        door = doors.get(str(row.get("app"))) or doors.get(str(row.get("alias"))) or {}
         # the agent door's port AND who answers it, both the DOOR's word (`catalog.published_agent`)
         row = catalog.published_agent(row, door)
         if spec.get("identity"):
@@ -1698,7 +1705,7 @@ def build_catalog(now: int | None = None, office: str = "") -> dict:
     _mark = (_identity.public() or {}).get("mark")
     out = catalog.build({"apps": rows}, home.get("id") or "local", _home_label(home),
                         commit=_home_commit(), exclude=catalog.excluded(home.get("serve")),
-                        now=now, mark=_mark, herd=_home_herd(),
+                        now=now, mark=_mark, herd=_home_herd(), one_port=one_port,
                         link_port=linkproxy.door_port(slot) if slot else 0,
                         # the doors with no tile `serve.services` names for THIS office (DGO-945)
                         services=catalog.publishable_services(registry, home.get("serve"), office))
@@ -1914,7 +1921,7 @@ def api_link_agent(alias: str, request: Request):
 
     The converge used to PUSH it, over ssh, into the peer's vault (`converge._handoff_agents`). A
     pairing has no ssh in either direction, and an office with no sshd (the HP) could not even read
-    its own agent's token, so no peer of the HP ever held one: `bbox agent --office hp-laptop` was a
+    its own agent's token, so no peer of the HP ever held one: `dgo agent --office hp-laptop` was a
     401 from every office. Here the peer PULLS it over the link itself, through the same door it reads
     the catalog by.
 
@@ -1977,17 +1984,23 @@ def api_link_agent(alias: str, request: Request):
 # over the link (projection.pull_secrets) and keeps it in its own vault. What is given, to whom, is declared by
 # the office that HOLDS it, in its .env — `DGO_SERVE_SECRETS=<office>=<instance>[,<office>=<instance>…]` — and
 # nothing else is: not `*`, not a protocol, not a pattern. The same three checks as an agent's credential.
+# A catalog ROW is given the same way, by its id: `<office>=row:<id>` (C21: n8n's N8N_ENCRYPTION_KEY lives in vps1's
+# .env seed alone, and only an instance could be given) — its value as connections resolves it, vault then .env.
 #: a vault instance id: `<protocol>-<suffix>`
 _SECRET_ID_RE = re.compile(r"[a-z][a-z0-9_]{1,40}-[a-z0-9][a-z0-9_.\-]{0,62}")
+#: a catalog row, as DGO_SERVE_SECRETS / DGO_TAKE_SECRETS name it: `row:<connection id>`
+_ROW_REF_RE = re.compile(r"row:[a-z0-9][a-z0-9_.\-]{0,80}")
 
 
 def _shared_secrets(office: str) -> list[str]:
-    """The vault instances this office gives `office` — named one by one in DGO_SERVE_SECRETS."""
+    """The vault instances and catalog rows (`row:<id>`) this office gives `office` — named one by one in
+    DGO_SERVE_SECRETS."""
     out = []
     for word in re.split(r"[,\s]+", os.environ.get("DGO_SERVE_SECRETS") or ""):
         who, _, iid = word.strip().partition("=")
         iid = iid.strip()
-        if who.strip().lower() == office.lower() and _SECRET_ID_RE.fullmatch(iid) and iid not in out:
+        if who.strip().lower() == office.lower() and (_SECRET_ID_RE.fullmatch(iid) or _ROW_REF_RE.fullmatch(iid)) \
+                and iid not in out:
             out.append(iid)
     return out
 
@@ -2029,13 +2042,16 @@ def api_link_secrets(request: Request):
 
 @link_app.get("/api/link/secret/{iid}")
 def api_link_secret(iid: str, request: Request):
-    """One secret this office gives the asking office: its protocol, label and value, read from this vault."""
+    """One secret this office gives the asking office: its protocol, label and value, read from this vault — or a
+    catalog row's value (`row:<id>`, _row_secret)."""
     import links
     office, refused = _link_peer(request)
     if refused is not None:
         return refused
     if iid not in _shared_secrets(office):
         return _err(f"{iid} אינו ניתן ל-{office} (DGO_SERVE_SECRETS)", 403, code="not_shared")
+    if iid.startswith("row:"):
+        return _row_secret(office, iid)
     try:
         rows = links._call("GET", "/api/instances").get("instances") or []
         row = next((r for r in rows if r.get("id") == iid), None)
@@ -2052,6 +2068,33 @@ def api_link_secret(iid: str, request: Request):
     log.info("link secret: %s took %s", office, iid)
     return {"office": cv.home_office().get("id") or "local", "id": iid, "protocol": row.get("protocol") or "",
             "label": row.get("label") or "", "account_hint": row.get("account_hint") or "", "secret": secret}
+
+
+def _row_secret(office: str, ref: str):
+    """A catalog row this office gives `office` (`row:<id>`, C21): its value as connections itself resolves it — the
+    vault's, else the .env seed's — read through its one revealing route (audited there), never resolved here. Never
+    the link plane's own token, never a copy this office was given itself (one hop), never a row connections reveals
+    only to the services it names (or a totp seed): its refusal is the answer."""
+    import links
+    cid = ref[len("row:"):]
+    if cid.startswith(("dgo-link", links.PROTOCOL)):
+        return _err("סוד של קישור אינו ניתן דרך קישור", 403, code="not_shareable")
+    try:
+        got = links._call("POST", f"/api/reveal/{cid}", {})
+    except links.LinkError as e:
+        if e.status == 404:
+            return _err(f"{cid} אינה שורה בקטלוג של הלשכה הזו", 404)
+        if e.status == 403:
+            return _err(f"{cid} אינה ניתנת לחשיפה מחוץ לשירותים שהיא נקראת להם", 403, code="not_shareable")
+        return _err(f"הכספת לא ענתה על {cid}: {e}", 503)
+    if str(got.get("copy_of") or ""):
+        return _err(f"{cid} הוא עותק שהלשכה הזו קיבלה מ-{got['copy_of']} — מבקשים אותו משם", 403, code="not_ours")
+    value = got.get("value")
+    if not isinstance(value, str) or not value or got.get("source") not in ("db", "env"):
+        return _err(f"ל-{cid} אין ערך בלשכה הזו", 404)
+    log.info("link secret: %s took row %s (%s)", office, cid, got.get("source"))
+    return {"office": cv.home_office().get("id") or "local", "id": ref, "row": cid, "source": got["source"],
+            "value": value}
 
 
 def _serve_link() -> None:
@@ -3088,7 +3131,7 @@ _HOP_HE = {
     # The pair rides the carriers' TCP path and that path is not connected: the other machine is off,
     # not on this network, or its office is not running its carrier (`dgo-carry`).
     "carry": "הקישור הזה עובר בנתיב TCP, והנתיב אליה לא מחובר: המחשב השני כבוי או לא באותה רשת, "
-             "הלשכה שלו לא מריצה את dgo-carry, או שרק לשכה אחת עברה ל-TCP — `bbox dgo link transport "
+             "הלשכה שלו לא מריצה את dgo-carry, או שרק לשכה אחת עברה ל-TCP — `dgo link transport "
              "<לשכה> tcp` נאמר בשתיהן.",
     "tunnel": "המנהרה אליה לא מעבירה תנועה: היא כבויה, מנותקת מהרשת, או שהקישור נפל.",
     # connected: the tunnel answers and the office's catalog check did not, in time — never said as a disconnect
@@ -3100,7 +3143,7 @@ _HOP_HE = {
     "pair": "הצימוד הזה נכתב בכיוון שאי אפשר לחייג בו: הכתובת שאליה הוא מחייג היא כתובת מקומית "
             "שאיננה ברשת של הלשכה הזאת. צמדו מחדש — הלשכה הזאת תקשיב, והלשכה האחרת תחייג אליה.",
     "listen": "הלשכה הזאת היא זו שמחייגים אליה בזוג הזה, אבל הפורט שלה לא מפורסם — שום חבילה של "
-              "הלשכה האחרת לא מגיעה. `bbox run` מפרסם אותו מרשומת הזוג.",
+              "הלשכה האחרת לא מגיעה. `dgo run` מפרסם אותו מרשומת הזוג.",
 }
 
 
@@ -3426,7 +3469,7 @@ async def api_link_herd(request: Request):
 def api_link():
     """The link plane as it stands: this office's record, and every declared peer's link.
 
-    Read-only and cheap — the CLI (`bbox dgo link status`) and the screen both need "is there a tunnel,
+    Read-only and cheap — the CLI (`dgo link status`) and the screen both need "is there a tunnel,
     and is it to the machine I think it is" without running a converge to find out.
     """
     import identity as _identity
@@ -3717,7 +3760,7 @@ def api_link_history(limit: int = 50):
     One line per CHANGE of (`ok`, `hop`), plus a heartbeat while nothing changes, written by the same
     pass that publishes the verdict (`_record_link_history`). `fixed_by` names the repair that ran in
     the pass the change was seen in: a port move, an address the search adopted, or nothing — which
-    means the peer came back on its own. `./bbox dgo link history` prints this.
+    means the peer came back on its own. `./dgo link history` prints this.
     """
     rows = load_link_history(limit)
     return {"items": rows, "limit": int(limit), "file": str(_link_history_path())}
@@ -4138,8 +4181,8 @@ def api_identity():
     """This office's PUBLIC identity — the half that may cross the wire.
 
     There is deliberately no route (and no function in identity.py) that returns the private halves:
-    the Ed25519 and WireGuard secrets live in their own volume, are read by `bbox dgo identity` on
-    the machine that owns them, and are carried by `bbox export`. A route that could hand them to a
+    the Ed25519 and WireGuard secrets live in their own volume, are read by `dgo link identity` on
+    the machine that owns them, and are carried by `dgo export`. A route that could hand them to a
     caller is the one thing that would make this app a place where a key leaks.
     """
     import identity
@@ -4232,7 +4275,7 @@ async def api_update(oid: str, request: Request):
 @app.delete("/api/office/{oid}")
 def api_delete(oid: str):
     """Forgets the DECLARATION. The machine is not touched: an office with data is not something a
-    click on this page may take down; stopping it is `./bbox stop` on that office."""
+    click on this page may take down; stopping it is `./dgo stop` on that office."""
     with _runs_lock:
         if oid in _runs:
             return _err("הלשכה בתהליך — המתן לסיום", 409)
@@ -4480,7 +4523,7 @@ def api_move_office_plan(oid: str, apps: str = ""):
     if not o:
         return _err("אין לשכה כזו", 404)
     # A paired office has no machine this office installs on, so there is nothing to plan a move TO:
-    # the preflight went looking for one and the route answered 500 (`bbox dgo test 1`, DGO-6).
+    # the preflight went looking for one and the route answered 500 (`dgo link test 1`, DGO-6).
     if declaration.is_paired(o):
         return _err(_PAIRED_REFUSAL, 409)
     sel = [a.strip() for a in (apps or "").split(",") if a.strip()]

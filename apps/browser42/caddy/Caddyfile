@@ -181,7 +181,7 @@
 	}
 }
 
-# The agent door (DGO-32, lnk-037, DGO-1002): a linked office's `bbox b42 task --office` posts /v1/task to
+# The agent door (DGO-32, lnk-037, DGO-1002): a linked office's `dgo b42 task --office` posts /v1/task to
 # <alias>.<office>:<agent_api_port>, and the link delivers to the app's ROUTED service, this Caddy, on that
 # port. Two numbers name that port, and this site listens on both:
 #   8766 — the one app.json states on the release line (45a69657, DGO-570);

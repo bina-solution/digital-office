@@ -7,18 +7,18 @@ names it by its **path** — `/הקלטות/הקלטה חדשה 3.m4a`, `/מסמ
 write here too: meeting recordings and transcripts under `/פגישות`, the recorder's takes under `/הקלטות`. A
 folder an app writes into is marked (`system`) and cannot be renamed, moved or deleted.
 
-## From any office's shell (`bbox drive …` and `dgo drive …` are the same door)
+## From any office's shell (`dgo drive …` and `dgo drive …` are the same door)
 
 ```bash
-./bbox drive profile list                        # every drive: what it is, and the default (*)
-./bbox drive -p admin ls /הקלטות                  # -p names a drive: profile id, address, name or connection id
-./bbox drive -p person22@example.com files list /עבודה        # …a Google account by its address
-./bbox drive -p admin folders list / · tree / --depth 2 · file "/מסמכים/x.pdf" · storage
-./bbox drive find הקלטה                           # names that hold a text, with their paths
-./bbox drive get "/הקלטות/הקלטה חדשה 3.m4a" ci-artifacts/   # to this machine (streams; any size)
-./bbox drive put ./summary.md "/פגישות/2026-10-28/"          # into a folder (made on demand); --replace; --empty
-./bbox drive mkdir · mv <path> <folder> · rename <path> <name> · rm <path> (trash) · restore <name> · link <path>
-./bbox drive help                                 # all of it
+./dgo drive profile list                        # every drive: what it is, and the default (*)
+./dgo drive -p admin ls /הקלטות                  # -p names a drive: profile id, address, name or connection id
+./dgo drive -p person21@example.com files list /עבודה        # …a Google account by its address
+./dgo drive -p admin folders list / · tree / --depth 2 · file "/מסמכים/x.pdf" · storage
+./dgo drive find הקלטה                           # names that hold a text, with their paths
+./dgo drive get "/הקלטות/הקלטה חדשה 3.m4a" ci-artifacts/   # to this machine (streams; any size)
+./dgo drive put ./summary.md "/פגישות/2026-10-28/"          # into a folder (made on demand); --replace; --empty
+./dgo drive mkdir · mv <path> <folder> · rename <path> <name> · rm <path> (trash) · restore <name> · link <path>
+./dgo drive help                                 # all of it
 ```
 
 Without `-p` the office's **default** drive is used (`*` in the list) and a write says so on stderr. On an
@@ -38,8 +38,8 @@ curl -s -X PUT --data-binary @out.md -H 'Content-Type: text/markdown' \
 curl -s "http://drive:8975/api/fs?path=/&connection_id=drive_google_oauth-1a2b3c4d"     # the same, on a Google account
 ```
 
-`PUT …/api/fs/content` keeps an existing file and names the new one «name (2)»; `&mode=replace` moves the
-old one to the trash first; `&mode=exclusive` refuses (409) when the path is taken. The body is the file
+`PUT …/api/fs/content` keeps an existing file and names the new one «name (2)»; `&mode=replace` stores the
+new one first, then moves the old one to the trash (a failed store leaves the old one where it was); `&mode=exclusive` refuses (409) when the path is taken. The body is the file
 (a multipart form is refused, 415), and the drive is named only in the address or headers; an empty body
 is refused (400, nothing trashed) unless `&empty=1` (`put --empty`). A file over ~100 MB from a browser goes through the resumable upload
 (`POST /api/uploads`, tus 1.0) — from a container, the PUT above streams any size. A Google Doc, Sheet or
@@ -58,12 +58,12 @@ the office's storage is made in «ניהול פרופילים». Every new drive
 
 «קבצים» is the generic app; each drive is an account of an engine it finds by name: `drive-local` (the
 office's own storage) and `drive-google` (Google Drive), one protocol (`drive-engine.v1`, ENGINES.md).
-Nothing you call changes: the addresses and answers above are «קבצים»'s. `./bbox drive-local status` and
-`./bbox drive-google status` say whether an engine answers and which accounts it holds.
+Nothing you call changes: the addresses and answers above are «קבצים»'s. `./dgo drive-local status` and
+`./dgo drive-google status` say whether an engine answers and which accounts it holds.
 
 ## Rules
 
-- **Never delete.** Trash only with the owner's go-ahead in his own words; permanent delete is his.
+- **Never delete permanently.** Trash only what the request you work on names, said in a line first.
 - Put what you produce **beside its source** with a name a person understands (the transcript of
   `/הקלטות/x.m4a` is `/הקלטות/x — תמלול.md`), never in the root.
 - The owner's files are his — and a Google account's files are its owner's: read them for the task he

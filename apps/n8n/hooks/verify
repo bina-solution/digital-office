@@ -12,7 +12,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 . "${REPO_ROOT}/scripts/lib.sh"   # read_env, DN, N8N_CONTAINER, colors, ok/warn/bad, running
 N8N="${N8N_CONTAINER}"
 OE="$(read_env N8N_OWNER_EMAIL)"; OP="$(read_env N8N_OWNER_PASSWORD)"
-running "${N8N}" || { echo "${cr}n8n not running${c0} — 'bbox run'"; exit 1; }
+running "${N8N}" || { echo "${cr}n8n not running${c0} — 'dgo run'"; exit 1; }
 
 echo "n8n verify — ${DN}"
 echo "[1) required keys (.env)]"
@@ -42,7 +42,7 @@ const ok=s=>console.log("  "+G+"✓"+C0+" "+s),wa=s=>console.log("  "+Y+"!"+C0+"
   // n8n may be restarting (push restarts it) — wait for the REST API, never crash.
   // retry only while the connection is refused (n8n restarting); stop once an HTTP response comes.
   for(let i=0;i<30;i++){ try{ await rq("/rest/login","POST",{emailOrLdapLoginId:OE,password:OP}); break; }catch(e){ await new Promise(r=>setTimeout(r,2000)); } }
-  if(!C){ wa("could not authenticate to n8n (still starting / login rate-limited / N8N_OWNER_* wrong) — re-run: bbox n8n verify"); return; }
+  if(!C){ wa("could not authenticate to n8n (still starting / login rate-limited / N8N_OWNER_* wrong) — re-run: dgo n8n verify"); return; }
   if(process.env.INDOX_OFF){ ok("settings webhook not asked — INDOX is off in this office (the webhook belongs to the INDOX Settings workflow)"); }
   else if(process.env.SU){
     try{ const a=Buffer.from(process.env.SU+":"+process.env.SP).toString("base64");

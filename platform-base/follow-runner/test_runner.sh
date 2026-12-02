@@ -33,7 +33,7 @@ EOF
 chmod +x "${T}/docker"
 export STUB="${T}/stub" CALLS="${T}/calls" FOLLOW_DOCKER="${T}/docker" FOLLOW_ONCE=1 FOLLOW_SOCK="${T}/sock" \
        BBOX_REPO_HOST="${T}/office" DEPLOYMENT_NAME=t BBOX_HOST_DOCKER_SOCK=/run/bbox-docker.sock BBOX_HOST_TZ=Asia/Jerusalem
-unset DGO_FOLLOW_GIT_CREDENTIALS FOLLOW_USER
+unset DGO_FOLLOW_GIT_CREDENTIALS FOLLOW_USER FOLLOW_NETWORK BBOX_SHARED_NETWORK   # sealed: run inside a named office too
 fresh() { rm -rf "${STUB}" "${T}/office"; mkdir -p "${STUB}" "${T}/office"; : > "${T}/sock"; : > "${CALLS}"
           printf 'DEPLOYMENT_NAME=t\nDGO_FOLLOW=%s\n' "$1" > "${T}/office/.env"; }
 runner() { bash "${HERE}/runner.sh" > "${T}/out" 2>&1; }
@@ -50,10 +50,16 @@ ok "a container of its own, by name, kept after it ends (no --rm)" 'grep -q -- "
 ok "not taken for the follow service (its compose service label cleared)" 'grep -q -- "--label com.docker.compose.service= " <<<"${line}"'
 ok "root by default, as bina-ds writes the checkout; git trusts it" '! grep -q -- "--user" <<<"${line}" && grep -q "GIT_CONFIG_KEY_0=safe.directory" <<<"${line}"'
 ok "the checkout at its host path, the HOST socket path" 'grep -q -- "-v ${T}/office:${T}/office -v /run/bbox-docker.sock:/var/run/docker.sock" <<<"${line}"'
-ok "the host zone handed on (what its bbox run compiles)" 'grep -q -- "-e BBOX_HOST_TZ=Asia/Jerusalem" <<<"${line}"'
+ok "the host zone handed on (what its dgo run compiles)" 'grep -q -- "-e BBOX_HOST_TZ=Asia/Jerusalem" <<<"${line}"'
 ok "bounded: timeout 6h around follow.sh, from its own image" 'grep -q "sha256:image timeout -k 60 6h bash ${T}/office/scripts/follow.sh" <<<"${line}" && grep -q "binaos.max-age=21600" <<<"${line}"'
 ok "on the stack network (egress where the default bridge has none)" 'grep -q -- "--network traefik-network" <<<"${line}"'
 ok "no git credential when none is declared" '! grep -q "git-credentials" <<<"${line}" && grep -q "GIT_CONFIG_COUNT=1 " <<<"${line}"'
+# An office beside another stack names its network (DGO-2368): the compiler hands every container BBOX_SHARED_NETWORK,
+# and the cycle must join THAT network, not the other stack's `traefik-network`; FOLLOW_NETWORK still wins.
+fresh dgo-stable; BBOX_SHARED_NETWORK=office-net runner; line="$(run_line)"
+ok "an office that names its network: the cycle on it (DGO-2368)" 'grep -q -- "--network office-net " <<<"${line}" && ! grep -q -- "--network traefik-network" <<<"${line}"'
+fresh dgo-stable; BBOX_SHARED_NETWORK=office-net FOLLOW_NETWORK=own-net runner; line="$(run_line)"
+ok "FOLLOW_NETWORK, where it is set, before the office's name" 'grep -q -- "--network own-net " <<<"${line}"'
 ok "declared: the whole cycle, not the heal alone" 'grep -q "bash ${T}/office/scripts/follow.sh$" <<<"${line}"'
 
 fresh dgo-stable; FOLLOW_USER=1000:1000 runner; line="$(run_line)"

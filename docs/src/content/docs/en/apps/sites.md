@@ -7,11 +7,11 @@ description: "The business's websites: a site the office builds and a site that 
 
 «Sites» (`sites`) holds the business's websites: their uptime, the visits, and security, SEO and appearance scans. It is for administrators only, off in a new install, and is in the «Sites» tile in the «Business» group.
 
-Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./bbox run` brings the app up:
+Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./dgo run` brings the app up:
 
 ```bash
-./bbox apps enable sites
-./bbox run
+./dgo apps enable sites
+./dgo run
 ```
 
 It needs [Computers](/en/apps/computers): a site runs on a computer from its list, and «Sites» holds no key or address of a computer itself.
@@ -46,13 +46,13 @@ A public address is open to the whole world, with no sign-in. Check the addresse
 
 | Command | What it does |
 |---|---|
-| `./bbox sites ls` | Every site: state, address and the latest check |
-| `./bbox sites show <id>` | One site, in full |
-| `./bbox sites probe <id>` | One uptime check now, and the last 24 hours |
-| `./bbox sites uptime <id>` | The uptime checks. You can give a number of hours |
-| `./bbox sites findings <id>` | What the latest scan found |
-| `./bbox sites logs <id>` | The log of the site's container |
-| `./bbox sites flow` | The events: a site created, deployed, started, stopped or deleted |
+| `./dgo sites ls` | Every site: state, address and the latest check |
+| `./dgo sites show <id>` | One site, in full |
+| `./dgo sites probe <id>` | One uptime check now, and the last 24 hours |
+| `./dgo sites uptime <id>` | The uptime checks. You can give a number of hours |
+| `./dgo sites findings <id>` | What the latest scan found |
+| `./dgo sites logs <id>` | The log of the site's container |
+| `./dgo sites flow` | The events: a site created, deployed, started, stopped or deleted |
 
 Deleting a site leaves its files on the computer. Only an explicit request, with the site's id, deletes them too.
 

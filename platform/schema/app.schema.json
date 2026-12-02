@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://bina.local/schema/app.schema.json",
   "title": "Platform app manifest (app.json)",
-  "description": "One manifest per app. THE source of truth for an app's identity, dependencies, secrets, routing, lifecycle and health. Everything else (compose include chain, traefik labels, authentik providers, console modules, console APP_BASES, connections consumers) is COMPILED from this by `bbox reconcile` and must never be hand-edited. Design corrections encoded here come from Fuchsia CFv2 (capabilities/use, weak deps), systemd (dependency strength decoupled from ordering), OSGi (persistent disposition vs runtime state), Home Assistant (multi-instance lives in state, not the manifest), Runtipi (manifest-declared ingress + guaranteed template vars) and Cloudron (declared platform addons).",
+  "description": "One manifest per app. THE source of truth for an app's identity, dependencies, secrets, routing, lifecycle and health. Everything else (compose include chain, traefik labels, authentik providers, console modules, console APP_BASES, connections consumers) is COMPILED from this by `dgo reconcile` and must never be hand-edited. Design corrections encoded here come from Fuchsia CFv2 (capabilities/use, weak deps), systemd (dependency strength decoupled from ordering), OSGi (persistent disposition vs runtime state), Home Assistant (multi-instance lives in state, not the manifest), Runtipi (manifest-declared ingress + guaranteed template vars) and Cloudron (declared platform addons).",
   "type": "object",
   "required": [
     "id",
@@ -93,7 +93,7 @@
     },
     "engine": {
       "type": "object",
-      "description": "The PRIVATE engine this app runs, and the profiles (identities) declared on it. app.json is the ONLY place profiles are declared: the app's bootstrap reconciler creates each one on start, mints its credential, and creates its connection instance in the same operation. Adding an entry here is how a deployment gets another working account; see ai/context/app-engine-pattern.md.",
+      "description": "The PRIVATE engine this app runs, and the profiles (identities) declared on it. app.json is the ONLY place profiles are declared: the app's bootstrap reconciler creates each one on start, mints its credential, and creates its connection instance in the same operation. Adding an entry here is how a deployment gets another working account; see context/dgo/app-engine-pattern.md.",
       "required": [
         "id"
       ],
@@ -253,7 +253,7 @@
           "own_instance": {
             "type": "boolean",
             "default": false,
-            "description": "This app runs its OWN instance of the capability rather than using the provider. Declaring it does not make it good - it makes it VISIBLE, in `bbox plan` and in review, instead of being a silent divergence between the graph and reality (gate G25). Requires `reason`."
+            "description": "This app runs its OWN instance of the capability rather than using the provider. Declaring it does not make it good - it makes it VISIBLE, in `dgo plan` and in review, instead of being a silent divergence between the graph and reality (gate G25). Requires `reason`."
           },
           "reason": {
             "type": "string",
@@ -496,9 +496,10 @@
                 "description": "false = the app keeps its /a/<alias>/ door (its API, for the console and for apps that read it) and its place in the office's catalog (a linked office still reaches it through the link), but the launcher shows NO tile for it — here or as a linked office's tile — because its screen lives in another app. machine (2026-10-21, DGO-890): its resource view moved into computers."
               },
               "tab": {
-                "type": "boolean",
+                "type": ["boolean", "string"],
+                "enum": [true, false, "center"],
                 "default": false,
-                "description": "true = the app asks for a place in the console's bar on a phone; the compiler carries it into console.modules.yaml (`tab: true`), and the console shows the declared apps there, in their order. Declared by the app, never named by the console (DGO-1800)."
+                "description": "true = the app asks for a place in the console's bar on a phone; the compiler carries it into console.modules.yaml (`tab: true`), and the console shows the declared apps there, in their order. \"center\" = the bar's raised middle button, the office's main action (DGO-1892, msg 1009: «יותר כמו examplex בניווט הראשי והכפתור באמצע יהיה של הקלטה»): one app stands there and a tap opens its `go` route (`#/m/<id>/go`), which the app answers by doing its main action. Declared by the app, never named by the console (DGO-1800)."
               },
               "external": {
                 "type": "boolean",
@@ -820,7 +821,7 @@
         },
         "moved_from": {
           "type": "object",
-          "description": "Where a store's bytes were before the app kept them in the DGO folder (DGO-2019): {\"data/<app>/<store>\": \"<volume>\"}, the volume unprefixed — or, for a volume compose never made (a hand-made container's), its whole name as `external:<name>` — or, for a folder of the DGO folder the store was (a source-tree `./storage`), `path:<folder>`, relative to the DGO folder. `bbox run` moves that volume (or folder) into the folder once — copied, compared file by file, the old one itself left as it was — and runs the store from where it was while this office cannot move it yet (platform/manager/datahome.py). Each key is a path of `paths` that the compose binds; each value a volume the compose no longer declares, or a folder it no longer binds (data-home-lint H4).",
+          "description": "Where a store's bytes were before the app kept them in the DGO folder (DGO-2019): {\"data/<app>/<store>\": \"<volume>\"}, the volume unprefixed — or, for a volume compose never made (a hand-made container's), its whole name as `external:<name>` — or, for a folder of the DGO folder the store was (a source-tree `./storage`), `path:<folder>`, relative to the DGO folder. `dgo run` moves that volume (or folder) into the folder once — copied, compared file by file, the old one itself left as it was — and runs the store from where it was while this office cannot move it yet (platform/manager/datahome.py). Each key is a path of `paths` that the compose binds; each value a volume the compose no longer declares, or a folder it no longer binds (data-home-lint H4).",
           "propertyNames": {
             "pattern": "^data/[a-z0-9][a-z0-9-]*(/[A-Za-z0-9_.-]+)*$"
           },
@@ -980,21 +981,88 @@
     "cli": {
       "type": "object",
       "additionalProperties": false,
-      "description": "How this app appears in the bbox CLI. The CLI dispatches `bbox <id-or-alias> <verb>` to <root>/<id>/hooks/<verb> generically, so an app's command surface is the set of files in its hooks/ directory and NOTHING is declared in bbox. Before this existed, bbox carried a `case` block per app plus its verbs in the help heredoc, so adding an app meant editing the CLI — the exact coupling gate G31 forbids everywhere else. The rule every verb keeps (the grammar, --json, exit codes 0/1/2/3, help, secrets, writes) and its API twin: ai/context/app-cli-api-standard.md.",
+      "description": "How this app appears in the bbox CLI. The CLI dispatches `bbox <id-or-alias> <verb>` to <root>/<id>/hooks/<verb> generically, so an app's command surface is the set of files in its hooks/ directory and NOTHING is declared in bbox. Before this existed, dgo carried a `case` block per app plus its verbs in the help heredoc, so adding an app meant editing the CLI — the exact coupling gate G31 forbids everywhere else. The rule every verb keeps (the grammar, --json, exit codes 0/1/2/3, help, secrets, writes) and its API twin: context/dgo/app-cli-api-standard.md.",
       "properties": {
         "alias": {
           "type": "string",
-          "description": "Extra CLI token for this app, e.g. browser42 answers to `b42`. Must not collide with a built-in bbox command or another app's id/alias."
+          "description": "Extra CLI token for this app, e.g. browser42 answers to `b42`. Must not collide with a built-in dgo command or another app's id/alias."
         },
         "fallback": {
           "type": "string",
           "description": "Hook that receives the verb as its FIRST ARGUMENT when no hooks/<verb> exists. Lets an app expose several verbs from one implementation (browser42: dump|load|list|info all reach hooks/state) without a file of boilerplate per verb."
+        },
+        "was": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["alias"],
+          "description": "The alias this app answered to before, still answered for one release and never shown in help: the old token resolves to the app with the fallback it had then, so a timer, a hook or another office that still types it gets the same answer, and the CLI says the new name on stderr. dgo-extend's `dgo` became `link` (cli-103, DGO-2484): `dgo link status`, and «dgo dgo …» as before until the release after.",
+          "properties": {
+            "alias": {"type": "string", "description": "The old token."},
+            "fallback": {"type": "string", "description": "The fallback the old token had (cli.fallback's meaning); none when omitted."}
+          }
+        }
+      }
+    },
+    "parts": {
+      "type": "array",
+      "description": "The app's optional PARTS (DGO-2542): named sets of its OWN compose services that an office may run or not — n8n's second worker, its own Postgres, supabase's Studio, apitools' speech engine. The state names a part as it names an app (`n8n-worker-2: { enabled: false }`), and the compiler decides (reconcile.py running_parts): on when an app the plan runs uses a capability the part `serves`; on while a store of the part holds data; off when the office chose it off (`state:`/`by:`, what `dgo apps disable` writes); on when the office's previous compile ran it by its own line (a running office keeps what it runs against the product default's line); else as the state names it; on when the state does not name it. The product's state files name every part off, so a NEW office starts without them. An app with a part off is compiled from a copy of its compose file without that part's services (.generated/parts/<app>.yml); every gate keeps judging the app's own file. Not an app: no folder, manifest, data or hooks of its own.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "services", "title"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,30}$",
+            "description": "The name the state gives it, unique among apps and parts (`dgo apps enable <id>` takes it back)."
+          },
+          "services": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "The services of the app's own compose file this part is — each a block of its own (`  <name>:`), in one part only. No service the office keeps may depend on one."
+          },
+          "title": {
+            "type": "object",
+            "required": ["he", "en"],
+            "properties": {"he": {"type": "string"}, "en": {"type": "string"}}
+          },
+          "summary": {
+            "type": "object",
+            "properties": {"he": {"type": "string"}, "en": {"type": "string"}},
+            "description": "What an office has without it, and why a new office starts without it."
+          },
+          "serves": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Capabilities of THIS app the part is what answers: an app the plan runs that uses one (any strength but conflicts) brings the part on, whatever the state says (Meet's speech → apitools-asr)."
+          },
+          "stores": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "The app's stores (each in its data.paths, `data/<app>/<store>`) that hold this part's data: while one holds data — its folder has an entry or cannot be listed, or the app's data-move wait file names a service of the part — the part runs, whatever the state says, so no line points the app at an empty database (n8n-postgres: data/n8n/db)."
+          },
+          "when_off": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "alias": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["host", "capability"],
+                "properties": {
+                  "host": {"type": "string", "description": "The part's own name on the shared network."},
+                  "capability": {"type": "string", "description": "A capability the app requires: where the part is off, the provider's service that answers the capability's endpoint answers this name too (an overlay alias)."}
+                }
+              }
+            },
+            "description": "What the app keeps when the part is off. `alias`: n8n's own Postgres off, its name `n8n-postgres` is answered by the office's sql provider."
+          }
         }
       }
     },
     "ops": {
       "type": "array",
-      "description": "The app's operations, declared once (DGO-1244, ai/context/app-cli-api-standard.md §3): each is one route of its API, and the verb and the screen action that reach it. Both compilers render every enabled app's ops into .generated/registry/ops.json. `bbox help` reads that file for an op's line. The hooks stay the implementation: an op names its hook as `verb`, and an op with no verb is reached only through the API until DGO-1245's generic caller. DGO-1246's gate reads the same declaration, so an op with a face missing is said.",
+      "description": "The app's operations, declared once (DGO-1244, context/dgo/app-cli-api-standard.md §3): each is one route of its API, and the verb and the screen action that reach it. Both compilers render every enabled app's ops into .generated/registry/ops.json. `dgo help` reads that file for an op's line. The hooks stay the implementation: an op names its hook as `verb`, and an op with no verb is reached only through the API until DGO-1245's generic caller. DGO-1246's gate reads the same declaration, so an op with a face missing is said.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -1074,7 +1142,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["client"],
-      "description": "This app WRAPS a vendor's official client (the bina-claude shape, ai/context/app-cli-api-standard.md §6): the vendor's own Linux client streamed as the screen, its own headless side behind the CLI and the API. Declaring it puts the app under gate G108 (wrapped-app-lint): a wrapped app keeps the four channels — screen, CLI, API, event stream — like any other. The catalogue of candidates is DGO-1265.",
+      "description": "This app WRAPS a vendor's official client (the bina-claude shape, context/dgo/app-cli-api-standard.md §6): the vendor's own Linux client streamed as the screen, its own headless side behind the CLI and the API. Declaring it puts the app under gate G108 (wrapped-app-lint): a wrapped app keeps the four channels — screen, CLI, API, event stream — like any other. The catalogue of candidates is DGO-1265.",
       "properties": {
         "client": {
           "type": "string",
@@ -1106,7 +1174,7 @@
     },
     "multi_instance": {
       "type": "boolean",
-      "description": "Whether the office may run further copies (instances, «מופעים») of this app beside the first (DGO-1920, ai/context/app-instances.md). Unsaid: yes for layer 3, no for layers 1–2 (the office's chassis runs once). false: this app runs once per office."
+      "description": "Whether the office may run further copies (instances, «מופעים») of this app beside the first (DGO-1920, context/private/docs/app-instances.md). Unsaid: yes for layer 3, no for layers 1–2 (the office's chassis runs once). false: this app runs once per office."
     },
     "instance_of": {
       "type": "string",

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what the platform redis holds, one `<name> <value>` per line:  ./bbox redis state
+#: state — what the platform redis holds, one `<name> <value>` per line:  ./dgo redis state
 #: In redis (data/redis/data): whether its dump is there (1 or 0) — never a key count, which a queue drains by itself.
 #: The data move (platform/manager/datahome.py, DGO-2019) reads it before it moves the store and again after, and
 #: sends the store back to its volume when what it held is gone.

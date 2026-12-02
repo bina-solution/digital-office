@@ -10,7 +10,7 @@
 # The two apps share no volume.
 services:
   github-hooks:
-    image: python:3.12-alpine
+    image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
     pull_policy: missing
     init: true                      # python as PID 1 ignores SIGTERM: every stop would wait its 10 s
     container_name: github-hooks-${DEPLOYMENT_NAME:-bina-deployment}

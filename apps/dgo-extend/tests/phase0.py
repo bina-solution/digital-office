@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""DGO-5 · `bbox dgo test <n>` — the acceptance tests of one build phase, run against the declared
+"""DGO-5 · `dgo link test <n>` — the acceptance tests of one build phase, run against the declared
 offices, printing PASS/FAIL with the measurement that decided it.
 
-A gate is code, not a list. Each phase of ai/context/dgo-extend-plan.md ends in one, and this is the
+A gate is code, not a list. Each phase of context/private/docs/dgo-extend-plan.md ends in one, and this is the
 frame they all use: a check is a function returning (ok, measured-text), every check runs (a failing
 one never hides the next), and the exit code is the gate's answer — so a caller can depend on it.
 
@@ -51,7 +51,7 @@ LAST_INSIDE_ERR = ""
 
 
 def inside(prefix: str, pycode: str, timeout: int = 60) -> str | None:
-    """Run a snippet INSIDE an app's container — the one door that works from everywhere bbox runs:
+    """Run a snippet INSIDE an app's container — the one door that works from everywhere dgo runs:
     on the owner's machine the service name does not resolve and the edge wants a browser session,
     but the docker CLI is always there."""
     global LAST_INSIDE_ERR
@@ -123,13 +123,13 @@ def c_name():
     return ok, f"id={data.get('id')} title={data.get('title', {}).get('he')} · validate clean"
 
 
-@check("`bbox dgo` answers, and an unknown verb is refused")
+@check("`dgo link state` answers, and an unknown verb is refused")
 def c_cli():
-    code, out = run(["./bbox", "dgo"], 120)
+    code, out = run(["./dgo", "link", "state"], 120)
     if code != 0:
-        return False, f"bbox dgo exited {code}: {out[:160]}"
+        return False, f"dgo link state exited {code}: {out[:160]}"
     declared = re.search(r"(\d+) office\(s\) declared", out)
-    code2, out2 = run(["./bbox", "dgo", "no-such-verb"], 60)
+    code2, out2 = run(["./dgo", "link", "no-such-verb"], 60)
     refused = code2 != 0
     return bool(declared) and refused, (f"{out.strip().splitlines()[0][:60]} · unknown verb "
                                         f"{'refused' if refused else 'ACCEPTED'}")
@@ -158,14 +158,14 @@ def c_no_stale_id():
     # and `-w offices` reported every file that says "linked offices" in a comment (39 of them on
     # 2026-10-06), so the check was red over prose and could not show a real stale reference.
     code, out = run(["grep", "-rlE", "--exclude-dir=node_modules", "--exclude-dir=__pycache__", STALE_ID,
-                     "apps", "platform-base", "platform", "scripts", "bbox", "debian-install.sh",
+                     "apps", "platform-base", "platform", "scripts", "dgo", "debian-install.sh",
                      "platform.state.yaml", ".env.ex"], 300)
     if "timed out" in out or code not in (0, 1):
         return False, f"the scan itself failed ({out[:80]}) — a gate that cannot run is not a pass"
     # The files below are ALLOWED to name the retired id, and they are the whole point: the migration
     # has to know what it is migrating FROM, the hook that calls it says so, and the test that guards
     # the rename necessarily mentions the old name. Everything else is a stale reference.
-    allowed = ("ai/context/", "apps/project-pln/plans/", "platform/manager/reconcile.py",
+    allowed = ("context/", "apps/project-pln/plans/", "platform/manager/reconcile.py",
                "apps/dgo-extend/hooks/migrate",
                "apps/dgo-extend/hooks/prepare", "apps/dgo-extend/hooks/test",
                "apps/dgo-extend/tests/")

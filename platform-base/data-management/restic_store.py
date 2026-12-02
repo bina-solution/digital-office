@@ -4,7 +4,7 @@ WHAT IT IS
 
     restic talks to  rest:http://<run>:<token>@data-management:8080/repo/<target>/  and every object
     it writes lands as a file in a files app the owner picked: an office, an engine, an account, a
-    folder (ai/context/office-backup.md §3.3). The folder holds restic's own local layout
+    folder (context/private/docs/office-backup.md §3.3). The folder holds restic's own local layout
 
         config  keys/<id>  locks/<id>  snapshots/<id>  index/<id>  data/<first 2 hex>/<id>
 
@@ -12,6 +12,17 @@ WHAT IT IS
 
     Every call goes to the generic drive's HTTP API (apps/drive/ENGINES.md «For backup»), never to an
     engine, so a target on drive-local and a target on drive-google are one code path.
+
+A FOLDER ON THIS OFFICE'S OWN DISK
+
+    An office that runs no files app (the Dell: herd.yaml places the drive on the HP alone) keeps a store
+    as a plain folder: a target `{path: <FOLDER_ROOT>/<name>, append_only, link…}`, served by this office's
+    own data-management. Only the six storage calls differ (`Folder` beside `Drive`, `open_store`); every
+    request is handled as above, by the same code, with the same refusals. The folder lies under ONE root
+    inside data-management's own data (FOLDER_ROOT, data/data-management/state/backups), never anywhere
+    else on the machine; a write is whole before it is visible (a temp file beside it, fsynced, then
+    renamed), never over a name that exists; the folder IS restic's local layout, so `restic -r <path>`
+    opens it with nothing of DGO.
 
 WHAT IT REFUSES
 
@@ -28,6 +39,10 @@ WHAT IT REFUSES
       whose folders overlap on one account: the targets file is refused whole.
     - On an append-only target (the herd store): every delete except locks/, 403. No office can erase
       its own copies; `forget` and `prune` run only where the target is not append-only.
+    - A write that would leave less than MIN_FREE where the store's bytes go: 507, with a line on this
+      service's log. Measured where it can be: a folder's disk (statvfs), a files app that reports a
+      ceiling (its /api/storage `limit`). A lock is never refused for it: every read (check, restore)
+      needs one, and a store at its floor must still be read.
 
 THE HERD STORE: ANOTHER OFFICE'S RUNS, OVER THE LINK (DGO-1523, slice 3)
 
@@ -52,13 +67,16 @@ THE HERD STORE: ANOTHER OFFICE'S RUNS, OVER THE LINK (DGO-1523, slice 3)
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import hmac
+import io
 import json
 import os
 import pathlib
 import re
 import secrets
+import stat as _stat
 import tempfile
 import threading
 import time
@@ -87,6 +105,16 @@ RUN_MAX = float(os.environ.get("DATA_REPO_RUN_MAX") or 72 * 3600)
 # the folder mark (drive-local's `system`): the holding office leaves a marked folder out of its own
 # backup, and a person cannot rename, move or delete it from the drive's screen
 SYSTEM_MARK = "data-management"
+# Every folder target ({path}) lies under this one root, inside data-management's own data (its state dir,
+# data/data-management/state): a targets file cannot point a store anywhere else on the machine.
+FOLDER_ROOT = pathlib.PurePosixPath(os.environ.get("DATA_REPO_FOLDER_ROOT")
+                                    or pathlib.PurePosixPath(os.environ.get("DATA_STATE_DIR", "/state")) / "backups")
+# The store's floor: no write may leave less free than this where its bytes go. A folder's disk is the holding
+# office's own system disk (the Dell's /: its engine, its images, its databases), so more is kept than the 2 GB a
+# run keeps for its own staging (backup_run.MIN_FREE).
+MIN_FREE = int(os.environ.get("DATA_REPO_MIN_FREE") or 5 * 1024 ** 3)
+# a files app's free room is asked at most once a minute per account, and every write since counts against it
+ROOM_TTL = 60.0
 
 # ── targets ─────────────────────────────────────────────────────────────────────────────────────
 #
@@ -117,9 +145,45 @@ def _clean_folder(folder) -> str:
     return "/" + "/".join(segs)
 
 
+# one segment of a folder target's path, and of every path a Folder is asked: a plain name, never `.`/`..`
+_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+
+
+def _clean_path(tid: str, path) -> str:
+    """A folder target's place: an absolute path BELOW FOLDER_ROOT (never the root itself), each segment a plain
+    name. Raises ValueError."""
+    if not isinstance(path, str) or not path.startswith("/"):
+        raise ValueError(f"target {tid}: path must be an absolute path under {FOLDER_ROOT}")
+    try:
+        rel = pathlib.PurePosixPath(path).relative_to(FOLDER_ROOT)
+    except ValueError:
+        raise ValueError(f"target {tid}: path must lie under {FOLDER_ROOT}") from None
+    if not rel.parts or not all(_SEGMENT.fullmatch(s) for s in rel.parts):
+        raise ValueError(f"target {tid}: path must be a folder below {FOLDER_ROOT}, each segment a plain name")
+    return str(FOLDER_ROOT / rel)
+
+
 _SLOT = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
-_REMOTE_KEYS = {"remote", "target", "link", "nightly_utc"}
+_REMOTE_KEYS = {"remote", "target", "link", "nightly_utc", "limit_upload_kib", "cpus"}
+# The upload cap a target may name, in KiB/s (`limit_upload_kib`, restic's --limit-upload on the backup run from
+# this office; backup_run.LIMIT_UPLOAD_KIB when it names none): under the least a day carries about 5 GiB, and over the
+# most (10 GiB/s) no path an office backs up over is that wide — either is a typo, not a choice, and a number restic
+# cannot read would fail every night. A whole number: restic reads no fraction, and it goes on the helper's command line.
+LIMIT_UPLOAD_MIN_KIB = 64
+LIMIT_UPLOAD_MAX_KIB = 10 * 1024 * 1024
+# The CPU share a target may name for its backup's helper (`cpus`, docker's --cpus; backup_run.cpu_share, a quarter of
+# the host's cores, when it names none): a number of CPUs, a fraction or whole. Under CPUS_MIN a night's backup
+# crawls, and over CPUS_MAX the share restrains nothing: either is a typo more likely than a choice. A share over the
+# host's own cores, which the engine would refuse, is run at the host's cores (backup_run.run).
+CPUS_MIN = 0.1
+CPUS_MAX = 4.0
 _MIRROR_KEYS = {"remote", "target", "link"}
+
+
+def cpus_ok(value) -> bool:
+    """Is `value` a CPU share a target may name: a number (never true/false, never a string) from CPUS_MIN to
+    CPUS_MAX? NaN and the infinities are outside it."""
+    return type(value) in (int, float) and CPUS_MIN <= value <= CPUS_MAX
 
 
 def _plain_address(tid: str, field: str, value) -> str:
@@ -141,9 +205,14 @@ def _link_office(tid: str, value) -> str:
 def check_target(tid: str, t) -> dict:
     """One target, validated. Raises ValueError.
 
-    A store here: {url, connection_id, folder, append_only} (+ link: the office it is given to over the
-    link, append-only always; + nightly_utc). A store on another office: {remote, target, link}
-    (+ nightly_utc): the door's address, the store's own target id, the office that keeps it.
+    A store here: {url, connection_id, folder, append_only} on a files app, or {path, append_only} — a folder of
+    this office's own disk, under FOLDER_ROOT (+ link: the office it is given to over the link, append-only
+    always; + nightly_utc). A store on another office: {remote, target, link} (+ nightly_utc): the door's
+    address, the store's own target id, the office that keeps it. Either kind of store this office backs up into
+    may say `limit_upload_kib`: the cap on its backup's upload, a whole number of KiB/s from LIMIT_UPLOAD_MIN_KIB to
+    LIMIT_UPLOAD_MAX_KIB (backup_run.LIMIT_UPLOAD_KIB when it says none), and `cpus`: its helper's CPU share, a number
+    from CPUS_MIN to CPUS_MAX (backup_run.cpu_share when it says none). A store kept for another office, or a mirror,
+    says neither: nothing of this office's is uploaded into it from here.
 
     A MIRROR (a client's office, DGO-1523): a store here may say `mirror_to: <office>` — that one linked office
     may READ it over the link, never write (the client's own backups land in it); and a store here may say
@@ -156,9 +225,17 @@ def check_target(tid: str, t) -> dict:
     slot = t.get("nightly_utc")
     if slot is not None and not (isinstance(slot, str) and _SLOT.fullmatch(slot)):
         raise ValueError(f"target {tid}: nightly_utc must be HH:MM (UTC)")
+    limit = t.get("limit_upload_kib")
+    if limit is not None and not (type(limit) is int and LIMIT_UPLOAD_MIN_KIB <= limit <= LIMIT_UPLOAD_MAX_KIB):
+        raise ValueError(f"target {tid}: limit_upload_kib must be a whole number of KiB/s, "
+                         f"{LIMIT_UPLOAD_MIN_KIB} to {LIMIT_UPLOAD_MAX_KIB}")
+    cpus = t.get("cpus")
+    if cpus is not None and not cpus_ok(cpus):
+        raise ValueError(f"target {tid}: cpus must be a number of CPUs, {CPUS_MIN:g} to {CPUS_MAX:g}")
     if "remote" in t:
         if set(t) - _REMOTE_KEYS:
-            raise ValueError(f"target {tid}: a remote target has remote, target, link and nightly_utc only")
+            raise ValueError(f"target {tid}: a remote target has remote, target, link, nightly_utc, "
+                             f"limit_upload_kib and cpus only")
         url = _plain_address(tid, "remote", t.get("remote"))
         if urllib.parse.urlsplit(url).path not in ("", "/"):
             raise ValueError(f"target {tid}: remote is the store's door, with no path")
@@ -167,15 +244,22 @@ def check_target(tid: str, t) -> dict:
             raise ValueError(f"target {tid}: target must be the store's own target id")
         out = {"remote": url, "target": store, "link": _link_office(tid, t.get("link"))}
     else:
-        url = _plain_address(tid, "url", t.get("url"))
-        cid = t.get("connection_id") or ""
-        if cid and not _CONN_ID.fullmatch(str(cid)):
-            raise ValueError(f"target {tid}: connection_id has characters an id never has")
+        if "path" in t:
+            # a folder of this office's own disk: its place is the path alone, never also a files app's
+            if {"url", "connection_id", "folder"} & set(t):
+                raise ValueError(f"target {tid}: a folder on this office's disk has a path, "
+                                 f"not a files app's url, connection_id or folder")
+            out = {"path": _clean_path(tid, t.get("path"))}
+        else:
+            url = _plain_address(tid, "url", t.get("url"))
+            cid = t.get("connection_id") or ""
+            if cid and not _CONN_ID.fullmatch(str(cid)):
+                raise ValueError(f"target {tid}: connection_id has characters an id never has")
+            out = {"url": url, "connection_id": str(cid), "folder": _clean_folder(t.get("folder"))}
         ao = t.get("append_only", True)
         if not isinstance(ao, bool):
             raise ValueError(f"target {tid}: append_only must be true or false")
-        out = {"url": url, "connection_id": str(cid), "folder": _clean_folder(t.get("folder")),
-               "append_only": ao}
+        out["append_only"] = ao
         if t.get("link") is not None:
             # given to another office: its copies are its only proof of the past, so it never deletes them;
             # and it is that office's, so this one never runs a backup into it (backup_run refuses it too)
@@ -183,6 +267,12 @@ def check_target(tid: str, t) -> dict:
                 raise ValueError(f"target {tid}: a target given to a linked office is append-only")
             if slot is not None:
                 raise ValueError(f"target {tid}: a target given to a linked office is not this office's to schedule")
+            if limit is not None:
+                raise ValueError(f"target {tid}: a target given to a linked office is not this office's to cap: "
+                                 f"that office's own target caps its upload")
+            if cpus is not None:
+                raise ValueError(f"target {tid}: a target given to a linked office is not this office's to back up "
+                                 f"into, so it has no cpus: that office's own target says its helper's share")
             out["link"] = _link_office(tid, t.get("link"))
         if t.get("mirror_to") is not None:
             if "link" in out:
@@ -196,6 +286,12 @@ def check_target(tid: str, t) -> dict:
                 raise ValueError(f"target {tid}: a mirror is filled by its pull alone, so it is given to no office")
             if ao is not True:
                 raise ValueError(f"target {tid}: a mirror is append-only: it never loses what it pulled")
+            if limit is not None:
+                raise ValueError(f"target {tid}: a mirror is filled by its pull: no backup from here uploads into "
+                                 f"it, so there is nothing to cap")
+            if cpus is not None:
+                raise ValueError(f"target {tid}: a mirror is filled by its pull: no backup's helper runs for it "
+                                 f"here, so it has no cpus")
             url = _plain_address(tid, "mirror.remote", m.get("remote"))
             if urllib.parse.urlsplit(url).path not in ("", "/"):
                 raise ValueError(f"target {tid}: mirror.remote is the office's door, with no path")
@@ -204,6 +300,10 @@ def check_target(tid: str, t) -> dict:
             out["mirror"] = {"remote": url, "target": m["target"], "link": _link_office(tid, m.get("link"))}
     if slot is not None:
         out["nightly_utc"] = slot
+    if limit is not None:
+        out["limit_upload_kib"] = limit
+    if cpus is not None:
+        out["cpus"] = float(cpus)
     return out
 
 
@@ -224,12 +324,13 @@ def targets() -> dict:
     except ValueError as e:
         raise ValueError(f"{f.name}: {e}") from e
     # Two ids over one place would give the open one's run the append-only one's objects to delete:
-    # on one account, no target's folder may equal or sit inside another's.
-    seen = sorted(((t["url"], t["connection_id"], t["folder"] + "/"), tid) for tid, t in out.items()
-                  if "remote" not in t)
+    # on one account, no target's folder may equal or sit inside another's — nor, on this office's disk,
+    # one folder target's path another's (a files app's url is never empty, so the two kinds never meet).
+    seen = sorted(((("", "", t["path"] + "/") if "path" in t else (t["url"], t["connection_id"], t["folder"] + "/")),
+                   tid) for tid, t in out.items() if "remote" not in t)
     for (a, ta), (b, tb) in zip(seen, seen[1:]):
         if a[:2] == b[:2] and b[2].startswith(a[2]):
-            raise ValueError(f"{f.name}: targets {ta} and {tb} overlap on one account ({b[2].rstrip('/')})")
+            raise ValueError(f"{f.name}: targets {ta} and {tb} overlap in one place ({b[2].rstrip('/')})")
     return out
 
 
@@ -449,11 +550,43 @@ class Drive:
         if status != 200:
             raise HTTPException(502, f"drive mkdir answered {status}")
 
-    def put_new(self, path: str, fileobj, size: int) -> int:
-        """Write `fileobj` as a NEW file at `path`: 201, or 409 when the name is taken."""
+    def free(self) -> int | None:
+        """Bytes left on this account, where its files app reports a ceiling (`/api/storage`: limit − used);
+        None where it reports none (drive-local without DRIVE_STORAGE_LIMIT) or does not answer. Asked at most
+        once per ROOM_TTL per account; the writes since count against it (`_spent`)."""
+        key, now = (self.base, self.cid), time.monotonic()
+        with _ROOM_LOCK:
+            got = _ROOM.get(key)
+            if got and now - got[0] < ROOM_TTL:
+                return got[1]
+        try:
+            status, js = self._json("GET", "/api/storage")
+        except (DriveUnavailable, HTTPException):
+            status, js = 0, {}
+        lim, used = js.get("limit"), js.get("used")
+        free = None
+        if status == 200 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (lim, used)):
+            free = max(0, int(lim) - int(used))
+        with _ROOM_LOCK:
+            _ROOM[key] = (now, free)
+        return free
+
+    def _spent(self, size: int) -> None:
+        with _ROOM_LOCK:
+            got = _ROOM.get((self.base, self.cid))
+            if got and got[1] is not None:
+                _ROOM[(self.base, self.cid)] = (got[0], max(0, got[1] - size))
+
+    def put_new(self, path: str, fileobj, size: int, floor: bool = True) -> int:
+        """Write `fileobj` as a NEW file at `path`: 201, or 409 when the name is taken. `floor`: refused (507)
+        when it would leave less than MIN_FREE on an account that reports its ceiling."""
+        if floor:
+            _floor(self.free(), size, f"{self.base} ({self.cid or 'its default account'})")
         status, resp = self._call("PUT", "/api/fs/content", {"path": path, "mode": "exclusive"}, data=fileobj,
                                   headers={"Content-Length": str(size), "Content-Type": "application/octet-stream"})
         resp.close()
+        if status == 201:
+            self._spent(size)
         return status
 
     def get(self, path: str, rng: str | None):
@@ -473,14 +606,215 @@ class Drive:
         return True
 
 
+# what each files app account had free when last asked (Drive.free): (monotonic time, bytes or None)
+_ROOM: dict[tuple[str, str], tuple[float, int | None]] = {}
+_ROOM_LOCK = threading.Lock()
+
+
+def _floor(free: int | None, size: int, where: str) -> None:
+    """Refuse (507) a write of `size` bytes that would leave less than MIN_FREE of `free`, with a line on this
+    service's log. Unmeasured (None): nothing is refused."""
+    if free is None or free - size >= MIN_FREE:
+        return
+    print(f"[data-management] store: a write of {size / 1e6:.1f} MB to {where} refused: {free / 1e9:.2f} GB free, "
+          f"the floor is {MIN_FREE / 1e9:.1f} GB (DATA_REPO_MIN_FREE)", flush=True)
+    raise HTTPException(507, f"the store is at its floor: {free / 1e9:.2f} GB free and {MIN_FREE / 1e9:.1f} GB "
+                             f"are kept; nothing was written")
+
+
+def _fsync_dir(d) -> None:
+    """A rename or an unlink is durable once its folder is synced (where the filesystem lets a folder be)."""
+    try:
+        fd = os.open(d, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+class _Part:
+    """`length` bytes of an open file, read as a response is (read(n), close, with)."""
+
+    def __init__(self, f, length: int):
+        self._f, self._left = f, length
+
+    def read(self, n: int = -1) -> bytes:
+        if self._left <= 0:
+            return b""
+        buf = self._f.read(self._left if n is None or n < 0 else min(n, self._left))
+        self._left -= len(buf)
+        return buf
+
+    def close(self) -> None:
+        self._f.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+def _range(rng: str, size: int) -> tuple[int, int] | None | bool:
+    """(first, last) of one `bytes=` range of a file of `size` bytes; None when it cannot be satisfied (416);
+    False when it is no range this reads (answered whole, as HTTP says)."""
+    m = re.fullmatch(r"\s*bytes=(\d*)-(\d*)\s*", rng or "")
+    if not m or not (m[1] or m[2]):
+        return False
+    if not m[1]:                                       # the last n bytes
+        n = int(m[2])
+        return (max(0, size - n), size - 1) if n and size else None
+    a = int(m[1])
+    b = min(int(m[2]), size - 1) if m[2] else size - 1
+    return (a, b) if a < size and a <= b else None
+
+
+class Folder:
+    """The calls Drive makes on a files app, made on a folder of THIS office's own disk (a target {path}).
+
+    Paths are the repository's own: "" (the folder itself), "/config", "/keys/<id>", "/data/ab/<id>"; an
+    id is the same path. Every one is kept inside the target's folder (`at`), and the folder inside
+    FOLDER_ROOT, links resolved. A write is whole before it is visible: a temp file beside it (a name no
+    listing shows), fsynced, then renamed under one lock — never over a name that exists (409, as the
+    drive's mode=exclusive; this process is the folder's one writer)."""
+
+    _write = threading.Lock()
+
+    def __init__(self, path: str):
+        self.root = pathlib.Path(path)
+
+    def at(self, rel: str) -> pathlib.Path:
+        segs = [s for s in (rel or "").split("/") if s]
+        if not all(_SEGMENT.fullmatch(s) for s in segs):
+            raise HTTPException(404, "not an object restic writes")
+        p = self.root.joinpath(*segs)
+        top, base, real = (os.path.realpath(x) for x in (self.root, str(FOLDER_ROOT), p))
+        if not top.startswith(base + os.sep) or not (real == top or real.startswith(top + os.sep)):
+            raise HTTPException(404, "not an object restic writes")
+        return p
+
+    def stat(self, rel: str) -> dict | None:
+        try:
+            st = os.stat(self.at(rel))
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        return {"id": rel, "size": st.st_size} if _stat.S_ISREG(st.st_mode) else None
+
+    def folder(self, rel: str) -> dict | None:
+        try:
+            entries = list(os.scandir(self.at(rel)))
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        folders, files = [], []
+        for e in entries:
+            if e.name.startswith("."):                 # a write in flight
+                continue
+            if e.is_dir(follow_symlinks=False):
+                folders.append({"id": f"{rel}/{e.name}", "name": e.name})
+            elif e.is_file(follow_symlinks=False):
+                files.append({"id": f"{rel}/{e.name}", "name": e.name, "size": e.stat(follow_symlinks=False).st_size})
+        return {"id": rel, "folders": folders, "files": files}
+
+    def files(self, folder_id: str, page: int = 1000) -> list[dict]:
+        got = self.folder(folder_id)
+        return got["files"] if got else []
+
+    def mkdir(self, rel: str, system: str | None = None) -> None:
+        self.at(rel).mkdir(parents=True, exist_ok=True)
+
+    def put_new(self, rel: str, fileobj, size: int, floor: bool = True) -> int:
+        p = self.at(rel)
+        if os.path.lexists(p):
+            return 409
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if floor:
+            st = os.statvfs(p.parent)
+            _floor(st.f_bavail * st.f_frsize, size, str(p.parent))
+        fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=".up-")
+        try:
+            n = 0
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    while True:
+                        buf = fileobj.read(1024 * 1024)
+                        if not buf:
+                            break
+                        f.write(buf)
+                        n += len(buf)
+                    f.flush()
+                    os.fsync(f.fileno())
+            except OSError as e:
+                if e.errno in (errno.ENOSPC, errno.EDQUOT):
+                    _floor(0, size, str(p.parent))
+                raise
+            if n != size:
+                raise HTTPException(400, f"body is {n} bytes, {size} were declared")
+            with Folder._write:
+                if os.path.lexists(p):
+                    return 409
+                os.rename(tmp, p)
+                tmp = None
+            _fsync_dir(p.parent)
+            return 201
+        finally:
+            if tmp is not None:
+                try:
+                    os.unlink(tmp)
+                except FileNotFoundError:
+                    pass
+
+    def get(self, rel: str, rng: str | None):
+        try:
+            f = open(self.at(rel), "rb")
+        except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+            return 404, {}, io.BytesIO(b"")
+        size = os.fstat(f.fileno()).st_size
+        r = _range(rng, size) if rng else False
+        if r is False:
+            return 200, {"Content-Length": str(size)}, _Part(f, size)
+        if r is None:
+            f.close()
+            return 416, {"Content-Range": f"bytes */{size}"}, io.BytesIO(b"")
+        f.seek(r[0])
+        return 206, {"Content-Length": str(r[1] - r[0] + 1), "Content-Range": f"bytes {r[0]}-{r[1]}/{size}"}, \
+            _Part(f, r[1] - r[0] + 1)
+
+    def delete(self, file_id: str) -> bool:
+        p = self.at(file_id)
+        try:
+            os.unlink(p)
+        except FileNotFoundError:
+            pass
+        _fsync_dir(p.parent)
+        return True
+
+
+def open_store(spec: dict):
+    """(the storage, the repository's folder in it) of a store HERE: its files app, or a folder of this office's
+    own disk (`path`), which is the repository itself."""
+    if "path" in spec:
+        return Folder(spec["path"]), ""
+    return Drive(spec["url"], spec["connection_id"]), spec["folder"]
+
+
+def repository_exists(spec: dict) -> bool:
+    """Does the store HERE hold a repository (its config)?"""
+    d, base = open_store(spec)
+    return d.stat(base + "/config") is not None
+
+
 # ── the routes ──────────────────────────────────────────────────────────────────────────────────
 router = APIRouter()
 
 
-def _object_path(t: dict, kind: str, name: str) -> str:
+def _object_path(base: str, kind: str, name: str) -> str:
     if kind == "data":
-        return f"{t['folder']}/data/{name[:2]}/{name}"
-    return f"{t['folder']}/{kind}/{name}"
+        return f"{base}/data/{name[:2]}/{name}"
+    return f"{base}/{kind}/{name}"
 
 
 def _where(spec: dict | None):
@@ -488,12 +822,13 @@ def _where(spec: dict | None):
     a slot changed during a long first backup must not end it."""
     if spec is None:
         return None
-    return tuple(spec.get(k) for k in ("url", "connection_id", "folder", "append_only", "link", "remote",
+    return tuple(spec.get(k) for k in ("url", "connection_id", "folder", "path", "append_only", "link", "remote",
                                        "mirror_to", "mirror"))
 
 
-def _open(request: Request, target: str) -> tuple[dict, Drive]:
-    """The target and its drive, once the caller is admitted. Every route starts here.
+def _open(request: Request, target: str):
+    """(the target, its storage, the repository's folder in it), once the caller is admitted. Every route
+    starts here.
 
     The token is checked FIRST, from memory: nothing about the targets file (not even that it is
     broken, nor what it says) reaches a caller who holds no run. One answer for «no such target» and
@@ -511,7 +846,7 @@ def _open(request: Request, target: str) -> tuple[dict, Drive]:
         # moved, re-pointed, or append_only turned off under a running backup: that run is over
         raise HTTPException(401, "this target changed since the run opened; a new run is needed",
                             headers={"WWW-Authenticate": 'Basic realm="restic"'})
-    return spec, Drive(spec["url"], spec["connection_id"])
+    return (spec, *open_store(spec))
 
 
 def _writes(t: dict) -> None:
@@ -548,12 +883,12 @@ async def _spool(request: Request, limit: int):
     return tmp, size, h.hexdigest()
 
 
-async def _save(request: Request, t: dict, d: Drive, path: str, must_hash: str | None) -> Response:
+async def _save(request: Request, t: dict, d, path: str, must_hash: str | None, floor: bool = True) -> Response:
     tmp, size, digest = await _spool(request, MAX_OBJECT)
     with tmp:
         if must_hash is not None and digest != must_hash:
             raise HTTPException(400, "the bytes are not the object their name says (sha256 differs)")
-        status = await run_in_threadpool(d.put_new, path, tmp, size)
+        status = await run_in_threadpool(d.put_new, path, tmp, size, floor)
     if status == 409:
         # A retry of a write that landed after its answer was lost (a timeout while the engine was
         # still storing) meets its own object. The name is the object's sha256 and every write through
@@ -568,14 +903,14 @@ async def _save(request: Request, t: dict, d: Drive, path: str, must_hash: str |
     return Response(status_code=200)
 
 
-async def _head(d: Drive, path: str) -> Response:
+async def _head(d, path: str) -> Response:
     f = await run_in_threadpool(d.stat, path)
     if f is None:
         return Response(status_code=404)
     return Response(status_code=200, headers={"Content-Length": str(int(f.get("size") or 0))})
 
 
-async def _load(request: Request, d: Drive, path: str) -> Response:
+async def _load(request: Request, d, path: str) -> Response:
     status, hdrs, resp = await run_in_threadpool(d.get, path, request.headers.get("range"))
     if status == 404:
         resp.close()
@@ -599,7 +934,7 @@ async def _load(request: Request, d: Drive, path: str) -> Response:
     return StreamingResponse(chunks(), status_code=status, headers=out)
 
 
-async def _remove(t: dict, d: Drive, path: str, kind: str) -> Response:
+async def _remove(t: dict, d, path: str, kind: str) -> Response:
     if t["append_only"] and kind != "locks":
         raise HTTPException(403, "this target is append-only: only a lock may be removed")
     f = await run_in_threadpool(d.stat, path)
@@ -612,18 +947,18 @@ async def _remove(t: dict, d: Drive, path: str, kind: str) -> Response:
 @router.api_route("/repo/{target}/", methods=["POST", "DELETE"])
 async def repo_root(target: str, request: Request):
     """`POST ?create=true` makes the layout. Deleting a whole repository is never served."""
-    t, d = _open(request, target)
+    t, d, base = _open(request, target)
     if request.method != "POST" or request.query_params.get("create") != "true":
         raise HTTPException(405, "only ?create=true is served here")
     _writes(t)
     try:
-        await run_in_threadpool(make_layout, d, t["folder"])
+        await run_in_threadpool(make_layout, d, base)
     except DriveUnavailable as e:
         raise HTTPException(503, str(e)) from e
     return Response(status_code=200)
 
 
-def make_layout(d: "Drive", folder: str) -> None:
+def make_layout(d, folder: str) -> None:
     """Every folder, data/00…ff included, made now and one at a time, as restic's local backend does: an engine
     that creates folders without a lock (drive-google) would otherwise get two data/ab from two packs uploaded at
     once, and a pack in the older one could be listed but never read. Each is marked, so a person cannot trash
@@ -632,7 +967,7 @@ def make_layout(d: "Drive", folder: str) -> None:
         d.mkdir(f, SYSTEM_MARK)
 
 
-def list_objects(d: "Drive", folder: str, kind: str) -> list[tuple[str, int]]:
+def list_objects(d, folder: str, kind: str) -> list[tuple[str, int]]:
     """[(name, size)] of one kind in the repository at `folder`, sorted: only names restic could have written, each
     in the place restic's layout puts it. What /repo/<t>/<kind>/ answers, and what a mirror's pull compares."""
     top = d.folder(f"{folder}/{kind}")
@@ -658,8 +993,8 @@ def list_objects(d: "Drive", folder: str, kind: str) -> list[tuple[str, int]]:
 
 @router.api_route("/repo/{target}/config", methods=["HEAD", "GET", "POST", "DELETE"])
 async def repo_config(target: str, request: Request):
-    t, d = _open(request, target)
-    path = f"{t['folder']}/config"
+    t, d, base = _open(request, target)
+    path = f"{base}/config"
     try:
         if request.method == "HEAD":
             return await _head(d, path)
@@ -676,10 +1011,10 @@ async def repo_config(target: str, request: Request):
 @router.get("/repo/{target}/{kind}/")
 async def repo_list(target: str, kind: str, request: Request):
     """v2 (asked by Accept): [{name, size}]; v1: [name]. Only names restic could have written."""
-    t, d = _open(request, target)
+    t, d, base = _open(request, target)
     _kind_name(kind)
     try:
-        items = await run_in_threadpool(list_objects, d, t["folder"], kind)
+        items = await run_in_threadpool(list_objects, d, base, kind)
     except DriveUnavailable as e:
         raise HTTPException(503, str(e)) from e
     if V2 in (request.headers.get("accept") or ""):
@@ -689,9 +1024,9 @@ async def repo_list(target: str, kind: str, request: Request):
 
 @router.api_route("/repo/{target}/{kind}/{name}", methods=["HEAD", "GET", "POST", "DELETE"])
 async def repo_object(target: str, kind: str, name: str, request: Request):
-    t, d = _open(request, target)
+    t, d, base = _open(request, target)
     _kind_name(kind, name)
-    path = _object_path(t, kind, name)
+    path = _object_path(base, kind, name)
     try:
         if request.method == "HEAD":
             return await _head(d, path)
@@ -699,7 +1034,7 @@ async def repo_object(target: str, kind: str, name: str, request: Request):
             return await _load(request, d, path)
         _writes(t)
         if request.method == "POST":
-            return await _save(request, t, d, path, name)
+            return await _save(request, t, d, path, name, floor=kind != "locks")
         return await _remove(t, d, path, kind)
     except DriveUnavailable as e:
         raise HTTPException(503, str(e)) from e
@@ -741,8 +1076,7 @@ async def repo_runs_open(request: Request, target: str = Query(..., pattern=r"^[
         _say(f"{who} asked for {target}, which is {'read by' if read else 'given to'} {given}")
         raise refused
     try:
-        exists = await run_in_threadpool(
-            lambda: Drive(spec["url"], spec["connection_id"]).stat(spec["folder"] + "/config") is not None)
+        exists = await run_in_threadpool(repository_exists, spec)
     except DriveUnavailable as e:
         raise HTTPException(503, str(e)) from e
     try:

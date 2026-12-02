@@ -13,7 +13,7 @@ state and warm-start from .env, resolved in a fixed order:
 
 Interfaces: HTTP API + this UI + cli.py (declarative-driven throughout).
 """
-import base64, glob, hashlib, hmac, html, json, os, re, secrets, socket, string, tempfile, threading, time, urllib.parse, urllib.request, urllib.error
+import base64, glob, hashlib, hmac, html, http.client, json, os, pathlib, re, secrets, socket, string, tempfile, threading, time, urllib.parse, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 
 import yaml
@@ -275,7 +275,9 @@ def service_requires(service):
     for f in _manifest_files():
         for svc in yaml.safe_load(open(f)) or []:
             if svc.get("service") == service:
-                return svc.get("requires", []) or []
+                # `slot:<protocol>` says WHICH slots a service reads (slot_readers) — not a connection it is granted:
+                # a lease that named nothing logged an `allow` for it and exported nothing (the second reader)
+                return [r for r in (svc.get("requires", []) or []) if not str(r.get("id", "")).startswith("slot:")]
     return []
 
 
@@ -659,7 +661,7 @@ def _field_store_key(cid, prov, field):
 # ── audit log (append-only, in the vault): reveal/edit/rotate/connect/revoke ──
 # ── the fourth channel: what was done to a connection, on `dgo:flow:connections` (flow.v1, DGO-1402) ──
 # Through the office's ONE publisher, platform-base/redis/flowpub.py, mounted read-only at /opt/dgo
-# (docker-compose.yml) — «כל מקביל» draws it as the row «חיבורים ומפתחות», agents hear it (`./bbox
+# (docker-compose.yml) — «כל מקביל» draws it as the row «חיבורים ומפתחות», agents hear it (`./dgo
 # connections flow`). WHAT goes out: the act, the connection's or instance's id and scalar facts (a
 # test's status, a field's name). NEVER a value, a masked value, a token or a key list — the stream is
 # read by every agent of the office. An image run without the mount publishes nothing and works the same.
@@ -683,6 +685,12 @@ _FLOW_ACTS = {
     "instance-create": ("instance.created", "נוסף המופע «{id}»"),
     "instance-delete": ("instance.deleted", "המופע «{id}» הוסר"),
     "instance-secret-update": ("instance.changed", "הפרטים של המופע «{id}» עודכנו"),
+    # a slot (v04b-302): declared empty by an agent, then filled by a person — the agent waits on the second
+    "slot-declare": ("slot.declared", "הוכן מקום בסודות: «{id}» — מחכה שאדם ימלא"),
+    "slot-filled": ("slot.filled", "המקום «{id}» בסודות מולא"),
+    # its pickup (DGO-2757): a link a person opens anywhere to paste the value — the link itself never goes out here
+    "pickup-made": ("slot.pickup", "נוצר קישור להדבקת הסוד «{id}»"),
+    "slot-used": ("slot.used", "נעשה שימוש במקום «{id}» שבסודות"),
 }
 
 
@@ -700,11 +708,12 @@ def _flow(event, cid, **extra):
 def _audit(event, cid, **extra):
     _flow(event, cid, **extra)
     try:
-        store = vault_read()
-        log = store.get("__audit__", [])
-        log.append({"t": int(time.time()), "event": event, "id": cid, **extra})
-        store["__audit__"] = log[-500:]
-        vault_write(store)
+        with _vault_lock:                   # a whole-vault rewrite: never beside another writer's (see _vault_lock)
+            store = vault_read()
+            log = store.get("__audit__", [])
+            log.append({"t": int(time.time()), "event": event, "id": cid, **extra})
+            store["__audit__"] = log[-500:]
+            vault_write(store)
     except Exception:
         pass
 
@@ -724,20 +733,26 @@ def generate(spec):
 def mint_pass(cat, store):
     """For every automint connection NOT overridden in the DB and NOT present in .env: generate it,
     store it (encrypted), and record it as minted. Runs once, sequentially (safe before parallel probes)."""
-    minted = set(store.get("__minted__", []))
-    changed = False
-    for cid, prov in cat.items():
-        if "automint" not in prov:
-            continue
-        if cid in store:                       # user override or already minted -> keep
-            continue
-        if prov.get("env") and os.environ.get(prov["env"]):   # .env supplied it -> respect .env
-            continue
-        store[cid] = generate(prov["automint"])               # not set anywhere -> mint it
-        minted.add(cid); changed = True
-    if changed:
-        store["__minted__"] = sorted(minted)
-        vault_write(store)
+    todo = [cid for cid, prov in cat.items()
+            if "automint" in prov
+            and cid not in store                                   # user override or already minted -> keep
+            and not (prov.get("env") and os.environ.get(prov["env"]))]   # .env supplied it -> respect .env
+    if not todo:
+        return store
+    # Written from a FRESH read under the vault's lock, never from the copy the caller read before it: every
+    # /api/connections runs this, and a rewrite of a stale copy put back a vault without a value a person had just
+    # saved (v04b-302, the second reader's re-check). The caller's copy is brought up to date in place.
+    with _vault_lock:
+        fresh = vault_read()
+        minted = set(fresh.get("__minted__", []))
+        for cid in todo:
+            if cid not in fresh:
+                fresh[cid] = generate(cat[cid]["automint"])        # not set anywhere -> mint it
+                minted.add(cid)
+        fresh["__minted__"] = sorted(minted)
+        vault_write(fresh)
+    store.clear()
+    store.update(fresh)
     return store
 
 
@@ -775,7 +790,10 @@ def probe(prov, source, value):
     # reported `degraded` — "configured, and the dependency is down". It was never configured. Every
     # other untouched integration on that panel correctly read "not configured yet", so the one
     # integration nobody had set up was also the only one demanding attention.
-    if value and _is_placeholder(value):
+    # …a value a PERSON typed into a custom row (a card, a slot) is never .env.ex's placeholder: a real password with a
+    # `<` or `todo` in it read «missing» and made its card an install blocker (v04b-302, the second reader)
+    placeholder = bool(value) and not (prov.get("custom") and source == "db") and _is_placeholder(value)
+    if placeholder:
         return "missing", "placeholder value — not configured yet"
     try:
         if prov.get("kind") == "qr-session":
@@ -816,7 +834,7 @@ def probe(prov, source, value):
                 # the owner clicks "בדוק חיבור", sees green, and is MORE confident than before he
                 # tested. GEMINI_API_KEY=`your-…-key` passed this check while every AI extraction
                 # was impossible.
-                if _is_placeholder(value):
+                if placeholder:
                     return "missing", "placeholder value — not configured yet"
                 return "healthy", source
             return "missing", "not configured"
@@ -883,7 +901,10 @@ def _row(cid, prov, reqs, store, minted=frozenset()):
             "status": state, "detail": detail, "required": required, "optional": bool(prov.get("optional")),
             "env": prov.get("env"), "consumers": cons, "now": prov.get("now", "").strip(),
             # an entry every office has, shown first with what it is for (its provider's `pin`, DGO-1825)
-            "pin": bool(prov.get("pin")), "purpose_he": prov.get("purpose_he"), "about_he": prov.get("about_he")}
+            "pin": bool(prov.get("pin")), "purpose_he": prov.get("purpose_he"), "about_he": prov.get("about_he"),
+            # a slot's last use, for the person (v04b-308): when, and by which service — never a value
+            "used": ({"at": (prov.get("slot") or {}).get("last_used"), "by": (prov.get("slot") or {}).get("last_used_by")}
+                     if (prov.get("slot") or {}).get("last_used") else None)}
 
 
 def custom_catalog(store):
@@ -898,10 +919,22 @@ def custom_catalog(store):
             out[cid]["env"] = meta["env"]
         if meta.get("envs_extra"):
             out[cid]["envs_extra"] = meta["envs_extra"]
+        if meta.get("app"):
+            # A custom row may carry the same `app:` block a catalog row does (DGO-1640): a login card
+            # is "a password plus the page it opens", and both the screen and browser42's bridge read
+            # it from here rather than from a second field with a second spelling.
+            out[cid]["app"] = meta["app"]
         if meta.get("wizard"):
             out[cid]["wizard"] = meta["wizard"]
         if meta.get("pillar"):
             out[cid]["pillar"] = meta["pillar"]
+        # a declared SLOT (v04b-302) carries its protocol's rules on the row itself, so every read path holds them
+        # exactly as it holds a catalog row's: who its value is revealed to, and the address it is fixed to
+        for key in ("protocol", "origin", "slot", "fixed", "reveal_to", "optional", "about_he"):
+            if meta.get(key):
+                out[cid][key] = meta[key]
+        if meta.get("slot") and not meta.get("reveal_to"):
+            out[cid]["reveal_to"] = ["(no reader)"]        # a slot never opens to every caller: it fails closed
     return out
 
 
@@ -973,8 +1006,10 @@ def api_is_set(cid):
     prov = {**catalog(), **custom_catalog(vault_read())}.get(cid)
     if not prov:
         return jsonify(id=cid, set=False, known=False), 404
-    _, value = resolve(cid, prov, vault_read())
-    return jsonify(id=cid, set=bool(value) and not _is_placeholder(value), known=True)
+    source, value = resolve(cid, prov, vault_read())
+    # a custom row's value saved HERE was typed by a person, never .env.ex's placeholder (as probe() reads it)
+    typed = bool(prov.get("custom")) and source == "db"
+    return jsonify(id=cid, set=bool(value) and (typed or not _is_placeholder(value)), known=True)
 
 
 @app.get("/api/cred/<cid>")
@@ -987,7 +1022,9 @@ def api_cred(cid):
         return jsonify(error="unknown connection"), 404
     return jsonify(id=cid, title=prov.get("title", cid), title_he=prov.get("title_he"),
                    app=_resolve_app(prov), now=prov.get("now", "").strip(),
-                   fields=_cred_fields(cid, prov, store))
+                   fields=_cred_fields(cid, prov, store),
+                   # the card's own metadata (DGO-1640): «להציע בדפדפן הלשכה» and nothing secret
+                   prefs=((store.get("__prefs__") or {}).get(cid) or {}))
 
 
 @app.post("/api/reveal/<cid>")
@@ -1028,13 +1065,33 @@ def api_reveal(cid):
         src, value = ("db", dbv) if dbv is not None else \
             (("env", os.environ[field]) if os.environ.get(field) else ("unset", None))
         _audit("reveal", cid, field=field)
+        _record_reveal(cid, prov, field)
         return jsonify(id=cid, field=field, source=src, value=value, revealed=bool(value))
     source, value = resolve(cid, prov, store)
     if str(value or "").startswith("derived:"):
         return jsonify(id=cid, source=source, value=None,
                        note="ערך נגזר אוטומטית ממפתח אחר — אין ערך גולמי להצגה")
     _audit("reveal", cid, source=source)
-    return jsonify(id=cid, source=source, value=value, revealed=bool(value))
+    _record_reveal(cid, prov)
+    # a value another office gave (a row copy, _COPIES) says whose it is: a holder never passes one on (one hop)
+    given_by = _copy_of(store, cid) if source == "db" else ""
+    return jsonify(id=cid, source=source, value=value, revealed=bool(value), **({"copy_of": given_by} if given_by else {}))
+
+
+def _record_reveal(cid, prov, field=None):
+    """WHO read a value, in the grant log — v04b-307's first stage (rule 8: warn, then refuse).
+
+    `/api/reveal` answers any caller on the office network for a row that names no reader, and the agents' shells sit
+    on that network (apps/bina-claude/AGENT.md). Its callers in the tree (2026-11-25, 7242 tracked files): the browser
+    bridge (apps/browser42/logins.py) and the screen (ui.html) — and whoever else calls it live is what this line
+    finds out. A reveal by a reader the row NAMES, or by the operator inside this container, is `allow`; any other is
+    `warn`, served as before. The refusal is switched on only by the owner's word, with the broker's (autofill-008).
+    Ids and the caller only — never a value."""
+    ident = broker.caller()
+    named = bool(_reveal_to(prov)) or ident.get("method") == "loopback"
+    broker.audit("reveal", "allow" if named else "warn", ident, connection=cid, **({"field": field} if field else {}),
+                 **({} if named else {"reason": "this row names no reader, so any caller on the office network is "
+                                                "served — v04b-307 names its readers"}))
 
 
 @app.get("/api/audit")
@@ -1105,6 +1162,677 @@ def api_conn_test(cid):
                    ok=(state == "healthy"))
 
 
+# ── a LOGIN card: address + user name + password + «להציע בדפדפן» (DGO-1640) ───────────────────
+#
+# THE OWNER'S SENTENCE (product review of Exampleu's office, 2026-11-09): «צריך שיהיה לי … הקישור, באיזה
+# דף זה מופעל (accounts.google.com) … השם משתמש … הסיסמה … ואז כל פעם שאני נכנס בדפדפן … זה פשוט אמור
+# להציע לי את זה … או שזה פשוט ישלים אוטומטית». The form he had offered a name, a title, a category and
+# a value — none of the three things he named — which is why the browser bridge could already harvest a
+# login into a card but nobody could CREATE one.
+#
+# Three decisions live here:
+#   * ONE CALL. Three fields, one route: making the owner press "add" four times is how a form gets
+#     half-filled. The id is DERIVED from the address, so the same site twice updates one row instead
+#     of creating a second one that a sync would then fight.
+#   * THE ADDRESS AND THE USER NAME ARE NOT SECRETS. Both the screen and `browser42`'s bridge have to
+#     read them to offer anything at all, and asking for a reveal per page load would defeat the point.
+#     Only the password is `secret`, and it is masked on every read.
+#   * THE CHECKBOX IS METADATA. `prefs.autofill` says whether the office browser may hold this value in
+#     Chromium's password store — a real decision (that store is not encrypted), so it never rides in a
+#     companion field and every change is one audit line.
+#
+# (Written 2026-11-10 with the screen's button; the route was left out when hp-laptop took dgo-stable 71848a04b
+# on 2026-11-11 — kept in 25f6138e6 — while the button came back with 711524071, so the live screen offered a
+# button whose route answered 404. Landed from that commit's own code, v04b-301 / DGO-2412.)
+LOGIN_PREFIX = "browser-login-"
+
+
+def _address(address):
+    """(origin, sign-in address) of an address, or (None, why — one Hebrew sentence).
+
+    http(s) only, with a host, and never a user name or password inside it. The address keeps its path and loses its
+    query and fragment: a sign-in page's query can carry a person's details, and the vault keeps none."""
+    refusal = "כתובת צריכה להיות כתובת מלאה של דף הכניסה, כולל https:// — למשל https://internic.co.il/login"
+    try:
+        u = urllib.parse.urlsplit(str(address or "").strip())
+        host, port = u.hostname, u.port
+    except ValueError:
+        return None, refusal
+    scheme = u.scheme.lower()
+    if scheme not in ("http", "https") or not host:
+        return None, refusal
+    if u.username is not None or u.password is not None:
+        return None, "כתובת שיש בתוכה שם משתמש או סיסמה לא נשמרת — רק כתובת הדף"
+    if ":" in host:
+        host = f"[{host}]"
+    else:
+        # A Hebrew host is its IDNA form, as Chrome keeps it and the bridge reads it (`xn--…`): two Hebrew sites
+        # were one slug (`browser-login-co-il`) and the second card replaced the first site's password
+        try:
+            host = host.encode("idna").decode("ascii").lower()
+        except UnicodeError:
+            return None, refusal
+    origin = f"{scheme}://{host}" + (f":{port}" if port and port != {"http": 80, "https": 443}[scheme] else "")
+    # the path is kept PERCENT-ENCODED: a quote, a backslash or a bracket stored here reached the screen's «פתח» as
+    # script (`window.open('…')`, ui.html) — any caller declares a slot or a card (the second reader of landing 2)
+    return origin, origin + urllib.parse.quote(u.path or "/", safe="/-._~!$&()*+,;=:@%")
+
+
+def _origin_slug(origin):
+    """(row id, env prefix) of the ONE row an origin has — the browser bridge's own rule (apps/browser42/logins.py
+    `custom_id`), so a card, a declared slot and a login harvested from Chrome meet on one row per site: the host and
+    its port, and the scheme when it is not https."""
+    scheme, _, rest = origin.partition("://")
+    slug = re.sub(r"[^a-z0-9]+", "-", rest.lower()).strip("-") or "login"
+    if scheme.lower() != "https":
+        slug = f"{scheme.lower()}-{slug}"
+    return LOGIN_PREFIX + slug, "BROWSER_LOGIN_" + slug.replace("-", "_").upper()
+
+
+def _login_env_prefix(cid: str) -> str:
+    return "BROWSER_LOGIN_" + cid[len(LOGIN_PREFIX):].replace("-", "_").upper()
+
+
+@app.post("/api/logins")
+def api_login_add():
+    """Create or update ONE login card. Never returns the password; never stores it in clear form."""
+    b = request.get_json(force=True, silent=True) or {}
+    username = str(b.get("username") or "").strip()
+    password = b.get("password")
+    origin, address = _address(b.get("address"))
+    if not origin:
+        return jsonify(error=address), 400
+    if not password or not isinstance(password, str):
+        return jsonify(error="סיסמה חסרה — הכניסה נשמרת בכספת רק כשהסיסמה מוזנת כאן"), 400
+    autofill = b.get("autofill", True)
+    if not isinstance(autofill, bool):
+        return jsonify(error="התיבה «להציע בדפדפן הלשכה» מקבלת true או false"), 400
+    cid = _origin_slug(origin)[0]
+    if b.get("id") and str(b["id"]).strip() != cid:
+        # a card's id IS its address's: an id from the body would name another row — a catalog row, another site's
+        # card, a password the bridge kept aside (`…-kept-…`) — and this route writes its primary value
+        return jsonify(error=f"המזהה של כרטיס כניסה נגזר מהכתובת שלו ({cid})", id=cid), 400
+    if cid in catalog():
+        return jsonify(error=f"{cid} is a row of the catalog, not a card", id=cid), 409
+    env = _login_env_prefix(cid)
+    host = urllib.parse.urlsplit(origin).hostname
+    with _vault_lock:
+        store = vault_read()
+        meta = (store.get("__custom__") or {}).get(cid) or {}
+        if meta and not meta.get("slot") and origin not in _row_origins(cid, custom_catalog(store)[cid], store):
+            # two sites, one id (`my-bank.co.il` and `my.bank.co.il` are one slug, the bridge's rule): the second
+            # card would silently replace the first site's password — refused, and said (the second reader)
+            return jsonify(error="כבר יש בסודות כניסה לאתר אחר באותו מזהה — לא נדרסת", id=cid), 409
+        if meta.get("slot"):
+            # A SLOT an agent declared for this site (v04b-302) is filled here and keeps its rules: its address is
+            # fixed (a card for another address is another row), its value goes only to its protocol's readers, and
+            # the browser's own password store never holds it, whatever the checkbox said.
+            if meta.get("origin") != origin:
+                return jsonify(error="הכתובת של מקום בסודות קבועה — לכתובת אחרת פותחים מקום חדש", id=cid), 409
+            prov = custom_catalog(store)[cid]
+            was = _slot_filled(cid, prov, store)
+            store[cid] = password
+            if username:
+                store[f"{cid}:{env}_USER"] = username
+            store.setdefault("__prefs__", {})[cid] = {"autofill": False}
+            vault_write(store)
+            _audit("login", cid, autofill=False, slot=True)
+            if not was and _slot_filled(cid, prov, store):
+                _audit("slot-filled", cid, protocol=prov.get("protocol"))
+            return jsonify(ok=True, id=cid, source="db", masked="•••", slot=True, prefs={"autofill": False})
+        # a card updated with no user name keeps the one it has (the form's field left empty is not «no user»)
+        username = username or str(store.get(f"{cid}:{env}_USER") or "")
+        store[cid] = password                                  # the primary (and only) secret
+        store[f"{cid}:{env}_USER"] = username
+        store[f"{cid}:{env}_URL"] = address
+        store.setdefault("__custom__", {})[cid] = {
+            "title": b.get("title") or f"כניסה ל-{host}",
+            "kind": "login", "pillar": b.get("pillar") or "app-password",
+            "env": f"{env}_PASSWORD",
+            "envs_extra": [f"{env}_USER", f"{env}_URL"],
+            "app": {"name": host, "url": address, "user": username},
+            "wizard": "כתובת, שם משתמש וסיסמה; הדפדפן של הלשכה מציע אותם בכניסה",
+            # no app named by default (gate G9: layer 1 never names one); the bridge finds a card by its address
+            "consumers": [str(c) for c in (b.get("consumers") or [])],
+            # a card waits on a person, never on an install: it is not a blocker of the office coming up
+            "optional": True,
+        }
+        store.setdefault("__prefs__", {})[cid] = {"autofill": autofill}
+        vault_write(store)
+        _audit("login", cid, autofill=autofill)
+    return jsonify(ok=True, id=cid, source="db", masked=mask(password),
+                   prefs={"autofill": autofill})
+
+
+@app.put("/api/cred/<cid>/prefs")
+def api_cred_prefs(cid):
+    """«להציע בדפדפן הלשכה» and its siblings — metadata, never a secret, always audited."""
+    b = request.get_json(force=True, silent=True) or {}
+    if "autofill" in b and not isinstance(b.get("autofill"), bool):
+        return jsonify(error="התיבה «להציע בדפדפן הלשכה» מקבלת true או false"), 400
+    with _vault_lock:
+        store = vault_read()
+        prov = catalog().get(cid) or custom_catalog(store).get(cid)
+        if not prov:
+            return jsonify(error="unknown connection"), 404
+        if prov.get("slot") and b.get("autofill") is True:
+            # a slot's value is typed by the office at the moment of a task and never kept in the browser's store,
+            # where a page the agent drives could read it (v04b-302, the rule the office's Google row keeps)
+            return jsonify(error="ערך של מקום בסודות מוקלד בזמן משימה ולא נשמר בדפדפן", id=cid), 409
+        prefs = dict((store.get("__prefs__") or {}).get(cid) or {})
+        if "autofill" in b:
+            prefs["autofill"] = b["autofill"]
+        store.setdefault("__prefs__", {})[cid] = prefs
+        vault_write(store)
+        _audit("prefs", cid, **prefs)
+    return jsonify(ok=True, id=cid, prefs=prefs)
+
+
+def vault_report() -> dict:
+    """What protects the vault file, in facts — and never a value.
+
+    The owner asked («תוודא שזה באמת מוצפן בפנים … לפי הסטנדרטים הכי גבוהים») and the answer must be
+    something he can RUN, not something a docstring claims. Read-only: it opens the file to check it
+    is a Fernet token, and reports size, mode, whether the configured key is the public development
+    one, and how the grant log is protected. A public key is named as a finding, not a boolean.
+    """
+    path = pathlib.Path(VAULT_PATH)
+    report = {"path": VAULT_PATH, "exists": path.is_file(), "bytes": 0, "mode": 0,
+              "fernet": False, "key_is_public": False, "old_key_set": bool(os.environ.get("CONNECTIONS_ROOT_KEY_OLD")),
+              "entries": 0, "audit_entries": 0, "grant_log": {}, "sentences": []}
+    if path.is_file():
+        st = path.stat()
+        with path.open("rb") as fh:
+            head = fh.read(6)
+        report.update(bytes=st.st_size, mode=st.st_mode & 0o777,
+                      # every Fernet token opens with the version byte 0x80, base64'd as "gA…"
+                      fernet=head.startswith(b"gAAAAA"))
+    root = os.environ.get("CONNECTIONS_ROOT_KEY") or DEV_ROOT_KEY
+    report["key_is_public"] = root in PUBLIC_ROOT_KEYS
+    try:
+        store = vault_read()
+        report["entries"] = len([k for k in store if not k.startswith("__") and k != "instances"])
+        report["audit_entries"] = len(store.get("__audit__") or [])
+    except VaultUnreadable:
+        report["sentences"].append("הכספת אינה נפתחת במפתח המוגדר — שום דבר לא נמחק, אבל צריך את המפתח הנכון")
+    glog = pathlib.Path(broker.GRANT_LOG)
+    if glog.parent.is_dir():
+        report["grant_log"] = {"exists": glog.is_file(),
+                               "mode": (glog.stat().st_mode & 0o777) if glog.is_file() else 0}
+        if glog.is_file() and report["grant_log"]["mode"] & 0o077:
+            report["sentences"].append("יומן ההרשאות קריא לכל משתמש במכונה — שמים עליו 0600")
+    if not report["fernet"]:
+        report["sentences"].append("הקובץ אינו נראה כטוקן Fernet — כדאי לבדוק לפני שמסתמכים עליו")
+    if report["key_is_public"]:
+        report["sentences"].append("הכספת מוצפנת במפתח הציבורי שכתוב בקוד: כל מי שיש לו את הקובץ יכול לפתוח אותו. "
+                                   "מחליפים: מפתח חדש ב-CONNECTIONS_ROOT_KEY, הישן ב-CONNECTIONS_ROOT_KEY_OLD, "
+                                   "הרצה מחדש — הכספת נצפנת מחדש")
+    return report
+
+
+@app.get("/api/vault/check")
+def api_vault_check():
+    """`./dgo connections vault-check` — read-only, and it answers in words a person can act on."""
+    return jsonify(vault_report())
+
+
+# ── a SLOT: an outside service's place in «סודות», declared EMPTY (v04b-302, DGO-2413) ──────────────────────────
+#
+# The owner's standing rule (DGO-2367, 2026-11-24): an outside service is always a slot in «סודות» with a ready
+# link, used by injection into the office browser or by an office app — and the agent never answers «I don't put
+# passwords in a browser». Until this, an agent could not MAKE that place: /api/add, /api/logins and /api/instances
+# all take the value, and the value is the one thing an agent never holds. So a slot is DECLARED with no value — a
+# protocol, a label, an address — the person fills it in the screen, and `slot.filled` tells the agent.
+#
+# What a slot can be is ONE registry, protocols.yaml (data, not code). `web_login` is the generic form of the
+# office's Google row (DGO-1825), and it is the same row the login card above and the browser bridge's harvest make
+# for that address: one id per site (`_origin_slug`), whoever comes first. A slot keeps three rules from birth:
+#   1. its value is revealed only to the readers its PROTOCOL names (`reveal_to`, verified by container id) — never
+#      to the agent that declared it, and nothing in a request widens the list;
+#   2. the office browser's own password store never holds it (`prefs.autofill` false): it is typed at the moment
+#      of a task, as the Google row is;
+#   3. its address is FIXED (`fixed`): another address is another slot, so no caller points a saved password at
+#      another site.
+PROTOCOLS_FILE = os.path.join(ROOT, "protocols.yaml")
+#: what a declaration may never carry: a slot is declared empty, and its values are typed by a person in the screen
+_SLOT_VALUE_KEYS = ("password", "value", "secret", "token", "totp", "username", "user", "env", "envs_extra")
+
+
+def slot_readers(protocol):
+    """The compose services that read `protocol`'s slots: those whose OWN app.json `connections[]` declares
+    `slot:<protocol>` (compiled into connections.consumers.yaml). Layer 1 never names them (gate G9)."""
+    return sorted({r["service"] for r in manifest().get(f"slot:{protocol}", []) if r.get("service")})
+
+
+def slot_protocols():
+    """The registry (protocols.yaml) as {name: spec}. A missing file declares none; a broken one is an error."""
+    try:
+        with open(PROTOCOLS_FILE, encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+    except FileNotFoundError:
+        return {}
+    protos = data.get("protocols") if isinstance(data, dict) else None
+    return {str(k): v for k, v in protos.items() if isinstance(v, dict)} if isinstance(protos, dict) else {}
+
+
+def _slot_fields(cid, prov, store, protos=None):
+    """[{key, label, set, required}] of a row: whether each field HOLDS a value — never the value, never a mask of it
+    (a mask is characters of the value). A declared slot's required fields are its protocol's; any other row's, its
+    primary value."""
+    spec = (protos if protos is not None else slot_protocols()).get(prov.get("protocol")) if prov.get("slot") else None
+    needed = [f.get("suffix") for f in ((spec or {}).get("fields") or {}).values()
+              if isinstance(f, dict) and f.get("required") and f.get("suffix")]
+    primary, fixed, out = prov.get("env"), _fixed(prov), []
+    for k in ([primary] if primary else []) + list(prov.get("envs_extra") or []):
+        v = resolve(cid, prov, store)[1] if k == primary else (fixed.get(k) or store.get(f"{cid}:{k}")
+                                                               or os.environ.get(k))
+        # a catalog row's value may be .env.ex's placeholder; a custom row's was typed by a person
+        held = bool(v) and (bool(prov.get("custom")) or not _is_placeholder(v))
+        out.append({"key": k, "label": _label(prov, k), "set": held,
+                    "required": any(k.endswith(s) for s in needed) if spec else k == primary,
+                    **({"fixed": True} if k in fixed else {})})
+    return out
+
+
+def _slot_filled(cid, prov, store, protos=None):
+    fields = _slot_fields(cid, prov, store, protos)
+    return bool(fields) and all(f["set"] for f in fields if f["required"])
+
+
+def _bare_host(origin):
+    host = (urllib.parse.urlsplit(origin).hostname or "").lower()
+    return host[4:] if host.startswith("www.") else host
+
+
+def _row_origins(cid, prov, store):
+    """The origins a row is FOR — a slot's own, a fixed or `app:` address, a clear `*_URL` field — to find it by one."""
+    seen = [prov.get("origin"), *_fixed(prov).values(), (_resolve_app(prov) or {}).get("url")]
+    seen += [store.get(f"{cid}:{k}") or os.environ.get(k)
+             for k in (prov.get("envs_extra") or []) if k.endswith("_URL") and not _field_is_secret(k)]
+    return [o for o in (_address(a)[0] for a in seen if a) if o]
+
+
+def _slot_view(cid, prov, store, protos=None):
+    """One slot as an agent sees it: what it is, whether it is filled, its fields' names, who reads it, its link."""
+    fields = _slot_fields(cid, prov, store, protos)
+    filled = bool(fields) and all(f["set"] for f in fields if f["required"])
+    origins = _row_origins(cid, prov, store)
+    return {"id": cid, "protocol": prov.get("protocol") or _protocol(prov, _pillar(prov)),
+            "kind": "slot" if prov.get("slot") else ("custom" if prov.get("custom") else "catalog"),
+            "label": prov.get("title_he") or prov.get("title") or cid,
+            "origin": prov.get("origin") or (origins[0] if origins else None),
+            "filled": filled, "state": "filled" if filled else "waiting", "fields": fields,
+            "used_by": sorted(_reveal_to(prov)) or list(prov.get("consumers") or []),
+            # ids only in a link — never an address or a person's detail (links.py; v04b-303 opens the slot itself)
+            "link": f"/go/connections/slot/{cid}",
+            # whether a pickup link waits for it, and until when — never the link itself, which only its mint answers
+            "pickup": _pickup_live(store, cid)}
+
+
+@app.get("/api/slots")
+def api_slots():
+    """Find a slot: by address (`origin=`), by a word of its service (`service=` — its id, title or app name), by
+    `id=`; with none of them, every slot declared so far. Rows and accounts (instances) both answer a `service=`.
+    Each answer says whether the slot is FILLED and names its fields; it never carries a value or a mask of one."""
+    origin_q = (request.args.get("origin") or "").strip()
+    service_q = (request.args.get("service") or "").strip().lower()
+    id_q = (request.args.get("id") or "").strip()
+    want_host = None
+    if origin_q:
+        origin, why = _address(origin_q if "://" in origin_q else "https://" + origin_q)
+        if not origin:
+            return jsonify(error=why), 400
+        want_host = _bare_host(origin)
+    store, protos = vault_read(), slot_protocols()
+    found = []
+    for cid, prov in {**catalog(), **custom_catalog(store)}.items():
+        if id_q and cid != id_q:
+            continue
+        if not (origin_q or service_q or id_q) and not prov.get("slot"):
+            continue
+        if want_host and want_host not in {_bare_host(o) for o in _row_origins(cid, prov, store)}:
+            continue
+        if service_q and not any(service_q in str(x or "").lower() for x in
+                                 (cid, prov.get("title"), prov.get("title_he"), (prov.get("app") or {}).get("name"))):
+            continue
+        found.append(_slot_view(cid, prov, store, protos))
+    accounts = []
+    if service_q and not (origin_q or id_q):
+        accounts = [{**_instance_public(iid, rec), "kind": "instance", "filled": True}
+                    for iid, rec in sorted(_instances(store).items())
+                    if any(service_q in str(x or "").lower() for x in (iid, rec.get("protocol"), rec.get("label")))]
+    return jsonify(slots=found, instances=accounts, protocols=sorted(protos))
+
+
+@app.post("/api/slots")
+def api_slot_declare():
+    """Declare an EMPTY slot: {protocol, origin, label?, login_url?} -> {id, state: "waiting", link, …}.
+
+    The same address twice is the same slot (200, `created: false`) — an agent asks again freely, and nothing about
+    an existing slot (its address, its readers, its label) is changed by asking. A declaration that carries a value
+    is refused before anything is stored: the person types the value in the screen."""
+    b = request.get_json(force=True, silent=True)
+    if not isinstance(b, dict):
+        return jsonify(error="the body is a JSON object: {protocol, origin, label?}"), 400
+    carried = sorted(k for k in b if k in _SLOT_VALUE_KEYS)
+    if carried:
+        return jsonify(error="מקום בסודות נפתח ריק: את הערכים מקליד אדם במסך הסודות, והם לא נשלחים לכאן",
+                       refused_fields=carried), 400
+    protos = slot_protocols()
+    name = str(b.get("protocol") or "").strip()
+    spec = protos.get(name)
+    if not spec:
+        return jsonify(error=f"no protocol '{name}' in the registry (platform-base/connections/protocols.yaml)",
+                       protocols=sorted(protos)), 400
+    if spec.get("kind") == "secret":
+        return _declare_secret(b, name, spec, protos)          # one value, no address: «A PICKUP» below
+    origin, address = _address(b.get("origin") or b.get("url") or b.get("address"))
+    if not origin:
+        return jsonify(error=address), 400
+    if b.get("login_url"):
+        login_origin, login_address = _address(b["login_url"])
+        if login_origin != origin:
+            return jsonify(error="דף הכניסה צריך להיות באותה כתובת של המקום (אותו אתר)"), 400
+        address = login_address
+    readers = slot_readers(name)
+    if not readers:
+        # no installed app reads this protocol's slots: a slot no one may be handed is not made (and an empty reader
+        # list would mean «every caller» to the reveal rule)
+        return jsonify(error=f"no app of this office reads «{name}» slots — the app that would use one declares "
+                             f"`slot:{name}` in its own app.json connections[]", protocol=name), 409
+    host = urllib.parse.urlsplit(origin).hostname
+    label = " ".join(str(b.get("label") or "").split())[:120] or f"{spec.get('title_he') or name} — {host}"
+    cid, env = _origin_slug(origin)
+    fields = {k: f for k, f in (spec.get("fields") or {}).items() if isinstance(f, dict) and f.get("suffix")}
+    primary = next((env + f["suffix"] for f in fields.values() if f.get("primary")), None)
+    url_key = env + str(spec.get("address_suffix") or "_URL")
+    ident = broker.caller()
+    with _vault_lock:
+        store = vault_read()
+        if cid in catalog():
+            return jsonify(error=f"{cid} is a row of the catalog — not a slot", id=cid), 409
+        meta = (store.get("__custom__") or {}).get(cid)
+        if meta and meta.get("slot"):
+            return jsonify(**_slot_view(cid, custom_catalog(store)[cid], store, protos), created=False)
+        upgraded = None
+        if meta:
+            # The site already has a row — a card a person made, a login the bridge harvested from Chrome. It BECOMES
+            # the slot: its values kept, its rules the protocol's. Handed back as it was, the person filled a row any
+            # caller could read or point at another site (the second reader). A row of another site under this id,
+            # or of another shape, is not taken over: refused, and said.
+            prov = custom_catalog(store)[cid]
+            if origin not in _row_origins(cid, prov, store) or meta.get("env") != primary \
+                    or url_key not in (meta.get("envs_extra") or []):
+                return jsonify(error=f"{cid} is already a row for another site or of another shape — "
+                                     "it is not made a slot", id=cid), 409
+            kept = _address(store.get(f"{cid}:{url_key}") or "")
+            address = kept[1] if kept[0] == origin else address      # the person's own sign-in page, when it is one
+            label = meta.get("title") or label
+            upgraded = str(meta.get("kind") or "custom")
+        else:
+            # a NEW slot starts empty: a value under its id that no row owns (a removed row's field, one written
+            # ahead of the declaration) would make it «filled» before a person typed anything (the second reader)
+            for k in [k for k in store if k == cid or k.startswith(cid + ":")]:
+                del store[k]
+        store.setdefault("__custom__", {})[cid] = {
+            "title": label, "kind": str(spec.get("kind") or "login"), "protocol": name,
+            "pillar": str(spec.get("pillar") or "app-password"),
+            "env": primary,
+            "envs_extra": [env + f["suffix"] for f in fields.values() if not f.get("primary")] + [url_key],
+            # the row is titled by what the agent called it («פריוריטי»), not by its host (v04b-303's simulation)
+            "app": {"name": label, "url": address},
+            "about_he": (f"מקום שנפתח לכניסה ל-{host}. ממלאים כאן שם משתמש וסיסמה, פעם אחת: הדפדפן של הלשכה מקליד "
+                         f"אותם בזמן משימה, והסוכן לא רואה את הסיסמה. הכתובת קבועה."),
+            "fixed": {url_key: address},
+            "reveal_to": readers,
+            "origin": origin,
+            "consumers": readers,
+            "wizard": str(spec.get("wizard") or ""),
+            # a slot waits on a person, never on an install: it is not a blocker of the office coming up
+            "optional": True,
+            "slot": {"declared_at": int(time.time()),
+                     "declared_by": ident.get("service") or ident.get("method") or "unknown",
+                     **({"made_from": upgraded} if upgraded else {})},
+        }
+        store.setdefault("__prefs__", {})[cid] = {"autofill": bool(spec.get("autofill", False))}
+        vault_write(store)
+        _audit("slot-declare", cid, protocol=name, upgraded=bool(upgraded))
+        view = _slot_view(cid, custom_catalog(store)[cid], store, protos)
+    if upgraded:
+        # said, never silent (the re-check): the person's row changed hands — its password is now the office browser's
+        # to type and no longer shown on the screen, and a copy the bridge put in Chromium's store before stays there
+        return jsonify(**view, created=False, made_from=upgraded,
+                       note="this site's existing row is now the slot: its values are kept, its password is revealed "
+                            "only to the protocol's reader and no longer shown on the screen; a copy already in the "
+                            "office browser's own password store stays there until it is removed")
+    return jsonify(**view, created=True), 201
+
+
+# ── A PICKUP: the one link a person opens anywhere to paste a secret into ONE slot (DGO-2757, msg 2609) ──
+# The owner, 2026-11-30: «a perfect flow for creating a secret so whenever you need a new token … it will be few clicks
+# away from link with a ready secret, I just paste and save and you can continue». A slot's own link opens the Secrets
+# screen, which only this office's console reaches: the hub withholds the vault (herd.yaml `admin_apps`), and the HP
+# console refuses its vault door to a link's caller (admins only, DGO-1755). So declaring a `secret` slot also mints a
+# PICKUP: a random token bound to that slot's primary value, good once, until it expires. Its page (`/pickup/<token>`)
+# takes one value and answers nothing back — no value, no mask, no other row. The office's console serves it on a
+# narrow door of its own (console app.py `/pickup/`), which the hub reaches through the office's console tile, so the
+# value is written once, here, and never copied. Only the token's SHA-256 is kept; one live pickup per row.
+_PICKUPS = "__pickups__"
+PICKUP_TTL = int(os.environ.get("CONN_PICKUP_TTL") or 24 * 3600)
+PICKUP_TTL_MAX = 7 * 24 * 3600
+#: what a person may paste through a pickup: one typed value. A derived row, a grant, a QR session or a certificate is
+#: made elsewhere, and a login has two fields (its screen)
+_PICKUP_KINDS = ("text-secret", "password", "app-password", "totp")
+_PICKUP_TOKEN = re.compile(r"[A-Za-z0-9_-]{40,64}")
+_SECRET_ID = re.compile(r"[a-z0-9][a-z0-9-]{1,62}")
+#: the office's console tile on the hub (console app.json routing alias), the one door of this office a hub link reaches
+CONSOLE_TILE = "console-home"
+VALUE_MAX = 8192
+
+
+def _pickup_hash(tok):
+    return hashlib.sha256(tok.encode()).hexdigest()
+
+
+def _pickup_live(store, cid):
+    """{expires_at} of the row's live pickup, or None. Never the token: only its mint answers that."""
+    now = int(time.time())
+    for rec in (store.get(_PICKUPS) or {}).values():
+        if isinstance(rec, dict) and rec.get("id") == cid and int(rec.get("exp") or 0) > now:
+            return {"expires_at": int(rec["exp"])}
+    return None
+
+
+def _pickup_find(store, tok):
+    """The row id a live token is for, or None: a malformed, unknown, used or expired token is all the same «no»."""
+    if not isinstance(tok, str) or not _PICKUP_TOKEN.fullmatch(tok):
+        return None
+    rec = (store.get(_PICKUPS) or {}).get(_pickup_hash(tok))
+    return rec.get("id") if isinstance(rec, dict) and int(rec.get("exp") or 0) > int(time.time()) else None
+
+
+def _pickup_mint(store, cid, ttl, by):
+    """A new token for `cid`, in `store` (the caller holds the lock and writes it): the row's earlier pickup and every
+    expired one go, so a row has one live link and the table never grows."""
+    now = int(time.time())
+    table = {h: r for h, r in (store.get(_PICKUPS) or {}).items()
+             if isinstance(r, dict) and r.get("id") != cid and int(r.get("exp") or 0) > now}
+    tok = secrets.token_urlsafe(32)
+    table[_pickup_hash(tok)] = {"id": cid, "exp": now + ttl, "made": now, "by": str(by)[:64]}
+    store[_PICKUPS] = table
+    return tok, now + ttl
+
+
+def _pickup_links(tok):
+    """{path, link}: the path on this office's console, and the address a person opens from anywhere. An office whose
+    console is a `.localhost` name (the HP's) links the hub's console (CONSOLE_PUBLIC_URL, herd.yaml `hub_console`)
+    through its own console tile (`/go/<tile>.<office>/…`, DGO-1433); an office with a public console links that."""
+    path = f"/pickup/{tok}"
+    own = (os.environ.get("CONSOLE_BASE_URL") or "").strip().rstrip("/")
+    hub = (os.environ.get("CONSOLE_PUBLIC_URL") or "").strip().rstrip("/")
+    office = (os.environ.get("DGO_OFFICE_ID") or "").strip()
+    host = re.sub(r"^[a-z]+://", "", own).split("/", 1)[0].rsplit(":", 1)[0].lower()
+    local = not host or host == "localhost" or host.endswith(".localhost") or host.startswith("127.")
+    if hub and office and local and _SECRET_ID.fullmatch(office):
+        return {"path": path, "link": f"{hub if '://' in hub else 'https://' + hub}/go/{CONSOLE_TILE}.{office}{path}"}
+    return {"path": path, "link": f"{own if '://' in own else 'https://' + own}{path}" if own else path}
+
+
+def _declare_secret(b, name, spec, protos):
+    """A `secret` slot — one typed value — and its pickup: {id, state, …, pickup: {link, path, expires_at}}.
+
+    `id` of a row that exists (the catalog's deepseek-key, a row a person made): the row stays exactly as it is — its
+    readers are its own apps' declarations — and only a pickup is minted. `label` (and an optional new `id`) for a new
+    secret: a row is made EMPTY, revealed only to the apps that declare `slot:secret`, or to the one of them `for`
+    names; the same label twice is the same slot. Asking again mints a fresh link and retires the old one."""
+    try:
+        ttl = int(b.get("ttl") or PICKUP_TTL)
+    except (TypeError, ValueError):
+        return jsonify(error="ttl is a number of seconds"), 400
+    ttl = max(300, min(ttl, PICKUP_TTL_MAX))
+    want_id = str(b.get("id") or "").strip()
+    label = " ".join(str(b.get("label") or "").split())[:120]
+    ident = broker.caller()
+    by = ident.get("service") or ident.get("method") or "unknown"
+    with _vault_lock:
+        store = vault_read()
+        cat, custom = catalog(), custom_catalog(store)
+        prov = cat.get(want_id) or custom.get(want_id) if want_id else None
+        if prov is None and want_id and not label:
+            return jsonify(error=f"no row «{want_id}» in the office's secrets — a new secret is declared with a label",
+                           id=want_id), 404
+        if prov is not None:
+            cid = want_id
+            if str(prov.get("kind") or "") not in _PICKUP_KINDS:
+                return jsonify(error=f"«{cid}» is a {prov.get('kind')} row — it is not one pasted value, so it has no "
+                                     "pickup", id=cid), 409
+            if prov.get("slot") and prov.get("protocol") not in (None, name):
+                return jsonify(error=f"«{cid}» is a {prov.get('protocol')} slot, filled in the Secrets screen", id=cid), 409
+            created = False
+        else:
+            if not label:
+                return jsonify(error="the body is {protocol: secret, id} for a row that exists, or {protocol: secret, "
+                                     "label, id?, for?} for a new secret"), 400
+            hit = next((k for k, p in custom.items() if p.get("slot") and p.get("protocol") == name
+                        and p.get("title") == label), None)
+            readers = slot_readers(name)
+            if hit:
+                cid, prov, created = hit, custom[hit], False
+            elif not readers:
+                return jsonify(error=f"no app of this office reads «{name}» slots — the app that would use one declares "
+                                     f"`slot:{name}` in its own app.json connections[]", protocol=name), 409
+            else:
+                asked = sorted({s.strip() for s in str(b.get("for") or "").split(",") if s.strip()})
+                if asked and not set(asked) <= set(readers):
+                    return jsonify(error="«for» names a service that does not read secret slots",
+                                   readers=readers), 400
+                slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")[:40]
+                cid = want_id or f"secret-{slug or secrets.token_hex(3)}"
+                if not _SECRET_ID.fullmatch(cid) or cid in cat or cid in custom:
+                    return jsonify(error=f"«{cid}» is not a free id for a new secret", id=cid), 409
+                env = re.sub(r"^SECRET_", "", re.sub(r"[^A-Z0-9]+", "_", cid.upper())) + "_SECRET"
+                if any(p.get("env") == env for p in {**cat, **custom}.values()):
+                    return jsonify(error=f"another row already holds {env}", id=cid), 409
+                for k in [k for k in store if k == cid or k.startswith(cid + ":")]:
+                    del store[k]                  # a new slot starts empty (as a web_login slot does)
+                store.setdefault("__custom__", {})[cid] = {
+                    "title": label, "kind": "text-secret", "protocol": name,
+                    "pillar": str(spec.get("pillar") or "text-secret"), "env": env, "envs_extra": [],
+                    "app": {"name": label},
+                    "about_he": "סוד שהלשכה ביקשה. מדביקים אותו בקישור או כאן ושומרים, פעם אחת: הוא לא מוצג שוב, "
+                                "ונמסר רק לשירות שקורא אותו.",
+                    "reveal_to": asked or readers, "consumers": asked or readers,
+                    "wizard": str(spec.get("wizard") or ""), "optional": True,
+                    "slot": {"declared_at": int(time.time()), "declared_by": by},
+                }
+                store.setdefault("__prefs__", {})[cid] = {"autofill": False}
+                prov, created = custom_catalog(store)[cid], True
+        tok, exp = _pickup_mint(store, cid, ttl, by)
+        vault_write(store)
+        if created:
+            _audit("slot-declare", cid, protocol=name)
+        _audit("pickup-made", cid, protocol=name)
+        view = _slot_view(cid, prov, store, protos)
+    # the mint is the one answer that carries the link (the view says only that one waits)
+    return jsonify(**{**view, "pickup": {**_pickup_links(tok), "expires_at": exp}}, created=created), \
+        201 if created else 200
+
+
+def _pickup_answer(page_status, **said):
+    """A pickup's answer: JSON to a call, the page to a browser — never cached, never sent onward as a referrer."""
+    if "application/json" in (request.headers.get("Accept") or "") or request.method == "POST":
+        resp = jsonify(**said)
+    else:
+        resp = Response(_pickup_page(said), mimetype="text/html")
+    resp.status_code = page_status
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["X-Robots-Tag"] = "noindex"
+    return resp
+
+
+@app.get("/pickup/<tok>")
+def pickup_open(tok):
+    """The page a person opens: what is asked (the row's name), and one field. 410 for a link that is no longer live."""
+    store = vault_read()
+    cid = _pickup_find(store, tok)
+    prov = (catalog().get(cid) or custom_catalog(store).get(cid)) if cid else None
+    if not prov:
+        return _pickup_answer(410, ok=False, state="gone")
+    return _pickup_answer(200, ok=True, state="waiting", label=prov.get("title_he") or prov.get("title") or cid,
+                          expires_at=(_pickup_live(store, cid) or {}).get("expires_at"))
+
+
+@app.post("/pickup/<tok>")
+def pickup_save(tok):
+    """Save the pasted value into the token's row — the row's own write (`edit` in the log, `slot.filled` on the flow)
+    — and spend the token. The answer names the row and nothing of the value."""
+    b = request.get_json(force=True, silent=True)
+    v = b.get("value") if isinstance(b, dict) else None
+    v = v.strip() if isinstance(v, str) else ""
+    if not v or len(v) > VALUE_MAX:
+        return _pickup_answer(400, ok=False, error="מדביקים את הסוד עצמו (עד 8,192 תווים)")
+    with _vault_lock:
+        store = vault_read()
+        cid = _pickup_find(store, tok)
+        prov = (catalog().get(cid) or custom_catalog(store).get(cid)) if cid else None
+        if not prov:
+            return _pickup_answer(410, ok=False, state="gone", error="הקישור הזה כבר לא פעיל")
+        if prov.get("kind") == "totp":
+            try:
+                v = totp.canonical(v)
+            except ValueError as e:
+                return _pickup_answer(400, ok=False, error=f"not a usable TOTP secret: {e}")
+        store[cid] = v
+        (store.get(_COPIES) or {}).pop(cid, None)     # a value pasted here is this office's own, never a copy
+        store[_PICKUPS].pop(_pickup_hash(tok), None)  # good once
+        vault_write(store)
+        _audit("edit", cid, via="pickup")
+        # the agent that asked continues on this — every pickup save is the slot's filling, even over an older value
+        _audit("slot-filled", cid, protocol=prov.get("protocol") or "secret", pickup=True)
+    return _pickup_answer(200, ok=True, id=cid, state="filled",
+                          label=prov.get("title_he") or prov.get("title") or cid)
+
+
+PICKUP_PAGE = ""
+
+
+def _pickup_page(said):
+    """pickup.html with the office's palette: the token block of this app's own screen (ui.html), so the page names
+    no colour of its own (G27/G82) and never drifts from the screen."""
+    global PICKUP_PAGE
+    if not PICKUP_PAGE:
+        try:
+            raw = open(os.path.join(ROOT, "pickup.html"), encoding="utf-8").read()
+        except OSError:
+            raw = "<!doctype html><meta charset=utf-8><title>סודות</title><p>/*STATE*/</p>"
+        m = re.search(r"/\* @bina-theme-tokens:start \*/.*?/\* @bina-theme-tokens:end \*/", PAGE, re.S)
+        PICKUP_PAGE = raw.replace("/*TOKENS*/", m.group(0) if m else "")
+    # a row's title is a caller's words: inside the page's script it can never close the tag or open another
+    state = json.dumps(said, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    return PICKUP_PAGE.replace("/*STATE*/", state)
+
+
 @app.post("/api/set/<cid>")
 def api_set(cid):
     """View/change: store a user override in the encrypted DB (wins over .env). Optional {field}
@@ -1113,23 +1841,43 @@ def api_set(cid):
     v, field = b.get("value"), b.get("field")
     if v is None or v == "":
         return jsonify(error="value required"), 400
-    store = vault_read()
-    prov = catalog().get(cid) or {}
-    if field and field in _fixed(prov):
-        # a value the provider FIXES (the address a login is for, DGO-1825) is not the operator's to change
-        return jsonify(error=f"{field} is fixed by its provider", id=cid, field=field), 400
-    key = _field_store_key(cid, prov, field)
-    kind = (prov or custom_catalog(store).get(cid) or {}).get("kind")    # a custom row has a kind too
-    if kind == "totp" and key == cid:
-        # Validated on WRITE and stored in ONE canonical form (an otpauth:// URI carrying digits /
-        # period / algorithm), so a login never meets a mistyped secret and an authenticator can
-        # import the value back. The refusal names the fault and the field, never the value.
-        try:
-            v = totp.canonical(v, digits=b.get("digits"), period=b.get("period"), algorithm=b.get("algorithm"))
-        except ValueError as e:
-            return jsonify(error=f"not a usable TOTP secret: {e}", id=cid, field=prov.get("env")), 400
-    store[key] = v; vault_write(store)
-    _audit("edit", cid, **({"field": field} if field else {}))
+    copy_of = str(b.get("copy_of") or "")
+    if copy_of:                             # a linked office's copy of this row (DGO-1330, C21): its own rules
+        refused = _refuse_relayed("row-copy", cid)
+        if refused:
+            return refused
+        if field or not isinstance(v, str) or not _OFFICE_ID.fullmatch(copy_of):
+            return jsonify(error="a row copy is the row's primary value, given by an office id", id=cid), 400
+    with _vault_lock:                       # read -> write -> audit as one step (a slot's password is not lost)
+        store = vault_read()
+        if copy_of:
+            return _set_copy(store, cid, v, copy_of)
+        # A custom row (a login card, a declared slot) is held to its own declaration exactly as a catalog row is:
+        # its PRIMARY field is stored at <cid>, where every reader looks — the screen saves every field by name, and
+        # a custom row's primary went to <cid>:<KEY>, where nothing reads it — its fixed address is not edited (a
+        # slot's, v04b-302), and a value revealed only to named services answers none of its characters.
+        prov = catalog().get(cid) or custom_catalog(store).get(cid) or {}
+        if field and field in _fixed(prov):
+            # a value the provider FIXES (the address a login is for, DGO-1825) is not the operator's to change
+            return jsonify(error=f"{field} is fixed by its provider", id=cid, field=field), 400
+        key = _field_store_key(cid, prov, field)
+        kind = prov.get("kind")                                          # a custom row has a kind too
+        was_filled = _slot_filled(cid, prov, store) if prov.get("slot") else None
+        if kind == "totp" and key == cid:
+            # Validated on WRITE and stored in ONE canonical form (an otpauth:// URI carrying digits /
+            # period / algorithm), so a login never meets a mistyped secret and an authenticator can
+            # import the value back. The refusal names the fault and the field, never the value.
+            try:
+                v = totp.canonical(v, digits=b.get("digits"), period=b.get("period"), algorithm=b.get("algorithm"))
+            except ValueError as e:
+                return jsonify(error=f"not a usable TOTP secret: {e}", id=cid, field=prov.get("env")), 400
+        store[key] = v
+        if key == cid:
+            (store.get(_COPIES) or {}).pop(cid, None)   # a value saved here is this office's own, never a copy
+        vault_write(store)
+        _audit("edit", cid, **({"field": field} if field else {}))
+        if was_filled is False and _slot_filled(cid, prov, store):
+            _audit("slot-filled", cid, protocol=prov.get("protocol"))   # the agent that declared it waits on this
     return jsonify(ok=True, id=cid, field=field, source="db",
                    masked="•••" if _reveal_to(prov) and (_field_is_secret(field) if field else _primary_is_secret(prov))
                    else mask(v))
@@ -1138,15 +1886,109 @@ def api_set(cid):
 @app.delete("/api/set/<cid>")
 def api_clear(cid):
     """Clear an override -> the field reverts to its live .env default. Optional {field}."""
-    field = (request.get_json(silent=True) or {}).get("field")
-    prov = catalog().get(cid) or {}
-    store = vault_read()
-    store.pop(_field_store_key(cid, prov, field), None)
-    if not field and cid in (store.get("__custom__") or {}):
-        del store["__custom__"][cid]
-    vault_write(store)
-    _flow("clear", cid, **({"field": field} if field else {}))
+    body = request.get_json(silent=True) or {}
+    field = body.get("field")
+    copy_of = str(body.get("copy_of") or "")
+    if copy_of:
+        # a linked office's pull removes ITS copy, and only that: never a value of this office's own (links.forget)
+        refused = _refuse_relayed("row-copy-clear", cid)
+        if refused:
+            return refused
+        with _vault_lock:
+            store = vault_read()
+            if field or _copy_of(store, cid) != copy_of:
+                return jsonify(ok=True, id=cid, dropped=False)
+            store.pop(cid, None)
+            store[_COPIES].pop(cid, None)
+            vault_write(store)
+            _audit("clear", cid, copy_of=copy_of)
+        return jsonify(ok=True, id=cid, dropped=True, reverted_to="env")
+    # the operator alone, inside this container (`docker exec … python`: loopback), removes a slot for good
+    operator_removes = body.get("remove") is True and broker.caller().get("method") == "loopback"
+    with _vault_lock:
+        store = vault_read()
+        prov = catalog().get(cid) or custom_catalog(store).get(cid) or {}  # a custom row's primary is at <cid> too
+        store.pop(_field_store_key(cid, prov, field), None)
+        if not field:
+            (store.get(_COPIES) or {}).pop(cid, None)   # the value went, and with it whose copy it was
+        emptied = False
+        if not field and prov.get("slot") and not operator_removes:
+            # A SLOT is EMPTIED, never removed here: its values go (the next sign-in answers that nothing is set), its
+            # rules stay. Removed, its id could be made again by /api/add or a card as a row with no rules, and the
+            # person filling the slot's link would then type into a row any caller reads (the second reader's
+            # re-check). Removing a slot for good is the operator's, inside this container.
+            for k in [k for k in store if k.startswith(cid + ":")]:
+                del store[k]
+            emptied = True
+        elif not field and cid in (store.get("__custom__") or {}):
+            # the ROW goes, and everything that was its — a field left behind came back as the value of the next row
+            # made under the same id. Not for an entry under a CATALOG id: those fields are the catalog row's own.
+            del store["__custom__"][cid]
+            if cid not in catalog():
+                for k in [k for k in store if k.startswith(cid + ":")]:
+                    del store[k]
+            (store.get("__prefs__") or {}).pop(cid, None)
+        vault_write(store)
+    _flow("clear", cid, **({"field": field} if field else {}), **({"emptied": True} if emptied else {}))
+    if emptied:
+        return jsonify(ok=True, id=cid, field=None, emptied=True, reverted_to="waiting")
     return jsonify(ok=True, id=cid, field=field, reverted_to="env")
+
+
+# ── a ROW COPY: a catalog row's value another office gave this one (DGO-1330, C21) ──
+# A linked office's dgo-extend keeps a row its holder names for it (`DGO_SERVE_SECRETS=<office>=row:<id>`) through the
+# row's own route, /api/set with `copy_of`, as it keeps an instance copy: the value is the row's like any value saved
+# here (it wins over .env), and `_COPIES` says whose it is. A value this office set itself (a person, a mint) is never
+# replaced by a copy, a copy is removed only by the office it came from, and a person who saves the row makes it own.
+_COPIES = "__copies__"
+_OFFICE_ID = re.compile(r"[a-z0-9][a-z0-9_.\-]{0,62}")
+
+
+def _copy_of(store, cid):
+    """The office whose copy this vault's value of `cid` is, or "" when the value is this office's own (or absent)."""
+    mark = (store.get(_COPIES) or {}).get(cid)
+    return str(mark.get("office") or "") if isinstance(mark, dict) and cid in store else ""
+
+
+def _set_copy(store, cid, v, office):
+    """/api/set's copy branch, under the vault's lock: the row's value becomes `office`'s copy — only a catalog row
+    with an env of its own that may be revealed (no totp, no `reveal_to`, not the link plane's own token), and only
+    where this vault holds no value of its own for it."""
+    prov = catalog().get(cid)
+    if not prov or not prov.get("env") or prov.get("kind") == "totp" or _reveal_to(prov) or cid.startswith("dgo-link"):
+        return jsonify(error=f"{cid} is not a catalog row this office keeps a copy of", id=cid), 404
+    if cid in store and _copy_of(store, cid) != office:
+        return jsonify(error=f"{cid} here is this office's own value (or another office's copy) — kept as it is",
+                       id=cid, code="not_a_copy"), 409
+    changed = store.get(cid) != v
+    if changed:
+        store[cid] = v
+        store.setdefault(_COPIES, {})[cid] = {"office": office, "at": int(time.time())}
+        if cid in store.get("__minted__", []):
+            store["__minted__"] = [m for m in store["__minted__"] if m != cid]
+        vault_write(store)
+        _audit("edit", cid, copy_of=office)
+    return jsonify(ok=True, id=cid, source="db", copy_of=office, changed=changed)
+
+
+@app.get("/api/copies")
+def api_copies():
+    """The catalog rows whose value here is a copy another office gave: id, office, env and its rotate_warn — never a
+    value. What a linked office's pull sweeps (a copy no longer given goes), and what `dgo secrets take` reads before
+    it writes a copy into .env (scripts/env-secrets.py)."""
+    store, cat = vault_read(), catalog()
+    out = []
+    for cid, mark in sorted((store.get(_COPIES) or {}).items()):
+        office = _copy_of(store, cid)
+        if office:
+            prov = cat.get(cid) or {}
+            out.append({"id": cid, "office": office, "env": prov.get("env"), "at": mark.get("at"),
+                        **({"rotate_warn": prov["rotate_warn"]} if prov.get("rotate_warn") else {})})
+    return jsonify(copies=out)
+
+
+#: (fullmatch: `$` alone lets a trailing newline through; 255 holds the bridge's `browser-login-<host>-kept-<14>-n`)
+_CUSTOM_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,254}")
 
 
 @app.post("/api/add")
@@ -1156,12 +1998,31 @@ def api_add():
     cid, v = b.get("id"), b.get("value")
     if not cid or not v:
         return jsonify(error="id and value required"), 400
+    if not _CUSTOM_ID.fullmatch(str(cid)):
+        # an id is a path segment (/api/set/<id>) and the screen puts it inside its own script (`revealField('<id>')`):
+        # a quote or a space in one was script on the Secrets screen (the second reader of landing 2), as an
+        # instance id is held to its alphabet (_ID_CHARS)
+        return jsonify(error="מזהה: אותיות לטיניות, ספרות ו- . _ : - בלבד (למשל my-service-token)", id=None), 400
     if b.get("kind") == "totp":
         try:
             v = totp.canonical(v)                         # same rule as /api/set: validated, canonical
         except ValueError as e:
             return jsonify(error=f"not a usable TOTP secret: {e}", id=cid), 400
-    store = vault_read()
+    with _vault_lock:
+        store = vault_read()
+        if ((store.get("__custom__") or {}).get(cid) or {}).get("slot"):
+            # A SLOT's rules (its readers, its fixed address) are its row's declaration: rewriting the row here would
+            # drop them, and the person would then fill a slot any caller can read or point elsewhere (v04b-302, the
+            # second reader). A slot is filled in the screen and removed by a person; it is not re-made here.
+            return jsonify(error=f"{cid} is a slot in «סודות» — it is filled in the screen, not made again here",
+                           id=cid), 409
+        _add_custom(store, cid, v, b)
+        vault_write(store)
+    _flow("add", cid)
+    return jsonify(ok=True, id=cid, source="db", masked=mask(v))
+
+
+def _add_custom(store, cid, v, b):
     store[cid] = v
     store.setdefault("__custom__", {})[cid] = {"title": b.get("title", cid),
                                                "kind": b.get("kind", "text-secret"),
@@ -1179,9 +2040,6 @@ def api_add():
                                                "envs_extra": list(b.get("envs_extra") or []),
                                                "wizard": b.get("wizard") or "",
                                                "consumers": b.get("consumers", [])}
-    vault_write(store)
-    _flow("add", cid)
-    return jsonify(ok=True, id=cid, source="db", masked=mask(v))
 
 
 @app.post("/api/regenerate/<cid>")
@@ -1190,12 +2048,13 @@ def api_regenerate(cid):
     prov = catalog().get(cid)
     if not prov or "automint" not in prov:
         return jsonify(error="not an auto-mintable connection"), 400
-    store = vault_read()
-    store[cid] = generate(prov["automint"])
-    store.setdefault("__minted__", [])
-    if cid not in store["__minted__"]:
-        store["__minted__"] = sorted(set(store["__minted__"] + [cid]))
-    vault_write(store)
+    with _vault_lock:                       # a whole-vault rewrite (see _vault_lock)
+        store = vault_read()
+        store[cid] = generate(prov["automint"])
+        store.setdefault("__minted__", [])
+        if cid not in store["__minted__"]:
+            store["__minted__"] = sorted(set(store["__minted__"] + [cid]))
+        vault_write(store)
     _audit("rotate", cid)
     impact = prov.get("impact") or prov.get("consumers", [])
     return jsonify(ok=True, id=cid, source="minted", masked=mask(store[cid]),
@@ -1231,40 +2090,100 @@ def api_export_all():
     return jsonify(count=len(out), keys=sorted(out.keys()))
 
 
-def export_env(service, only=None, caller=None, req=None):
+def _slot_claims(service, store=None):
+    """The declared SLOTS whose readers include `service` (`reveal_to`, fixed at declaration from the apps' own
+    `slot:<protocol>` declarations, v04b-305) — the slot's half of "a service is granted what is declared for it": a
+    slot is declared at runtime, by an agent, so it is in no app.json, and the request that declared it named no reader."""
+    store = store if store is not None else vault_read()
+    return [{"id": cid, "required": False, "slot": True}
+            for cid, meta in sorted((store.get("__custom__") or {}).items())
+            if isinstance(meta, dict) and meta.get("slot") and service in (meta.get("reveal_to") or [])]
+
+
+def declared_for(service):
+    """What a service may be granted: its own app.json `connections[]`, and a slot that names it (v04b-305) — only when
+    THIS request names that slot and only to a caller the slot may be revealed to. So a lease that names nothing, a
+    token (it names one `connection`, never `connections`) and an unverified caller are refused the slot by name, in the
+    grant log, instead of being logged as granted while nothing was handed out (the second reader of landing 2)."""
+    named = set(_named_in_request())
+    claims = [c for c in _slot_claims(service) if c["id"] in named] if named else []   # nothing named: no vault read
+    if claims:
+        custom, ident = custom_catalog(vault_read()), broker.caller()
+        claims = [c for c in claims if _may_have(custom.get(c["id"]) or {"reveal_to": ["(no reader)"]}, ident, request)]
+    return list(service_requires(service)) + claims
+
+
+def _named_in_request():
+    """The ids this request NAMED (`connections:[…]` of a lease) — a slot is handed out only when it is named, never
+    in a whole-service answer (a boot injector's, a lease that names nothing): a slot's password is leased at the
+    moment of typing, for that sign-in, and never sits in a container's environment."""
+    try:
+        if request.path != "/api/broker/lease":     # only a LEASE names slots: a token's body never does
+            return []
+        body = request.get_json(silent=True)
+    except RuntimeError:                    # outside a request (a direct call): nothing was named
+        return []
+    named = body.get("connections") if isinstance(body, dict) else None   # a list or a string body names nothing
+    return [str(c) for c in named] if isinstance(named, list) else []
+
+
+def export_env(service, only=None, caller=None, req=None, named=None):
     """{ENV_KEY: value} for the connections `service` declares — the resolve chain, narrowed.
 
     `only` is the broker's authorization result: the subset of the service's declared connections
     this particular call may have. Passing None means "everything it declares", which is what the
     boot-time injector asks for. Nothing outside the declaration can be produced here even when
-    `only` names it, because the loop iterates the MANIFEST, not the request."""
+    `only` names it, because the loop iterates the MANIFEST, not the request — and a declared slot
+    (v04b-305) only when the request `named` it."""
     cat, store = catalog(), vault_read()
-    out = {}
-    for r in service_requires(service):
+    custom = custom_catalog(store)
+    out, used = {}, []
+    rows = list(service_requires(service)) + [c for c in _slot_claims(service, store) if c["id"] in set(named or [])]
+    for r in rows:
         if only is not None and r["id"] not in only:
             continue
-        prov = cat.get(r["id"])
+        prov = cat.get(r["id"]) or (custom.get(r["id"]) if r.get("slot") else None)
         if not prov or prov.get("kind") == "totp":
             continue        # a totp secret never leaves the plane — GET /api/totp/<id> mints the code
         if not _may_have(prov, caller, req):
             continue        # a `reveal_to` secret goes only to a verified caller it names (DGO-1825), by every path
         prod = {}                                   # what this ONE connection produces (env -> value)
-        _, val = resolve(r["id"], prov, store)
+        _, val = ("db", store.get(r["id"])) if r.get("slot") else resolve(r["id"], prov, store)
         if val and prov.get("env"):
             prod[prov["env"]] = val
         # companion keys (e.g. LOCALMAIL_PW, GMAIL_IMAP_USER): DB override "<id>:<KEY>" wins, else .env
         for k in prov.get("envs_extra", []) or []:
-            # a value the provider fixes is that value in a lease too (DGO-1825: one truth for a login's address)
-            v = _fixed(prov).get(k) or store.get(f"{r['id']}:{k}") or os.environ.get(k)
+            # a value the provider fixes is that value in a lease too (DGO-1825: one truth for a login's address);
+            # a slot's values are the person's alone — never a same-named variable of this container's .env
+            v = _fixed(prov).get(k) or store.get(f"{r['id']}:{k}") or (None if r.get("slot") else os.environ.get(k))
             if v:
                 prod[k] = v
         out.update(prod)
+        if r.get("slot") and prov.get("env") in prod:      # a USE is its password handed out, not its fixed address
+            used.append(r["id"])
         # per-consumer aliases: a service that reads a DIFFERENT env name for the same secret
         # declares `as: {CANONICAL_ENV: SERVICE_ENV}` in its manifest, and we also emit it there.
         for src, tgt in (r.get("as") or {}).items():
             if src in prod:
                 out[tgt] = prod[src]
+    if used:
+        _slots_used(used, service)
     return out
+
+
+def _slots_used(ids, service):
+    """The person sees every use of a slot (v04b-308): when, and by which service, it was last handed out — on its row
+    («שימש את <service>, <time>») and as `slot.used` on the flow. Never a value; the grant log keeps every lease too."""
+    now = int(time.time())
+    with _vault_lock:
+        store = vault_read()
+        for cid in ids:
+            meta = (store.get("__custom__") or {}).get(cid) or {}
+            if meta.get("slot"):
+                meta["slot"] = {**meta["slot"], "last_used": now, "last_used_by": str(service)[:64]}
+        vault_write(store)
+    for cid in ids:
+        _audit("slot-used", cid)
 
 
 @app.get("/api/export/<service>")
@@ -1326,12 +2245,13 @@ def api_disconnect(cid):
     if not prov:
         return jsonify(error="unknown connection"), 404
     kind = prov.get("kind")
-    store = vault_read()
     if kind == "qr-session":
         st, _, _ = _wa_request("/api/bot/disconnect", method="POST")
         return jsonify(ok=st in (200, 204), id=cid, action="whatsapp-logout", bot_status=st)
-    store.pop(cid, None)                       # oauth token or user override both live under cid
-    vault_write(store)
+    with _vault_lock:                       # a whole-vault rewrite (see _vault_lock)
+        store = vault_read()
+        store.pop(cid, None)                   # oauth token or user override both live under cid
+        vault_write(store)
     _flow("disconnect", cid)
     return jsonify(ok=True, id=cid, action=("revoke-grant" if kind == "oauth-grant" else "clear-override"),
                    reverted_to="needs_action" if kind == "oauth-grant" else "env")
@@ -1349,11 +2269,12 @@ def api_features():
 @app.post("/api/features/<service>")
 def api_feature_toggle(service):
     enabled = bool((request.get_json(force=True) or {}).get("enabled", True))
-    store = vault_read()
-    dis = set(store.get("__disabled__", []))
-    dis.discard(service) if enabled else dis.add(service)
-    store["__disabled__"] = sorted(dis)
-    vault_write(store)
+    with _vault_lock:                       # a whole-vault rewrite (see _vault_lock)
+        store = vault_read()
+        dis = set(store.get("__disabled__", []))
+        dis.discard(service) if enabled else dis.add(service)
+        store["__disabled__"] = sorted(dis)
+        vault_write(store)
     return jsonify(ok=True, service=service, enabled=enabled)
 
 
@@ -1374,8 +2295,11 @@ _ID_CHARS = set(string.ascii_lowercase + string.digits + "_.-")
 # secret-update path, which is the one that races in practice: drive and mail can renew the same
 # Google token at the same moment. Flask serves this app in ONE process (app.run, threaded), so a
 # process-local lock is sufficient here — it would NOT be under multiple workers, and it does not
-# guard the other writers (create/delete/_audit/features), which stay as they were.
-_vault_lock = threading.Lock()
+# guard the other writers (create/delete/features), which stay as they were.
+# REENTRANT since v04b-302 (DGO-2413): `_audit` takes it too — every reveal rewrites the whole vault for its audit
+# line, and from outside the lock that rewrite could put back a store without a password a person had just typed
+# into a slot (/api/set, the second reader) — and a locked writer that calls `_audit` must not deadlock on itself.
+_vault_lock = threading.RLock()
 
 
 def _rekey_at_start():
@@ -1426,18 +2350,19 @@ def create_instance(protocol, label, secret, account_hint=None, status="ok", iid
     moves on every restart, so every stale copy reads as an ordinary, deletable account. The caller
     proposes the id; this plane is free to refuse it, and does when it is taken or malformed.
     """
-    store = vault_read()
-    if iid:
-        if set(str(iid)) - _ID_CHARS:
-            raise ValueError("instance id must be lowercase [a-z0-9_.-]")
-        if iid in _instances(store):
-            raise ValueError(f"instance {iid} already exists")
-    else:
-        iid = f"{protocol}-{secrets.token_hex(4)}"
-    store.setdefault(_INSTANCES, {})[iid] = {
-        "protocol": protocol, "label": label or protocol, "account_hint": account_hint,
-        "status": status, "created_at": int(time.time()), "secret": secret or {}}
-    vault_write(store)
+    with _vault_lock:                       # a whole-vault rewrite (see _vault_lock)
+        store = vault_read()
+        if iid:
+            if set(str(iid)) - _ID_CHARS:
+                raise ValueError("instance id must be lowercase [a-z0-9_.-]")
+            if iid in _instances(store):
+                raise ValueError(f"instance {iid} already exists")
+        else:
+            iid = f"{protocol}-{secrets.token_hex(4)}"
+        store.setdefault(_INSTANCES, {})[iid] = {
+            "protocol": protocol, "label": label or protocol, "account_hint": account_hint,
+            "status": status, "created_at": int(time.time()), "secret": secret or {}}
+        vault_write(store)
     _audit("instance-create", iid, protocol=protocol)
     return iid
 
@@ -1479,11 +2404,12 @@ def api_instance_add():
 
 @app.delete("/api/instances/<iid>")
 def api_instance_del(iid):
-    store = vault_read()
-    if iid not in _instances(store):
-        return jsonify(error="unknown instance"), 404
-    del store[_INSTANCES][iid]
-    vault_write(store)
+    with _vault_lock:                       # a whole-vault rewrite (see _vault_lock)
+        store = vault_read()
+        if iid not in _instances(store):
+            return jsonify(error="unknown instance"), 404
+        del store[_INSTANCES][iid]
+        vault_write(store)
     _audit("instance-delete", iid)
     return jsonify(ok=True)
 
@@ -1492,7 +2418,7 @@ def api_instance_del(iid):
 #: or another office's link door. An instance's secret is for this office's own services, which call
 #: `connections:8990` directly and send none of them; a relayed caller is a browser or another office, and
 #: before this gate a linked office (mapped to akadmin) read and wrote every secret in the vault (hos-001,
-#: ai/context/dgo-herd-os.md §3).
+#: context/private/docs/dgo-herd-os.md §3).
 _RELAYED_BY = ("X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip", "X-authentik-username",
                "X-DGO-Office", "X-Dgo-Identity", "X-DGO-From")
 
@@ -1709,7 +2635,7 @@ def api_vault_wipe():
         aside = f"{VAULT_PATH}.unreadable-{int(time.time())}"
         os.replace(VAULT_PATH, aside)
         before = {}
-    reserved = {"__audit__", "__minted__", "__custom__", "instances"}
+    reserved = {"__audit__", "__minted__", "__custom__", "__prefs__", "instances"}
     counts = {
         "overrides": sum(1 for k in before if k not in reserved),
         "instances": len(before.get("instances") or {}),
@@ -1834,7 +2760,8 @@ def oauth_callback():
     if not proto:
         # the provider-wide grant is the provider's value; a protocol grant is narrower (one protocol, maybe
         # read-only) and would pass for the full grant there and in /oauth/<id>/reinject: its one home is its account
-        store = vault_read(); store[prov["id"]] = json.dumps(tok); vault_write(store)   # grant now owned by connections
+        with _vault_lock:                   # a whole-vault rewrite (see _vault_lock)
+            store = vault_read(); store[prov["id"]] = json.dumps(tok); vault_write(store)   # grant now owned by connections
     if as_instance:
         made = instances_from_grant(prov, tok, [proto] if proto else None)
         if not made:
@@ -2171,7 +3098,14 @@ def inject_into_n8n(prov, tok):
         # request 401s and the grant silently injects into 0 credentials. CI never hit this
         # because CI runs N8N_SECURE_COOKIE=false.
         cookie = "; ".join(c.split(";", 1)[0] for c in (r.headers.get_all("Set-Cookie") or []))
-    except Exception:
+    except urllib.error.HTTPError as e:
+        # n8n ANSWERED, with a refusal — what it said is why the grant reaches no credential (G66: it was dropped)
+        print(f"[connections] n8n refused the owner sign-in for the grant's injection: HTTP {e.code} {_said(e)}",
+              flush=True)
+        return 0
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+        print(f"[connections] n8n did not answer the owner sign-in for the grant's injection: {type(e).__name__}",
+              flush=True)
         return 0
     if not cookie:
         return 0
@@ -2187,9 +3121,23 @@ def inject_into_n8n(prov, tok):
             op.open(urllib.request.Request(base + f"/rest/credentials/{cred_id}", method="PATCH",
                     data=json.dumps(payload).encode(), headers=hdrs), timeout=10)
             n += 1
-        except Exception:
-            pass
+        except urllib.error.HTTPError as e:
+            print(f"[connections] n8n refused the grant for credential {cred_id}: HTTP {e.code} {_said(e)}", flush=True)
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError, AttributeError, TypeError) as e:
+            # AttributeError/TypeError: an answer that is not the {data: {…}} object n8n sends — skipped, as before
+            print(f"[connections] credential {cred_id} was not reached for the grant: {type(e).__name__}", flush=True)
     return n
+
+
+def _said(e):
+    """What an HTTP refusal says, in one short line: its JSON `message` — never the whole body, which can quote what
+    was sent (a token, here)."""
+    try:
+        body = json.loads(e.read().decode("utf-8", "replace") or "{}")
+    except (OSError, ValueError, http.client.HTTPException):      # a cut body (IncompleteRead) says nothing either
+        return "(no readable answer)"
+    msg = body.get("message") if isinstance(body, dict) else None
+    return f"«{str(msg)[:120]}»" if msg else "(no message)"
 
 
 @app.get("/oauth/<cid>/reinject")
@@ -2215,8 +3163,9 @@ def oauth_reinject(cid):
 # stays owned by this file and the import graph stays one-way.
 # …and every value the broker hands out (a lease, a token's redeem) is asked with THIS request's caller, so a
 # `reveal_to` secret reaches only a verified caller it names, by every path (DGO-1825)
-broker.register(app, declared_for=service_requires,
-                export_env=lambda service, only=None: export_env(service, only, caller=broker.caller(), req=request))
+broker.register(app, declared_for=declared_for,
+                export_env=lambda service, only=None: export_env(service, only, caller=broker.caller(), req=request,
+                                                                 named=_named_in_request()))
 
 
 PAGE = open(os.path.join(ROOT, "ui.html")).read() if os.path.exists(os.path.join(ROOT, "ui.html")) else ""

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bbox mail test — run the mail app's E2E suite (the Mail Label Engine / organizer).
+"""dgo mail test — run the mail app's E2E suite (the Mail Label Engine / organizer).
 
 Moved here from the INDOX battery (owner decision 2026-08-06): the suite's one persistent red —
 the label-registry split between `public.tag_rules` and mailapi `/organizer/settings`
@@ -11,7 +11,7 @@ Blueprint: apps/mail/blueprint/n8n/mailOrgTest00001.workflow.ts.
 What this suite uniquely proves: labelling of UNLABELLED mail. Every INDOX gmail lane injects
 mail that already carries its to_sync label, so a totally broken label engine would leave those
 green — this is the only lane that catches a labelling outage. The INDOX-side half of the story
-(documents from labelled mail arrive in INDOX) stays in `bbox indox test` via sync_sources'
+(documents from labelled mail arrive in INDOX) stays in `dgo indox test` via sync_sources'
 gmail-doc/gmail-bs/gmail-link and proc-gmail-* lanes.
 
 Mechanics are the proven ones from apps/indox/hooks/test.py, scoped to one suite: REST login →
@@ -22,6 +22,8 @@ never reaches into another app (G9); the ~80 shared lines are the cost of the bo
 import sys, os, json, time, subprocess, urllib.request, urllib.error
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import n8n_db  # noqa: E402 — where n8n's database is: its own Postgres, or the platform's sql (DGO-2542)
 SUITE_ID, BUDGET_S = "mailOrgTest00001", 360
 BASE, HOST_HDR = os.environ.get("INDOX_TEST_BASE", ""), os.environ.get("INDOX_TEST_HOST", "")
 
@@ -192,7 +194,7 @@ def test_mail_connection():
     mailapi now refuses a canonical op that names no connection. Before that guard, this suite's
     `append`/`search`/`listLabels` calls carried no `connection_id` and resolved to
     `/data/active.json` — the CLIENT's real Gmail — which is how two `mailorg_*` fixture messages
-    (and 146 sync-v3 ones from the INDOX battery) landed in person52@example.com.
+    (and 146 sync-v3 ones from the INDOX battery) landed in person27@example.com.
 
     A non-local id is REFUSED rather than used: seeding unlabelled fixture mail into a real account
     is the incident this closes. Returns "" if the engine is unreachable, so the suite fails loudly
@@ -221,7 +223,7 @@ def test_mail_connection():
 
 def fetch_summary(eid):
     dn = env("DEPLOYMENT_NAME", "owner-laptop")
-    o = subprocess.run(["docker", "exec", f"n8n-postgres-{dn}", "psql", "-U",
+    o = subprocess.run(["docker", "exec", n8n_db.container(dn, ROOT), "psql", *n8n_db.HOST, "-U",
                         env("POSTGRES_USER", "example"), "-d", "n8n", "-t", "-A", "-c",
                         f'SELECT data FROM execution_data WHERE "executionId"={int(eid)};'],
                        capture_output=True)

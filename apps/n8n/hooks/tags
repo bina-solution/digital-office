@@ -3,9 +3,9 @@ set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 # n8n-tags — who OWNS each workflow on this instance: `app:<app id>`, the tag a pull routes by.
 #
-#     bbox n8n tags                 status: per owner, how many workflows and how many already tagged
-#     bbox n8n tags seed            write the missing tags (backup of both tag tables first)
-#     bbox n8n tags seed --dry-run  say exactly what it would write, and write nothing
+#     dgo n8n tags                 status: per owner, how many workflows and how many already tagged
+#     dgo n8n tags seed            write the missing tags (backup of both tag tables first)
+#     dgo n8n tags seed --dry-run  say exactly what it would write, and write nothing
 #
 # WHY. `apps/n8n/hooks/pull:87` routes every exported workflow to its owner BY TAG `app:<app id>`
 # (owner, 2026-08-16), cut to tag_entity's varchar(24). Workflows with no tag fall back to "which
@@ -34,15 +34,15 @@ BACKUP_DIR="${REPO_ROOT}/ci-artifacts"
 
 VERB="${1:-status}"; shift || true
 DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1
-case "${VERB}" in status|seed) ;; *) echo "usage: bbox n8n tags [status|seed [--dry-run]]" >&2; exit 2 ;; esac
+case "${VERB}" in status|seed) ;; *) echo "usage: dgo n8n tags [status|seed [--dry-run]]" >&2; exit 2 ;; esac
 
-running "${N8N}" || { echo "${cr}n8n not running${c0} (${N8N}) — 'bbox run'"; exit 1; }
+running "${N8N}" || { echo "${cr}n8n not running${c0} (${N8N}) — 'dgo run'"; exit 1; }
 LIVE="$(pgq 'select count(*) from workflow_entity;')"; LIVE="${LIVE:-0}"
 [ "${LIVE}" -gt 0 ] || { echo "${cr}REFUSING${c0}: the instance has 0 workflows — nothing to tag."; exit 1; }
 
 # A write that fails must SAY so: pgq swallows stderr, so the seed path uses its own wrapper.
 pgw() { docker exec -i -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG}" \
-          psql -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -v ON_ERROR_STOP=1 -qtA -c "$1"; }
+          psql -h 127.0.0.1 -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -v ON_ERROR_STOP=1 -qtA -c "$1"; }
 
 # The map the PULL routes by: enabled apps and their blueprint dirs (platform/manager/reconcile.py).
 # The tag a pull routes by = the app whose blueprint dir holds the file. Not "the apps this office
@@ -98,7 +98,7 @@ if [ "${VERB}" = "status" ]; then
   echo "  NO declared owner      ${UNOWNED_N}"
   [ "${DRIFT_N}" -gt 0 ] && echo "  TAG DRIFT (the pull would route them wrong)  ${DRIFT_N}:$(printf '%s' "${DRIFT}" | tr ' ' '\n' | sed '/^$/d' | head -5 | sed 's/^/    /')"
   if [ "${#PLAN[@]}" -gt 0 ]; then
-    echo "  would be written by 'bbox n8n tags seed':"
+    echo "  would be written by 'dgo n8n tags seed':"
     for t in $(printf '%s\n' "${!PLAN[@]}" | sort); do
       printf '    %-26s %s\n' "${t}" "$(printf '%s\n' "${PLAN[$t]}" | grep -c . || true)"
     done
@@ -117,7 +117,7 @@ fi
 mkdir -p "${BACKUP_DIR}"
 TS="$(date -u +%Y%m%d-%H%M%S)"
 BACKUP="${BACKUP_DIR}/n8n-tags-backup-${TS}.sql"
-if ! docker exec -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG}" pg_dump -U "$(read_env POSTGRES_USER)" \
+if ! docker exec -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG}" pg_dump -h 127.0.0.1 -U "$(read_env POSTGRES_USER)" \
        -d "$(read_env POSTGRES_DB)" -t tag_entity -t workflows_tags > "${BACKUP}" 2>/dev/null; then
   echo "${cr}backup failed${c0} (${BACKUP}) — writing nothing." >&2; exit 1
 fi

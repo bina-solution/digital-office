@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: review-queue [N] [category] — what still waits for a reviewer:  ./bbox newsflow review-queue 30
+#: review-queue [N] [category] — what still waits for a reviewer:  ./dgo newsflow review-queue 30
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 n="${1:-30}"; cat="${2:-}"

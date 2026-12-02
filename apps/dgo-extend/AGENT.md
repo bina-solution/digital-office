@@ -1,4 +1,4 @@
-# Operating `dgo-extend` — הרחבת הלשכה (`bbox dgo`)
+# Operating `dgo-extend` — הרחבת הלשכה (`dgo link`)
 
 Other digital offices, linked to this one. Two kinds (`GET /api/link` → `items[].kind`):
 
@@ -17,7 +17,7 @@ office that declares a private address of its own — a public office listens an
 - **What it shows of others**: every 60 s the app pulls each peer's catalog and declares it as the
   `remote:` block of `platform.state.yaml`; tiles are
   `<alias>.<office>`, a gained or changed app is applied by itself, and a peer that did not answer
-  keeps its last catalog marked as not answering. `./bbox dgo project --check` says if it is current.
+  keeps its last catalog marked as not answering. `./dgo link project --check` says if it is current.
 - **Is it up** — one answer per office, `GET /api/link` → `items[].verdict`: `{ok, hop, why}`.
   `hop` is `tunnel` (no catalog and no handshake — or nothing measured: unmeasured is NOT "alive"),
   `office` (silent behind a MEASURED handshake), `door` (this pair's door is not listening HERE) or
@@ -25,11 +25,11 @@ office that declares a private address of its own — a public office listens an
   `delivery` and `state_error` sit beside it. The console marks that office's tiles from this verdict.
 
 ```bash
-./bbox dgo                       # this office and its linked offices
-./bbox dgo link status           # per pair: tunnel, handshake, door, catalog
-./bbox dgo link up|down <office> # DECLARED offices; a paired one is unpaired on its own screen
-./bbox dgo identity fingerprint  # who this office is (stable; in the backup)
-./bbox remote <office> <alias> [path]  # that app's doors; with a path, one authenticated call
+./dgo link                       # this office and its linked offices
+./dgo link status           # per pair: tunnel, handshake, door, catalog
+./dgo link up|down <office> # DECLARED offices; a paired one is unpaired on its own screen
+./dgo link identity fingerprint  # who this office is (stable; in the backup)
+./dgo remote <office> <alias> [path]  # that app's doors; with a path, one authenticated call
 curl -s http://dgo-extend:8983/api/link | jq '.items[] | {office, kind, state, verdict}'
 ```
 
@@ -52,12 +52,12 @@ curl -s http://dgo-extend:8983/api/office/<id>/run # step states + log
 - **env** — an existing `.env` is only EXTENDED; its secrets are never regenerated.
 - **state** — the declaration is the WHOLE app set of that office: anything it does not name is
   switched off.
-- **run** — `./bbox run`, detached; its log is read for docker-level failures.
+- **run** — `./dgo run`, detached; its log is read for docker-level failures.
 - **health** — running vs declared commit, container health, `console.<domain>`; a host that gives no
   answer says which.
 
 ## Traps
-- How a link dies and comes back (each mode, its detector, its repair): ai/context/dgo-link-lifetime.md.
+- How a link dies and returns (each mode, detector, repair): context/private/docs/dgo-link-lifetime.md.
 - **A dead link is one of two facts, and it heals itself in both.** Either this office's own source
   port was blackholed by a home NAT/router — `wg` counts the initiations as sent and the far side
   captures none (measured twice, on 51820 and 51832) — or the peer's ADDRESS moved: a
@@ -71,12 +71,12 @@ curl -s http://dgo-extend:8983/api/office/<id>/run # step states + log
   the tunnel uses. `POST /api/link/heal` and `/api/link/find {"office": …}` are the
   deliberate forms — and **neither runs for a pair this office cannot dial at all** (a home `/24` it
   is not on is not a network to probe; 2026-10-12: 8½ min, no peer): that verdict is `pair`.
-- `./bbox dgo test <n>` (n ≥ 1) runs REAL link verbs on the live office. Read the phase file first.
+- `./dgo link test <n>` (n ≥ 1) runs REAL link verbs on the live office. Read the phase file first.
 - A tunnel endpoint written as a NAME is resolved at render time; a name with no DNS record refuses
   the render, with the record to add.
 - The commit of a declared office must be **pushed** — its machine fetches it from the repo.
   `/api/context` → `home.pushed`.
 - A small remote runs only what its declaration names: its app set is a decision.
-- An image that cannot be pulled there stops `bbox run` mid-stack; `run` reports it.
+- An image that cannot be pulled there stops `dgo run` mid-stack; `run` reports it.
 - Deleting a declaration never touches the machine, its files or its volumes.
 - `placement:` (token doors) is retired; new work uses `serve:` + the catalog.

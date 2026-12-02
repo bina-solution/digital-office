@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 #: re-drive sync items from OUR rows (RESET op) — no folder moves, no label edits
-# bbox indox sync reset — re-queue sync items by flipping their sync_item rows back to
+# dgo indox sync reset — re-queue sync items by flipping their sync_item rows back to
 # `discovered` (attempts/backoff/error cleared) and dropping the pipe's search cursor, so the
 # next sync pass takes them again FROM THE ROWS. Nothing is moved at the source: where a file or
 # message sits is a user-visible mark, not sync state (owner rule, 2026-09-02).
 #
-#   bbox indox sync reset                    # every pipe of the tenant
-#   bbox indox sync reset --sync-name=X      # one pipe (drive-bs | gmail-doc | ...)
-#   bbox indox sync reset --purge            # DELETE the rows instead of flipping them
+#   dgo indox sync reset                    # every pipe of the tenant
+#   dgo indox sync reset --sync-name=X      # one pipe (drive-bs | gmail-doc | ...)
+#   dgo indox sync reset --purge            # DELETE the rows instead of flipping them
 #                                            # (test teardown only — history is lost)
-#   bbox indox sync reset --instance=<id>    # tenant (else the sole production tenant resolves)
+#   dgo indox sync reset --instance=<id>    # tenant (else the sole production tenant resolves)
 #
 # The op is the Sync Item API's RESET (syncLedgerApi01, the only writer of sync_ledger); this
 # hook never touches the table itself. The workflow is self-contained (no executeWorkflow
@@ -42,4 +42,4 @@ else
 fi
 echo "[sync-reset] tenant=${INST} scope=${SYNC:-ALL} purge=${PURGE}"
 bash "${SCRIPT_DIR}/trigger-wf" syncLedgerApi01 "${PAYLOAD}"
-echo "[sync-reset] queued — rows return to 'discovered' (or are purged); the next sync pass takes them. Check 'bbox indox sync state'."
+echo "[sync-reset] queued — rows return to 'discovered' (or are purged); the next sync pass takes them. Check 'dgo indox sync state'."

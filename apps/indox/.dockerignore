@@ -1,9 +1,9 @@
 # The Dockerfile only ever COPYs app/ (and app/webapp/ for the frontend build stage) — everything
 # else here is platform orchestration (hooks/, docker-compose.yml, app.json), runtime-mounted data
 # (blueprint/demo-docs, storage — both bind-mounted, never baked in), or local scratch (ci-artifacts).
-# Without this file `bbox run --build` had to walk all 148M/thousands of files under apps/indox/ on
+# Without this file `dgo run --build` had to walk all 148M/thousands of files under apps/indox/ on
 # every invocation just to find the ~450K actually relevant to app/ — the dominant cost of adding
-# `--build` to bbox run (see bbox's own comment on that flag).
+# `--build` to dgo run (see bbox's own comment on that flag).
 *
 !app/
 !app/**

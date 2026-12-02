@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// liveUsers is the users file as it stands NOW (review finding F4, .claude/needs-azaria.md §2): it is
+// liveUsers is the users file as it stands NOW (review finding F4, context/private/agents/needs-azaria.md §2): it is
 // re-read when it changes, checked at most once a second, so a line the credential plane removes ends
 // that person's sessions within a second, and an owner whose password first-run setup just wrote can
 // sign in without a restart.

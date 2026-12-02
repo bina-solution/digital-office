@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DGO Is All You Need</title>
+<meta name="description" content="Declare each operation of an app once; compile it into a screen, a command line, an API, an event stream and the agent's instructions; fold every machine a business owns into one office. BINA Solutions, 2026.">
+<link rel="canonical" href="https://digital-office.co.il/paper/">
+<meta name="citation_title" content="DGO Is All You Need: One Declaration, Four Channels, Every Machine">
+<meta name="citation_author" content="BINA Solutions">
+<meta name="citation_publication_date" content="2026/11/19">
+<meta name="citation_technical_report_institution" content="BINA Solutions">
+<meta name="citation_technical_report_number" content="DGO-TR-2026-02">
+<meta name="citation_pdf_url" content="https://digital-office.co.il/paper/dgo-is-all-you-need.pdf">
+<meta name="citation_abstract_html_url" content="https://digital-office.co.il/paper/">
+<meta name="citation_language" content="en">
+<meta name="citation_keywords" content="human-computer interaction; agent-computer interface; AI agents; declarative configuration; self-hosting; multi-machine systems">
+<meta property="og:type" content="article">
+<meta property="og:title" content="DGO Is All You Need: One Declaration, Four Channels, Every Machine">
+<meta property="og:description" content="Declare once; four channels; every machine you own. An office operating system for people and AI agents.">
+<meta property="og:url" content="https://digital-office.co.il/paper/">
+<meta property="og:image" content="https://digital-office.co.il/paper/fig-console-folded.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Hebrew:wght@400;600&display=block" rel="stylesheet">
+<style>
+:root{--ink:#1f2a17;--muted:#6a7068;--line:#dcdfde;--olive:#56693f;--olive-d:#475734;--olive-soft:#e7eae4;--lime:#a9b84c;--lime-d:#69732e;--lime-soft:#f3f5e6;--plum:#5b3349;--plum-soft:#e8e2e6;--paper:#ffffff}
+@page{size:A4;margin:19mm 18mm 20mm 18mm;
+  @top-left{content:"DGO Is All You Need · DGO-TR-2026-02";font:500 7.6pt Inter,sans-serif;color:#6a7068}
+  @top-right{content:"BINA Solutions · November 2026";font:500 7.6pt Inter,sans-serif;color:#6a7068}
+  @bottom-center{content:counter(page);font:500 8pt Inter,sans-serif;color:#6a7068}}
+@page:first{@top-left{content:none}@top-right{content:none}}
+*{box-sizing:border-box}
+html{background:var(--paper)}
+body{margin:0;font-family:"Source Serif 4",Georgia,serif;font-size:10.3pt;line-height:1.46;color:var(--ink);text-align:justify;hyphens:auto;-webkit-hyphens:auto}
+p{margin:0 0 .55em}
+.he{font-family:"Noto Sans Hebrew",sans-serif;direction:rtl;unicode-bidi:isolate;font-size:.94em}
+code,.mono{font-family:"JetBrains Mono",monospace;font-size:.82em;background:#f4f5f2;padding:0 .18em;border-radius:2px;text-align:left;hyphens:none}
+a{color:var(--olive-d);text-decoration:none}
+/* title block */
+.kicker{font:600 8pt Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--lime-d);margin:2mm 0 3mm;text-align:left}
+.titlerow{display:flex;gap:5mm;align-items:flex-start}
+.titlerow svg{flex:0 0 17mm;height:17mm}
+h1{font:700 21pt/1.12 "Source Serif 4",serif;margin:0 0 2.5mm;text-align:left;color:var(--ink)}
+.subtitle{font:400 12.4pt/1.3 "Source Serif 4",serif;color:var(--olive-d);margin:0 0 4mm;text-align:left}
+.authors{font:500 9.4pt/1.45 Inter,sans-serif;color:var(--ink);text-align:left;margin-bottom:1mm}
+.affil{font:400 8.4pt/1.45 Inter,sans-serif;color:var(--muted);text-align:left}
+.bar{height:2.2px;background:linear-gradient(90deg,var(--olive-d),var(--lime));margin:5mm 0 4mm;border-radius:2px}
+.abstract{background:var(--olive-soft);border-left:3px solid var(--olive-d);padding:3.5mm 5mm 3mm;margin:0 0 4mm;font-size:9.7pt}
+.abstract h4{font:700 8pt Inter,sans-serif;letter-spacing:.12em;text-transform:uppercase;margin:0 0 1.5mm;color:var(--olive-d)}
+.keywords{font:400 8.4pt/1.4 Inter,sans-serif;color:var(--muted);text-align:left;margin-bottom:3mm}
+.keywords b{color:var(--ink);font-weight:600}
+/* headings */
+h2{font:700 13.2pt/1.25 "Source Serif 4",serif;color:var(--olive-d);margin:6mm 0 2mm;break-after:avoid;text-align:left}
+h3{font:600 10.8pt/1.3 "Source Serif 4",serif;color:var(--ink);margin:4mm 0 1.4mm;break-after:avoid;text-align:left}
+h2 .n,h3 .n{color:var(--lime-d);margin-right:2mm;font-family:Inter,sans-serif;font-weight:600;font-size:.86em}
+/* figures and tables */
+figure{margin:4mm 0;break-inside:avoid;text-align:center}
+figure svg{width:100%;height:auto;display:block}
+figcaption{font:400 8.5pt/1.42 Inter,sans-serif;color:#3d4536;text-align:left;margin-top:2mm}
+figcaption b{color:var(--olive-d)}
+table{border-collapse:collapse;width:100%;font:400 8.5pt/1.35 Inter,sans-serif;margin:2mm 0 1mm;text-align:left;break-inside:avoid}
+th{background:var(--olive-d);color:#f3f5f7;font-weight:600;padding:1.4mm 1.8mm;vertical-align:bottom}
+td{padding:1.15mm 1.8mm;border-bottom:1px solid var(--line);vertical-align:top}
+tr:nth-child(even) td{background:#f9faf8}
+td.c,th.c{text-align:center}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+.tcap{font:400 8.5pt/1.42 Inter,sans-serif;color:#3d4536;margin:4mm 0 1mm;text-align:left;break-after:avoid}
+.tcap b{color:var(--olive-d)}
+.quote{background:var(--plum-soft);border-left:3px solid var(--plum);padding:2.2mm 4mm;margin:2.5mm 0 3mm;font-style:italic;break-inside:avoid}
+.quote .src{display:block;font:normal 400 7.8pt Inter,sans-serif;color:#5b3349;margin-top:1mm}
+.box{border:1px solid var(--olive-line,#bfc6b6);border-radius:3px;padding:2.5mm 4mm;margin:3mm 0;background:var(--lime-soft);break-inside:avoid}
+.box h4{font:700 8.2pt Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--lime-d);margin:0 0 1mm}
+ol.contrib,ul.tight{margin:.2em 0 .7em;padding-left:5.5mm}
+ol.contrib li,ul.tight li{margin:.15em 0}
+.eq{font-family:"Source Serif 4",serif;font-style:italic;text-align:center;margin:2.5mm 0;font-size:10.6pt}
+.small{font-size:8.8pt}
+.refs{font-size:8.3pt;line-height:1.38;text-align:left}
+.refs p{margin:0 0 1.15mm;padding-left:12mm;text-indent:-12mm}
+.refs .k{font:600 7.9pt Inter,sans-serif;color:var(--olive-d);display:inline-block;width:12mm;text-indent:0}
+.appx p{margin-bottom:1.6mm;text-align:left}
+.appx .he{display:block;text-align:right;margin:.4mm 0 .3mm}
+.appx .d{font:600 7.8pt Inter,sans-serif;color:var(--lime-d);letter-spacing:.04em}
+.appx .s{font:400 7.6pt Inter,sans-serif;color:var(--muted)}
+.pb{break-before:page}
+.note{font:400 7.9pt/1.4 Inter,sans-serif;color:var(--muted);text-align:left}
+</style>
+<style>
+h1{font-size:26pt!important}
+@media screen{body{max-width:820px;margin:0 auto;padding:28px 22px 60px}.dl{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 4mm}.dl a{font:600 9pt Inter,sans-serif;background:var(--olive-d);color:#f3f5f7;padding:6px 12px;border-radius:6px}}
+@media print{.dl{display:none}}
+.thesis{font:600 12pt/1.42 "Source Serif 4",serif;color:var(--olive-d);border-top:2px solid var(--lime);border-bottom:2px solid var(--lime);padding:3mm 0;margin:4mm 0;text-align:left}
+.thesis .short{display:block;font:700 10pt Inter,sans-serif;letter-spacing:.04em;color:var(--lime-d);margin-top:1.5mm}
+.def{border-left:3px solid var(--olive-d);background:#f6f7f3;padding:2mm 4mm;margin:2.5mm 0;break-inside:avoid}
+.def b.t,.prop b.t{font-family:Inter,sans-serif;font-size:8.4pt;letter-spacing:.06em;text-transform:uppercase;margin-right:1.5mm}
+.def b.t{color:var(--olive-d)}
+.prop{border-left:3px solid var(--lime-d);background:var(--lime-soft);padding:2mm 4mm;margin:2.5mm 0;break-inside:avoid}
+.prop b.t{color:var(--lime-d)}
+.proof{font-size:9.4pt;color:#3d4536;margin:-1mm 0 2.5mm 4mm}
+.made{border:1px solid #bfc6b6;border-radius:3px;padding:2.5mm 4mm;margin:4mm 0;background:#f9faf8;font-size:9.2pt;break-inside:avoid}
+.made h4{font:700 8.2pt Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--olive-d);margin:0 0 1mm}
+.affil,td{overflow-wrap:anywhere}
+@media screen and (max-width:640px){table{display:block;overflow-x:auto}figure[style*="flex"]{flex-direction:column}}
+</style>
+</head>
+<body>
+
+<div class="kicker">Paper DGO-TR-2026-02 · 19 November 2026 · Version 1.0</div>
+<div class="titlerow">
+  <svg viewBox="53.57 53.57 892.86 892.86" role="img" aria-label="הלשכה הדיגיטלית"><rect fill="#1b5e4a" x="53.57" y="53.57" width="892.86" height="892.86" rx="196.43"/><rect x="267.32" y="276.79" width="71.25" height="71.25" rx="19.24" fill="#7ecfad"/><rect x="267.32" y="419.29" width="71.25" height="285" rx="19.24" fill="#fbfcfc"/><path d="M429.06 276.79H675.59A19.24 19.24 0 0 1 694.82 296.02V685.05A19.24 19.24 0 0 1 675.59 704.29H429.06A19.24 19.24 0 0 1 409.82 685.05V296.02A19.24 19.24 0 0 1 429.06 276.79ZM500.31 348.04A19.24 19.24 0 0 0 481.07 367.27V613.8A19.24 19.24 0 0 0 500.31 633.04H604.34A19.24 19.24 0 0 0 623.57 613.8V367.27A19.24 19.24 0 0 0 604.34 348.04Z" fill="#fbfcfc"/><rect x="516.7" y="419.29" width="71.25" height="142.5" rx="19.24" fill="#7ecfad"/></svg>
+  <div>
+    <h1>DGO Is All You Need</h1>
+    <div class="subtitle">One declaration, four channels, every machine: an office operating system for people and AI agents</div>
+  </div>
+</div>
+<div class="authors">BINA Solutions — The Digital Office (DGO) project · <span class="he">הלשכה הדיגיטלית</span></div>
+<div class="affil">https://digital-office.co.il/paper/ · Source code: github.com/bina-solution/digital-office (GNU AGPL v3)</div>
+<div class="dl"><a href="dgo-is-all-you-need.pdf">PDF</a><a href="https://github.com/bina-solution/digital-office">Source code</a><a href="https://digital-office.co.il/">The Digital Office</a></div>
+<div class="bar"></div>
+
+<div class="abstract">
+<h4>Abstract</h4>
+<p>Business software now has two kinds of users, people and AI agents, but gives full capability only to people, through a screen.</p>
+<p>We propose one mechanism. Declare each operation of an app once, and compile it into five things:</p>
+<ul class="tight">
+<li>a screen for people;</li>
+<li>a command line for agents;</li>
+<li>an API for programs;</li>
+<li>an event stream for both;</li>
+<li>the agent's own instructions.</li>
+</ul>
+<p>Then link a business's machines so each folds in the others' apps.</p>
+<p>We state the mechanism in six definitions and three propositions. We test it on DGO, an open-source implementation that runs a small business across a Mac, a Windows PC, a Linux laptop and a rented server:</p>
+<ul class="tight">
+<li>sixteen of its 76 apps declare all four channels;</li>
+<li>one capability gives the same answer through its three asking channels, and reports an agent's write on its event stream;</li>
+<li>100 apps fold into one console.</li>
+</ul>
+<p>We say what is not yet shown.</p>
+</div>
+<div class="keywords"><b>Keywords:</b> human–computer interaction; agent–computer interface; AI agents; declarative configuration; self-hosting; multi-machine systems.</div>
+
+<div class="thesis">Declare each operation of an app once. Compile it into a screen for people, a command line and an API for agents and programs, an event stream for both, and the agent's own instructions. Link every machine the business owns, so each folds in the others' apps.<span class="short">Declare once · four channels · every machine you own</span></div>
+
+<h2><span class="n">1</span>Introduction</h2>
+
+<p>Licklider asked how people and computers could work as partners, each doing what it does best [Lic60]. Engelbart described a system to augment a person's intellect, with the person in the loop [Eng62]. For sixty years the machine side of that loop was a program, and the main channel was a screen.</p>
+<p>The loop now has a third member. An AI agent that files an invoice or repairs a server is a user of the same software the owner uses. Nielsen calls this the first new interface paradigm in sixty years: the user states an outcome, and the machine finds the steps [Nie23].</p>
+
+<p><b>Screens are a costly door for agents.</b> On OSWorld, a benchmark of real computer tasks:</p>
+<ul class="tight">
+<li>in 2024 the best agent completed 12% of tasks, against 72% for people [Xie24];</li>
+<li>by late 2025, an agent that ran many attempts and chose the best matched the human baseline [Sim25].</li>
+</ul>
+<p>But a screen costs an agent a screenshot and a model call per step, and other doors do better:</p>
+<ul class="tight">
+<li>the same web tasks done through APIs instead of browsing roughly double an agent's success, and a hybrid does best [Son25];</li>
+<li>an API-first agent needs 65–70% less time [Lu25];</li>
+<li>an interface designed for agents beats the human one [Yan24].</li>
+</ul>
+<p>So the question is no longer whether an agent <i>can</i> use a screen. It is whether every capability also has a door made for agents, and whether a person can see what the agent did through it.</p>
+
+<p><b>Four channels are not new.</b> Platforms already offer them:</p>
+<ul class="tight">
+<li><b>Microsoft 365</b> has a user interface, an API (Graph), a command line (PowerShell) and change notifications [MS-G].</li>
+<li><b>Apple's App Intents</b> let an app declare an action once and reach Siri, Shortcuts and Spotlight with it [App-AI].</li>
+<li><b>Android's AppFunctions</b> let an app expose declared functions to agents [And-AF].</li>
+<li><b>Home Assistant</b> gives each self-hosted integration a screen, an API, an event bus and, since 2025, a Model Context Protocol server [HA-MCP].</li>
+</ul>
+<p>What DGO adds is the combination:</p>
+<ol class="contrib">
+<li><b>Declared and compiled.</b> Every app of an office declares its channels, and one compiler produces them, together with the agent's instructions, from that declaration.</li>
+<li><b>Owned.</b> All of it runs on machines the business owns.</li>
+<li><b>Folded.</b> Those machines fold into one office.</li>
+</ol>
+
+<p><b>What it dispenses with.</b> We claim only what §3–§4 show.</p>
+<ul class="tight">
+<li><b>A registration step:</b> there is no central list of apps; an app is its directory (§3.1).</li>
+<li><b>A hand-written agent adapter per app:</b> the agent's verbs and instructions come from the app's own directory (§3.1).</li>
+<li><b>Per-machine setup to reach another machine's apps:</b> a link folds them in (§3.3).</li>
+</ul>
+<p>It does not dispense with automation. Workflows remain, as consumers of the declared channels.</p>
+
+<p><b>The title.</b> It echoes Vaswani et al., who showed that one mechanism sufficed where several had been stacked [Vas17]. Our claim has the same form and is narrower: for an office's software to serve people, programs and agents alike, one declaration per app is enough. The phrase has become a common title form, so we use it as a claim to be tested, not as a slogan. Table 1 is our own counter-evidence: 16 of 76 apps meet the standard today. §6 names the experiment the claim still needs.</p>
+
+<p><b>Contributions:</b></p>
+<ol class="contrib">
+<li>A small formal model of an office whose interfaces are compiled from declarations: six definitions, three propositions and four properties (§2).</li>
+<li>An open-source system that implements it on ordinary machines (§3).</li>
+<li>An evaluation on a production deployment, including what failed (§4).</li>
+</ol>
+
+<h2><span class="n">2</span>The model</h2>
+
+<div class="def"><b class="t">Definition 1</b><b>App.</b> An <i>app</i> <i>a</i> is a directory holding a manifest, <code>app.json</code>, and the files it names: verb scripts, a short text for the agent, a container definition.</div>
+<p>An app declares capabilities. A capability <i>c</i> has a finite set of operations Ops(<i>c</i>). An operation <i>o</i> takes a state <i>s</i>, arguments <i>x</i> and a caller's identity <i>i</i> to a new state <i>s′</i> and a result <i>r</i>.</p>
+
+<div class="def"><b class="t">Definition 2</b><b>Channels.</b> A <i>face</i> of <i>o</i> is an interface that invokes it. There are three kinds:</div>
+<ul class="tight">
+<li><b>screen:</b> a control on the app's screen;</li>
+<li><b>CLI:</b> a verb <code>bbox a o</code> that answers JSON on request and returns a defined exit code (to be renamed <code>dgo</code>);</li>
+<li><b>API:</b> an HTTP route that answers <code>{"ok", "op", "data"}</code>.</li>
+</ul>
+<p>The <b>event stream</b> Ev(<i>a</i>), called <i>flow</i> in DGO, is an ordered stream on which the app publishes an event for each change of its state. The three faces are for asking. The event stream is for telling, “so that agents and automations listen instead of polling”.</p>
+
+<div class="def"><b class="t">Definition 3</b><b>Complete.</b> App <i>a</i> is <i>complete for capability c</i> if four conditions hold for every <i>o</i> ∈ Ops(<i>c</i>):</div>
+<ol class="contrib">
+<li>a screen face, a CLI face and an API face of <i>o</i> exist;</li>
+<li>each face invokes one implementation, impl(<i>o</i>), with the same arguments and caller identity: the screen's control and the CLI verb call the API route;</li>
+<li>every state change made by impl(<i>o</i>) is published on Ev(<i>a</i>);</li>
+<li>the screen renders the state impl(<i>o</i>) changes.</li>
+</ol>
+<p>Completeness is per capability. An app may be complete for one capability and not for another.</p>
+
+<div class="prop"><b class="t">Proposition 1</b><b>Parity.</b> Let <i>a</i> be complete for <i>c</i>, and let impl(<i>o</i>) depend only on (<i>s</i>, <i>x</i>, <i>i</i>). Then invoking <i>o</i> through any two faces, from the same state with the same arguments and identity, yields the same <i>s′</i> and the same <i>r</i>.</div>
+<p class="proof"><i>Proof.</i> By Definition 3(ii) both faces invoke impl(<i>o</i>) on the same (<i>s</i>, <i>x</i>, <i>i</i>). □</p>
+
+<div class="prop"><b class="t">Proposition 2</b><b>Legibility.</b> Let <i>a</i> be complete for <i>c</i>. Every state change an agent makes through the CLI or API face of an <i>o</i> ∈ Ops(<i>c</i>) appears as an event on Ev(<i>a</i>) and as changed state on the screen.</div>
+<p class="proof"><i>Proof.</i> Definition 3(iii) and 3(iv). □ The proposition says nothing about actions taken outside the channels, for example by an agent with a shell on the host. That is the boundary of the claim, and it is why agents' outward actions are separate verbs run only on the owner's word (§3.1).</p>
+
+<div class="def"><b class="t">Definition 4</b><b>Derived configuration.</b> The <i>derived configuration</i> of an office is <i>D</i> = <i>R</i>(𝒜, <i>S</i>, <i>E</i>), where:</div>
+<ul class="tight">
+<li>𝒜 is the catalog of app manifests;</li>
+<li><i>S</i> is the desired state: which apps are enabled, and which app provides which capability;</li>
+<li><i>E</i> is the environment: configuration and secrets;</li>
+<li><i>R</i> is the compiler.</li>
+</ul>
+<p><i>D</i> holds every derived artifact: containers, routes and certificates, one sign-on provider per host, the console's tiles, the map of which app uses which secret, and the agent's instructions. The office's data is not part of <i>D</i>.</p>
+<p><i>R</i> resolves each needed capability by an explicit binding, then the declared default, then fixed fallbacks. Otherwise it refuses, naming the candidates.</p>
+
+<div class="def"><b class="t">Definition 5</b><b>Link and export.</b> A <i>link</i> <i>u</i> → <i>v</i> is a one-way trust: office <i>u</i> may use <i>v</i>'s apps. The <i>export</i> Exp<sub><i>v</i></sub>(<i>u</i>) is the set of apps <i>v</i> gives <i>u</i>:</div>
+<ul class="tight">
+<li><i>v</i>'s own apps, and</li>
+<li>apps a third office gave <i>v</i>, one hop at most.</li>
+</ul>
+<p>Administrative apps are exported only when named.</p>
+
+<div class="def"><b class="t">Definition 6</b><b>Folded office.</b> Let <i>A</i>(<i>u</i>) be the apps enabled in office <i>u</i>. The <i>folded office</i> is</div>
+<p class="eq">Fold(u) = A(u) ∪ ⋃<sub>(u→v) ∈ L</sub> { a@v : a ∈ Exp<sub>v</sub>(u) }</p>
+<p>The system's owner calls the folded view “god mode” when it is seen from an office linked to all the others.</p>
+
+<div class="prop"><b class="t">Proposition 3</b><b>What folding compiles.</b> For every <i>a@v</i> ∈ Fold(<i>u</i>), <i>R</i> compiles four things in <i>u</i>:</div>
+<ul class="tight">
+<li>a console tile named <code>a.v</code>;</li>
+<li>a route;</li>
+<li>a network alias <code>a.v</code> at which <i>a</i>'s API answers;</li>
+<li>a sign-on entry for that host.</li>
+</ul>
+<p><i>u</i>'s CLI reaches <i>a</i> through a generic call to that API, not through <i>a</i>'s own verbs. Neither Ev(<i>a</i>) nor <i>a</i>'s agent instructions are compiled into <i>u</i>.</p>
+<p class="proof"><i>Proof.</i> <i>R</i> compiles each entry of <i>S</i>'s remote block into these artifacts, plus a registry record that the CLI's list of apps reads (§3.3). □ Whether <i>a@v</i> <i>answers</i> depends on the link at that moment (§4.6).</p>
+
+<p><b>Four properties</b>, each held by a mechanical check:</p>
+<ul class="tight">
+<li><b>P1, locality:</b> adding or removing an app changes only what is derived from its own directory; a check refuses any base-layer file that names an app.</li>
+<li><b>P2, coherence:</b> the agent's instructions are exactly the briefs of the enabled apps; both are compiled from one list.</li>
+<li><b>P3, determinism:</b> the same inputs give the same <i>D</i>. Two independent implementations of <i>R</i> are compared by 55 tests on the real repository.</li>
+<li><b>P4, one hop:</b> an exported app is never exported back to its origin.</li>
+</ul>
+
+<figure>
+<svg viewBox="0 0 680 372" font-family="Inter, sans-serif">
+  <defs>
+    <marker id="h1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#475734"/></marker>
+    <marker id="h2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b3349"/></marker>
+  </defs>
+  <text x="14" y="16" font-size="9" font-weight="700" fill="#69732e" letter-spacing="1">OFFICE v — ONE MACHINE</text>
+  <rect x="14" y="58" width="150" height="86" rx="8" fill="#f3f5e6" stroke="#a9b84c" stroke-width="1.4"/>
+  <text x="89" y="84" text-anchor="middle" font-weight="700" font-size="13" fill="#1f2a17">app.json</text>
+  <text x="89" y="102" text-anchor="middle" font-size="9.2" fill="#3d4536">each operation,</text>
+  <text x="89" y="115" text-anchor="middle" font-size="9.2" fill="#3d4536">declared once</text>
+  <text x="89" y="133" text-anchor="middle" font-size="8.4" fill="#6a7068">+ verbs · instructions · container</text>
+  <rect x="198" y="72" width="104" height="58" rx="10" fill="#475734"/>
+  <text x="250" y="97" text-anchor="middle" font-weight="700" font-size="12" fill="#f3f5f7">compiler R</text>
+  <text x="250" y="114" text-anchor="middle" font-size="8.6" fill="#a9b84c">D = R(𝒜, S, E)</text>
+  <path d="M165 101 L196 101" stroke="#475734" stroke-width="1.8" fill="none" marker-end="url(#h1)"/>
+  <g font-size="9.6">
+    <rect x="352" y="10" width="314" height="34" rx="6" fill="#f3f5e6" stroke="#a9b84c"/><text x="364" y="31" font-weight="700" fill="#1f2a17">SCREEN</text><text x="430" y="31" fill="#3d4536">console tile · people see and touch</text>
+    <rect x="352" y="50" width="314" height="34" rx="6" fill="#f3f5e6" stroke="#a9b84c"/><text x="364" y="71" font-weight="700" fill="#1f2a17">CLI</text><text x="430" y="71" fill="#3d4536">bbox a o --json · agents, operators</text>
+    <rect x="352" y="90" width="314" height="34" rx="6" fill="#f3f5e6" stroke="#a9b84c"/><text x="364" y="111" font-weight="700" fill="#1f2a17">API</text><text x="430" y="111" fill="#3d4536">HTTP {ok, op, data} · programs</text>
+    <rect x="352" y="130" width="314" height="34" rx="6" fill="#e8e2e6" stroke="#5b3349"/><text x="364" y="151" font-weight="700" fill="#1f2a17">EVENTS</text><text x="430" y="151" fill="#3d4536">every state change · listeners</text>
+    <rect x="352" y="170" width="314" height="34" rx="6" fill="#fff" stroke="#69732e" stroke-dasharray="4 3"/><text x="364" y="191" font-weight="700" fill="#69732e">BRIEF</text><text x="430" y="191" fill="#3d4536">the agent's instructions for this app</text>
+  </g>
+  <g stroke="#475734" stroke-width="1.5" fill="none" marker-end="url(#h1)">
+    <path d="M303 92 C330 60 330 27 350 27"/><path d="M303 96 C330 80 335 67 350 67"/><path d="M303 101 L350 107"/><path d="M303 106 C330 120 335 140 350 147"/><path d="M303 110 C328 150 330 187 350 187"/>
+  </g>
+  <text x="196" y="150" font-size="8.6" fill="#6a7068">screen and CLI call</text>
+  <text x="196" y="162" font-size="8.6" fill="#6a7068">the API's route:</text>
+  <text x="196" y="174" font-size="8.6" fill="#6a7068">one impl(o)</text>
+  <line x1="14" y1="222" x2="666" y2="222" stroke="#dcdfde" stroke-width="1.4"/>
+  <text x="14" y="244" font-size="9" font-weight="700" fill="#5b3349" letter-spacing="1">LINK u → v (ONE-WAY TRUST)</text>
+  <rect x="14" y="258" width="150" height="96" rx="8" fill="#fff" stroke="#bfc6b6"/>
+  <text x="89" y="282" text-anchor="middle" font-weight="700" font-size="11" fill="#1f2a17">office v</text>
+  <text x="89" y="300" text-anchor="middle" font-size="9" fill="#6a7068">exports a</text>
+  <text x="89" y="314" text-anchor="middle" font-size="8.4" fill="#6a7068">(admin apps only</text>
+  <text x="89" y="326" text-anchor="middle" font-size="8.4" fill="#6a7068">when named)</text>
+  <path d="M166 306 L350 306" stroke="#5b3349" stroke-width="1.8" fill="none" marker-end="url(#h2)"/>
+  <text x="258" y="298" text-anchor="middle" font-size="9" fill="#5b3349">catalog, every 60 s</text>
+  <rect x="352" y="238" width="314" height="124" rx="8" fill="#f9faf8" stroke="#475734" stroke-width="1.4"/>
+  <text x="366" y="258" font-weight="700" font-size="11" fill="#1f2a17">office u compiles a@v (Proposition 3)</text>
+  <g font-size="9.6">
+    <text x="366" y="280" fill="#475734">✓ tile a.v in u's console</text>
+    <text x="366" y="298" fill="#475734">✓ route and network alias a.v → a's API</text>
+    <text x="366" y="316" fill="#475734">✓ u's CLI through a generic API call</text>
+    <text x="366" y="334" fill="#5b3349">✗ a's event stream — stays in v</text>
+    <text x="366" y="352" fill="#5b3349">✗ a's brief — u's agent knows a@v by its record</text>
+  </g>
+</svg>
+<figcaption><b>Figure 1.</b> One declaration, four channels, every machine.
+<ul class="tight">
+<li><b>Above:</b> the compiler turns one app's declaration into its four channels and the agent's instructions. Because the screen and the CLI call the API's route, an operation is implemented once.</li>
+<li><b>Below:</b> across a link, the consuming office compiles the asking channels of a folded app, but not its event stream or its instructions. This is the model's main gap (§6).</li>
+</ul></figcaption>
+</figure>
+
+<h2><span class="n">3</span>The system</h2>
+
+<h3><span class="n">3.1</span>The compiler and the agent's instructions</h3>
+<p>DGO is one repository. Cloning it and running one command is designed to bring an office up from its configuration file.</p>
+<p><b>Layers.</b> The directory is the layer:</p>
+<ul class="tight">
+<li><code>platform/</code> holds the schema and the compiler;</li>
+<li><code>platform-base/</code> holds what every office runs: the edge router, identity, the database, a key-value store, workflow automation and the console;</li>
+<li><code>apps/</code> holds the installable apps.</li>
+</ul>
+<p>Dependencies point down only. Adding an app is adding a directory, and uninstalling it is deleting one: every artifact it caused was derived from it.</p>
+
+<p><b>The compiler.</b> It exists twice: a Python reference implementation of 5,262 lines with 22 commands, and a Go implementation, standard library only, of 25,709 lines (44,664 with tests). The Go version runs 17 of the 22 commands natively; 55 tests compare the two (P3).</p>
+
+<p><b>The agent's instructions.</b> 63 of the 76 app manifests declare a brief: at most 6,000 bytes on what the app is for and how to drive it. The compiler joins the briefs of the enabled apps into one context, which the office's agent reads on every turn. Installing an app therefore teaches the agent how to drive it, and disabling the app removes that knowledge (P2). A brief is prose, so its content can still go stale.</p>
+
+<p><b>Rules for agents.</b> The CLI contract adds three written rules:</p>
+<ul class="tight">
+<li>a destructive verb takes a recoverable form;</li>
+<li>a secret never appears on a command line;</li>
+<li>an outward action (a send, a publication, a payment) is a verb of its own, run by an agent only on the owner's word.</li>
+</ul>
+
+<p><b>Invariant checks.</b> 109 numbered checks run in continuous integration, on a fresh clone, or against a live office. Each guards an invariant the platform once broke.</p>
+
+<h3><span class="n">3.2</span>Four channels for software made elsewhere</h3>
+<p>Three patterns extend the standard to software DGO did not write:</p>
+<ul class="tight">
+<li><b>A provider app</b> bridges an external service: a domain registrar, a mail or chat service. It records an access ladder per service: the official API, then the web application's own API, then the office's browser. A generic app of the same kind offers one set of channels over all its providers.</li>
+<li><b>An engine app</b> runs an open-source engine inside the office, such as project management, workflow automation or video meetings, and offers the channels over its own copy.</li>
+<li><b>A wrapped app</b> streams a vendor's desktop client as the screen, and puts its headless side behind an adapter for the CLI and API.</li>
+</ul>
+<p>An agent asked to “implement” a service builds such an app in a fixed order: API, then CLI, then screen, then event stream.</p>
+
+<h3><span class="n">3.3</span>Folding, and who can do what across a link</h3>
+
+<p><b>Transport.</b> Links run over WireGuard [Don17], one interface per pair. Some machines cannot receive inbound UDP: Windows under WSL, and a macOS virtual machine. For them a small carrier carries the datagrams over TCP or WebSocket. A relay on the public server forwards ciphertext only.</p>
+
+<p><b>Pairing.</b> Offices pair in one of two ways:</p>
+<ul class="tight">
+<li>on screen: an offer, a signed reply and a six-digit confirmation;</li>
+<li>by a join token in the office's configuration.</li>
+</ul>
+
+<p><b>What crosses.</b> The serving office answers catalog requests on the tunnel only. The consuming office pulls the catalog every 60 seconds and compiles each entry (Proposition 3).</p>
+
+<p><b>Trust model.</b></p>
+<ul class="tight">
+<li>The serving office decides what it exports.</li>
+<li>Administrative apps cross only when named.</li>
+<li>Exports go one hop at most.</li>
+<li>Data stays with its app; only requests cross.</li>
+<li>A request that crosses is served under an identity the <i>serving</i> office assigns. Identity is not yet signed end to end across a link, so a linked office should be treated as untrusted per request, as in zero-trust architecture [Ros20]. We return to this in §6.</li>
+</ul>
+
+<p><b>Any machine, one source.</b> All offices run the same source:</p>
+<ul class="tight">
+<li>the business's own offices each follow a branch, and take each other's work through a shared stable line;</li>
+<li>customers' offices run the public release.</li>
+</ul>
+<p>The same compiled stack runs on macOS (in a Linux virtual machine), on Windows (under WSL), natively on Linux, on a rented server and in a cloud sandbox.</p>
+
+<figure>
+<svg viewBox="0 0 680 330" font-family="Inter, sans-serif">
+  <g stroke="#bfc6b6" stroke-width="2">
+    <line x1="340" y1="165" x2="140" y2="62"/><line x1="340" y1="165" x2="340" y2="40"/><line x1="340" y1="165" x2="540" y2="62"/>
+    <line x1="340" y1="165" x2="95" y2="235"/><line x1="340" y1="165" x2="240" y2="295"/><line x1="340" y1="165" x2="440" y2="295"/><line x1="340" y1="165" x2="585" y2="235"/>
+  </g>
+  <g font-size="9" fill="#475734" font-weight="700">
+    <text x="232" y="106">19</text><text x="346" y="100">14</text><text x="440" y="106">7</text>
+    <text x="205" y="196">22</text><text x="282" y="238">19</text><text x="398" y="238">13</text><text x="470" y="196">6</text>
+  </g>
+  <circle cx="340" cy="165" r="64" fill="#475734"/>
+  <text x="340" y="146" text-anchor="middle" fill="#a9b84c" font-size="8.4" font-weight="700" letter-spacing=".8">THE OWNER'S</text>
+  <text x="340" y="162" text-anchor="middle" fill="#f3f5f7" font-size="11.5" font-weight="700">MacBook</text>
+  <text x="340" y="177" text-anchor="middle" fill="#e7eae4" font-size="9">18 own + 100 folded</text>
+  <text x="340" y="190" text-anchor="middle" fill="#e7eae4" font-size="8.4">macOS · Linux VM</text>
+  <g font-size="9.6" text-anchor="middle">
+    <rect x="70" y="40" width="140" height="44" rx="7" fill="#f3f5e6" stroke="#a9b84c"/><text x="140" y="58" font-weight="700">Windows laptop</text><text x="140" y="73" fill="#6a7068" font-size="8.6">Windows 11 · WSL · the data</text>
+    <rect x="270" y="2" width="140" height="40" rx="7" fill="#f3f5e6" stroke="#a9b84c"/><text x="340" y="19" font-weight="700">Rented server</text><text x="340" y="33" fill="#6a7068" font-size="8.6">Debian · public sites</text>
+    <rect x="470" y="40" width="140" height="44" rx="7" fill="#f3f5e6" stroke="#a9b84c"/><text x="540" y="58" font-weight="700">Linux laptop (2015)</text><text x="540" y="73" fill="#6a7068" font-size="8.6">Ubuntu · models, CI</text>
+    <rect x="30" y="215" width="130" height="40" rx="7" fill="#e8e2e6" stroke="#5b3349"/><text x="95" y="233" font-weight="700">client office A</text><text x="95" y="247" fill="#6a7068" font-size="8.6">its own server</text>
+    <rect x="180" y="276" width="120" height="40" rx="7" fill="#e8e2e6" stroke="#5b3349"/><text x="240" y="294" font-weight="700">client office B</text><text x="240" y="308" fill="#6a7068" font-size="8.6">its own server</text>
+    <rect x="380" y="276" width="120" height="40" rx="7" fill="#e8e2e6" stroke="#5b3349"/><text x="440" y="294" font-weight="700">client office C</text><text x="440" y="308" fill="#6a7068" font-size="8.6">its own server</text>
+    <rect x="520" y="215" width="130" height="40" rx="7" fill="#e8e2e6" stroke="#5b3349"/><text x="585" y="233" font-weight="700">client office D</text><text x="585" y="247" fill="#6a7068" font-size="8.6">its own server</text>
+  </g>
+  <g font-size="8.6" fill="#6a7068"><text x="8" y="140">the business's offices (olive):</text><text x="8" y="153">links both ways</text><text x="8" y="172">client offices (plum): one way,</text><text x="8" y="185">from the owner's laptop only</text></g>
+</svg>
+<figcaption><b>Figure 2.</b> The folded office on the owner's laptop, compiled from its desired state on 19 November 2026. The console holds 100 apps folded from seven linked offices, beside its own 18 enabled entries. Edge labels give the number of apps each office exports. Client offices are anonymised.</figcaption>
+</figure>
+
+<h2><span class="n">4</span>Evaluation</h2>
+
+<h3><span class="n">4.1</span>Setting</h3>
+<p>The system grew from one customer's server for reading Hebrew financial documents. Its compiler dates from July 2026, and its first public release from October 2026, under the AGPL v3.</p>
+
+<p><b>The deployment</b> belongs to one small business. Its four offices:</p>
+<ul class="tight">
+<li><b>a MacBook</b> (macOS with a Linux VM): the owner's;</li>
+<li><b>a Windows laptop</b> (WSL): always on, holding the business data;</li>
+<li><b>a 2015 Linux laptop:</b> local models, speech, OCR and continuous integration;</li>
+<li><b>a two-core rented server:</b> the public sites.</li>
+</ul>
+<p>A cloud sandbox joins as a fifth office. Five customers' offices are managed from the MacBook, and four of them are linked one way.</p>
+<p>Code measurements were taken on the private development repository at commit c9ee6c7d0, on 19 November 2026; the public repository holds the released tree. Every other figure carries its own date.</p>
+
+<h3><span class="n">4.2</span>Coverage</h3>
+<p>Table 1 counts what the 76 app manifests declare. A channel is counted when the manifest declares it:</p>
+<ul class="tight">
+<li><b>screen:</b> a console tile;</li>
+<li><b>CLI:</b> a verb file;</li>
+<li><b>API:</b> a capability with operations or an endpoint;</li>
+<li><b>event stream:</b> a stream hook.</li>
+</ul>
+<div class="tcap"><b>Table 1.</b> Channels declared over all app manifests (19 November 2026).</div>
+<table>
+<tr><th>Layer</th><th class="r">manifests</th><th class="r">screen</th><th class="r">CLI</th><th class="r">API</th><th class="r">events</th><th class="r">all four</th></tr>
+<tr><td>base (layers 1–2)</td><td class="r">18</td><td class="r">8</td><td class="r">14</td><td class="r">15</td><td class="r">3</td><td class="r">2</td></tr>
+<tr><td>apps (layer 3)</td><td class="r">58</td><td class="r">49</td><td class="r">52</td><td class="r">38</td><td class="r">16</td><td class="r">14</td></tr>
+<tr><td><b>total</b></td><td class="r"><b>76</b></td><td class="r"><b>57</b> (75%)</td><td class="r"><b>66</b> (87%)</td><td class="r"><b>53</b> (70%)</td><td class="r"><b>19</b> (25%)</td><td class="r"><b>16</b> (21%)</td></tr>
+</table>
+<p>The base layer is mostly headless by design. Among installable apps, the CLI is the most common channel and the event stream the rarest.</p>
+<p><b>Declaring is not being complete.</b> Completeness (Definition 3) is a property of operations, and it cannot be measured yet:</p>
+<ul class="tight">
+<li>one manifest declares its operations in a form a check can read;</li>
+<li>the check that each declared operation has all its faces warns rather than refuses.</li>
+</ul>
+<p>The direction of travel: 15 of 70 apps declared all four channels on 10 November, and 16 of 76 on 19 November.</p>
+
+<h3><span class="n">4.3</span>One capability, traced</h3>
+<p>The <code>sites</code> app on the public server offers one capability, a website's availability, through all four channels. It does not do so for its other capabilities: for example, its CLI omits deployment. On 19 November we used the availability capability twice (Table 2):</p>
+<ol class="contrib">
+<li>to read one fact through the three asking channels, as a consistency check;</li>
+<li>to make one write through the CLI, as an agent would, and watch the event stream.</li>
+</ol>
+<div class="tcap"><b>Table 2.</b> The availability capability, through its channels (19 November 2026).</div>
+<table>
+<tr><th>Channel</th><th>What was run</th><th>What came back</th></tr>
+<tr><td>Screen</td><td>the app's screen, phone size</td><td>the site's card: 93.64% over 24 h</td></tr>
+<tr><td>CLI (read)</td><td><code>dgo sites uptime digital-office</code></td><td><code>"uptime_pct": 93.64</code>; 1,289 checks, 82 failed</td></tr>
+<tr><td>API (read)</td><td><code>GET /api/sites/digital-office/uptime?hours=24</code></td><td>the same JSON: the route the verb calls</td></tr>
+<tr><td>CLI (write)</td><td><code>dgo sites probe digital-office</code> at 15:17:37 UTC</td><td>a recorded check: no answer within 20 s</td></tr>
+<tr><td>Event stream</td><td><code>dgo sites flow</code></td><td><code>site.down</code> at 15:17:59, the write's own result</td></tr>
+</table>
+<p><b>What it shows.</b> The three reads agree to the hundredth of a percent, as Proposition 1 predicts for a capability built on the pattern. The CLI write appeared on the event stream 22 seconds later, as Proposition 2 predicts.</p>
+<p>The trace also shows what legibility is for. The write said the site did not answer. In the same minute the site answered from outside in under half a second, three times. So the check was wrong, not the site: the server's probe of its own public address timed out. The event put the fault where a person could see it and question it, and it is now a recorded defect.</p>
+
+<h3><span class="n">4.4</span>The fold</h3>
+<p><b>Compiled.</b> The owner's MacBook compiles 100 apps from seven linked offices (Figure 2):</p>
+<ul class="tight">
+<li>19 from the Windows laptop;</li>
+<li>14 from the rented server;</li>
+<li>7 from the Linux laptop;</li>
+<li>22, 19, 13 and 6 from four client offices.</li>
+</ul>
+<p>Beside them it runs 18 enabled entries of its own.</p>
+
+<p><b>Used and reachable.</b></p>
+<ul class="tight">
+<li>Over 72 hours to 11 November, the link proxies logged 28,944 requests from the MacBook to one app on two linked offices.</li>
+<li>A sweep of the MacBook's linked tiles on 15 November found:
+  <ul class="tight">
+  <li>every tile of the rented server answering but one;</li>
+  <li>every tile of one client office but two;</li>
+  <li>two failures on the Windows laptop;</li>
+  <li>the Linux laptop switched off.</li>
+  </ul></li>
+<li>On the public server's own console, folded apps appear as tiles marked with their office (Figure 3).</li>
+</ul>
+
+<p><b>Footprint.</b> A full office plus the public sites run on a 2-vCPU, 8 GB rented server. The core binary is about 8 MB.</p>
+
+<figure style="display:flex;gap:6mm;align-items:center;text-align:left">
+  <img src="fig-console-folded.png" alt="The public server's console on a phone, with apps of linked offices folded in" style="width:46mm;border-radius:4mm;border:1px solid #dcdfde">
+  <figcaption style="margin:0"><b>Figure 3.</b> Folding as a person sees it: the public server's console on a phone (390 × 844 points), photographed live on 19 November 2026.
+  <ul class="tight">
+  <li>Tiles marked <i>HP</i> are apps of the linked Windows laptop: the business's own group page, files, recordings, project management.</li>
+  <li>Unmarked tiles are the server's own.</li>
+  <li>Three tiles are blurred for publication.</li>
+  </ul></figcaption>
+</figure>
+
+<h3><span class="n">4.5</span>What broke</h3>
+<p>A system that folds many machines into one surface concentrates its failures as well as its reach. The deployment's notes record:</p>
+<ul class="tight">
+<li><b>Thirteen ways a link can fail, eleven of them observed:</b> NAT black holes, address changes and sleep among them. In October and November 2026 one link was dead for 25 hours. Another was dead for 54 hours, after a firewall ruleset written by a newer tool crashed an older one, while logs said so and nobody was told.</li>
+<li><b>A frozen virtual machine.</b> On 14 November an unattended upgrade froze the MacBook's virtual machine, and its links were down for two and a half days.</li>
+<li><b>An over-generous default.</b> An early pairing default exported more than it should. Defaults now withhold administrative apps unless they are named.</li>
+</ul>
+<p>These failures test the model's weakest assumption: that a link is as dependable as a local call.</p>
+
+<h2><span class="n">5</span>Related work</h2>
+
+<p><b>Interfaces.</b> The four channels retrace the history of the interface:</p>
+<ul class="tight">
+<li>the command line, with its maxim that “the output of every program” becomes “the input to another” [McI78, RT74];</li>
+<li>direct manipulation [Shn83, Smi82];</li>
+<li>REST for programs [Fie00];</li>
+<li>workflow patterns for events [vdA03].</li>
+</ul>
+<p>Naked Objects generated the user interface from the domain model [Paw04]. DGO generates all four channels, and the agent's instructions, from the app's declaration.</p>
+
+<p><b>Agents.</b> Agents act through tools [Yao23, Sch23] and do well with code and command lines [Wan24, Mer26]. They do better still with interfaces designed for them [Yan24] and with APIs [Son25, Lu25]. A survey predicts that API agents and GUI agents will converge [Zha25]; DGO converges them for every app that meets its standard.</p>
+<p>The Model Context Protocol describes tools to agents [Ant24]. A generated protocol server would be one more output of the same compiler.</p>
+
+<p><b>Platforms with several channels.</b> Microsoft 365, Apple's App Intents, Android's AppFunctions and Home Assistant each offer an action through several channels [MS-G, App-AI, And-AF, HA-MCP]. The differences:</p>
+<ul class="tight">
+<li>DGO compiles the channels and the agent's instructions from one declaration per app;</li>
+<li>it runs on the owner's machines;</li>
+<li>it folds machines with different operating systems into one office.</li>
+</ul>
+
+<p><b>Declarative systems.</b> DGO draws on four lines of work:</p>
+<ul class="tight">
+<li>the relational model's separation of what from how [Cod70];</li>
+<li>desired state reconciled by a controller [Ver15, Bur16];</li>
+<li>a system compiled from declarations [Dol06, DL08];</li>
+<li>versioned state pulled from git [OGO21].</li>
+</ul>
+<p>Its unit is one office on one ordinary machine, and its declaration carries the interface contract for people and agents.</p>
+
+<p><b>Many machines, one surface.</b></p>
+<ul class="tight">
+<li>Cerf and Kahn joined networks that could not see each other [CK74].</li>
+<li>Plan 9 joined resources into one per-process namespace [Pik93, Pik95].</li>
+<li>Weiser imagined many computers per person, receding into the background [Wei91].</li>
+<li>Mesh VPNs make machines reachable [Pen20].</li>
+</ul>
+<p>Folding makes <i>capabilities</i> reachable, with tiles, names and sign-on.</p>
+
+<p><b>Ownership.</b> Local-first software argues for owning one's data in spite of the cloud [Kle19], and malleable software for a gentle slope from user to maker [Lit25]. Self-hosting platforms such as Sandstorm, Cloudron and YunoHost give an owner a catalog of containerised apps [San14, Clo, Yun]. DGO adds the interface contract and the fold.</p>
+
+<h2><span class="n">6</span>Limitations, and the test the title needs</h2>
+<ul class="tight">
+<li><b>The experiment the claim needs has not been run.</b> Take 20–30 real office tasks. Give the same model each task three ways: the screen alone, the CLI with the app's brief, and the API. Measure success, time, cost, and how long a person takes to verify the result. Then remove the brief and measure again. Until that is done, “all you need” is a hypothesis.</li>
+<li><b>Completeness.</b> 16 of 76 apps declare all four channels. Completeness per operation cannot be measured yet, and the check for it warns rather than refuses.</li>
+<li><b>The event stream is the rarest channel</b> (19 of 76). An event no one acts on protects no one.</li>
+<li><b>Folding is partial:</b> no event stream, no brief, one hop, a generic CLI call.</li>
+<li><b>Identity across a link is not yet signed end to end.</b> Per-request authorisation across links [Ros20] is designed but not built. We consider it the system's main open security problem.</li>
+<li><b>Links are less dependable than local calls</b> (§4.5).</li>
+<li><b>The evidence is narrow:</b> one organisation, measured by the people who built it.</li>
+</ul>
+
+<h2><span class="n">7</span>Conclusion</h2>
+<p>Software now has two kinds of users. DGO answers with one mechanism:</p>
+<ul class="tight">
+<li>declare each operation once;</li>
+<li>compile it into a screen, a command line, an API, an event stream and the agent's instructions;</li>
+<li>fold every machine the business owns into one office.</li>
+</ul>
+<p>Where an app is complete, people and agents are peers over the same operation, and every change an agent makes through a channel is visible to the person (Propositions 1–2). Where offices are linked, each compiles the others' apps as its own tiles and names (Proposition 3).</p>
+<p>A small business runs on this today. Its record shows where the mechanism works and where it is not yet enough. If the test of §6 holds, then for an office in the age of agents, DGO is all you need: <b>if software has two kinds of users, give both of them a door, and let each see what the other did.</b></p>
+
+<div class="made"><h4>How this paper and the system were made</h4>
+<ul class="tight">
+<li><b>The paper</b> was researched and drafted by an AI agent working inside the office, at the owner's request.</li>
+<li><b>It was checked:</b> two independent reading passes checked its numbers, quotations and references against the repository and the sources, and found errors that were corrected before publication. A review against ten landmark papers of computing, 1950–2026, set its shape.</li>
+<li><b>The system</b> was built the same way: of the 5,857 commits in its history, 5,116 (87.3%) carry an AI agent's authorship, under one owner's direction.</li>
+</ul>
+</div>
+
+<h2>Appendix — Glossary</h2>
+<table>
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>office</td><td>one compiled DGO on one machine, with its own sign-in, secret store and apps</td></tr>
+<tr><td>app</td><td>a directory with a manifest (Definition 1)</td></tr>
+<tr><td>face, channel</td><td>screen, CLI, API (asking); event stream, “flow” in DGO (telling) (Definition 2)</td></tr>
+<tr><td>complete</td><td>all three asking faces on one implementation; every change on the stream and the screen (Definition 3)</td></tr>
+<tr><td>brief</td><td>an app's instructions for the agent, compiled into the agent's context</td></tr>
+<tr><td>link, export</td><td>a one-way trust between offices; what the serving office gives (Definition 5)</td></tr>
+<tr><td>folded office</td><td>an office's own apps plus every app its links give it (Definition 6); the owner's “god mode”</td></tr>
+<tr><td>console</td><td>the office's screen: one tile per app, its own and folded</td></tr>
+<tr><td>WSL, VM</td><td>Windows Subsystem for Linux; a virtual machine (DGO's Linux on macOS)</td></tr>
+</table>
+
+<h2>References</h2>
+<div class="refs">
+<p><span class="k">And-AF</span>Android Developers. AppFunctions overview. https://developer.android.com/ai/appfunctions</p>
+<p><span class="k">Ant24</span>Anthropic (2024). Introducing the Model Context Protocol; MCP Specification 2025-06-18. https://modelcontextprotocol.io/specification/2025-06-18</p>
+<p><span class="k">App-AI</span>Apple Developer. App Intents. https://developer.apple.com/documentation/appintents</p>
+<p><span class="k">Bur16</span>Burns, B., Grant, B., Oppenheimer, D., Brewer, E., Wilkes, J. (2016). Borg, Omega, and Kubernetes. ACM Queue 14(1):70–93. doi:10.1145/2898442.2898444</p>
+<p><span class="k">CK74</span>Cerf, V. G., Kahn, R. E. (1974). A Protocol for Packet Network Intercommunication. IEEE Transactions on Communications 22(5):637–648. doi:10.1109/TCOM.1974.1092259</p>
+<p><span class="k">Clo</span>Cloudron. https://www.cloudron.io/</p>
+<p><span class="k">Cod70</span>Codd, E. F. (1970). A Relational Model of Data for Large Shared Data Banks. CACM 13(6):377–387. doi:10.1145/362384.362685</p>
+<p><span class="k">DL08</span>Dolstra, E., Löh, A. (2008). NixOS: A Purely Functional Linux Distribution. ICFP 2008. doi:10.1145/1411204.1411255</p>
+<p><span class="k">Dol06</span>Dolstra, E. (2006). The Purely Functional Software Deployment Model. PhD thesis, Utrecht University.</p>
+<p><span class="k">Don17</span>Donenfeld, J. A. (2017). WireGuard: Next Generation Kernel Network Tunnel. NDSS 2017. doi:10.14722/ndss.2017.23160</p>
+<p><span class="k">Eng62</span>Engelbart, D. C. (1962). Augmenting Human Intellect: A Conceptual Framework. SRI report AFOSR-3223.</p>
+<p><span class="k">Fie00</span>Fielding, R. T. (2000). Architectural Styles and the Design of Network-based Software Architectures. PhD thesis, UC Irvine.</p>
+<p><span class="k">HA-MCP</span>Home Assistant. Model Context Protocol Server integration. https://www.home-assistant.io/integrations/mcp_server/</p>
+<p><span class="k">Kle19</span>Kleppmann, M., Wiggins, A., van Hardenberg, P., McGranaghan, M. (2019). Local-first software. Onward! 2019. doi:10.1145/3359591.3359737</p>
+<p><span class="k">Lic60</span>Licklider, J. C. R. (1960). Man-Computer Symbiosis. IRE Transactions on Human Factors in Electronics HFE-1(1):4–11. doi:10.1109/THFE2.1960.4503259</p>
+<p><span class="k">Lit25</span>Litt, G., Horowitz, J., van Hardenberg, P., Matthews, T. (2025). Malleable Software. Ink &amp; Switch.</p>
+<p><span class="k">Lu25</span>Lu, J. et al. (2025). AXIS: Efficient Human-Agent-Computer Interaction with API-First LLM-Based Agents. ACL 2025. arXiv:2409.17140</p>
+<p><span class="k">McI78</span>McIlroy, M. D., Pinson, E. N., Tague, B. A. (1978). UNIX Time-Sharing System: Foreword. Bell System Technical Journal 57(6):1899–1904.</p>
+<p><span class="k">Mer26</span>Merrill, M., Shaw, A. et al. (2026). Terminal-Bench. ICLR 2026. arXiv:2601.11868</p>
+<p><span class="k">MS-G</span>Microsoft Learn. Microsoft Graph change notifications overview. https://learn.microsoft.com/graph/change-notifications-overview</p>
+<p><span class="k">Nie23</span>Nielsen, J. (2023). AI: First New UI Paradigm in 60 Years. Nielsen Norman Group.</p>
+<p><span class="k">OGO21</span>OpenGitOps / CNCF (2021). GitOps Principles v1.0.0. https://opengitops.dev/</p>
+<p><span class="k">Paw04</span>Pawson, R. (2004). Naked Objects. PhD thesis, Trinity College Dublin.</p>
+<p><span class="k">Pen20</span>Pennarun, A. (2020). How Tailscale works. https://tailscale.com/blog/how-tailscale-works</p>
+<p><span class="k">Pik93</span>Pike, R., Presotto, D., Thompson, K., Trickey, H., Winterbottom, P. (1993). The Use of Name Spaces in Plan 9. Operating Systems Review 27(2):72–76.</p>
+<p><span class="k">Pik95</span>Pike, R. et al. (1995). Plan 9 from Bell Labs. Computing Systems 8(3):221–254.</p>
+<p><span class="k">Ros20</span>Rose, S., Borchert, O., Mitchell, S., Connelly, S. (2020). Zero Trust Architecture. NIST SP 800-207. doi:10.6028/NIST.SP.800-207</p>
+<p><span class="k">RT74</span>Ritchie, D. M., Thompson, K. (1974). The UNIX Time-Sharing System. CACM 17(7):365–375. doi:10.1145/361011.361061</p>
+<p><span class="k">San14</span>Sandstorm (2014–). https://sandstorm.io/</p>
+<p><span class="k">Sch23</span>Schick, T. et al. (2023). Toolformer. NeurIPS 2023. arXiv:2302.04761</p>
+<p><span class="k">Shn83</span>Shneiderman, B. (1983). Direct Manipulation: A Step Beyond Programming Languages. IEEE Computer 16(8):57–69. doi:10.1109/MC.1983.1654471</p>
+<p><span class="k">Sim25</span>Simular (2025). Scaling Agents for Computer Use. arXiv:2510.02250 (72.6% on OSWorld with behaviour best-of-N).</p>
+<p><span class="k">Smi82</span>Smith, D. C., Irby, C., Kimball, R., Verplank, B., Harslem, E. (1982). Designing the Star User Interface. Byte 7(4):242–282.</p>
+<p><span class="k">Son25</span>Song, Y., Xu, F., Zhou, S., Neubig, G. (2025). Beyond Browsing: API-Based Web Agents. Findings of ACL 2025. arXiv:2410.16464</p>
+<p><span class="k">Vas17</span>Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, Ł., Polosukhin, I. (2017). Attention Is All You Need. NIPS 2017. arXiv:1706.03762</p>
+<p><span class="k">vdA03</span>van der Aalst, W. M. P. et al. (2003). Workflow Patterns. Distributed and Parallel Databases 14(1):5–51. doi:10.1023/A:1022883727209</p>
+<p><span class="k">Ver15</span>Verma, A. et al. (2015). Large-scale cluster management at Google with Borg. EuroSys 2015. doi:10.1145/2741948.2741964</p>
+<p><span class="k">Wan24</span>Wang, X. et al. (2024). Executable Code Actions Elicit Better LLM Agents. ICML 2024. arXiv:2402.01030</p>
+<p><span class="k">Wei91</span>Weiser, M. (1991). The Computer for the 21st Century. Scientific American 265(3):94–104. doi:10.1038/scientificamerican0991-94</p>
+<p><span class="k">Xie24</span>Xie, T. et al. (2024). OSWorld. NeurIPS 2024. arXiv:2404.07972</p>
+<p><span class="k">Yan24</span>Yang, J., Jimenez, C. E. et al. (2024). SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering. NeurIPS 2024. arXiv:2405.15793</p>
+<p><span class="k">Yao23</span>Yao, S. et al. (2023). ReAct. ICLR 2023. arXiv:2210.03629</p>
+<p><span class="k">Yun</span>YunoHost. https://yunohost.org/</p>
+<p><span class="k">Zha25</span>Zhang, C., He, S. et al. (2025). API Agents vs. GUI Agents: Divergence and Convergence. ICML 2025. arXiv:2503.11069</p>
+</div>
+
+</body>
+</html>

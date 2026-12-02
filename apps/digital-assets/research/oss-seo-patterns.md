@@ -8,7 +8,7 @@ and Plane — and Supabase, Cal.com and Home Assistant again, for their SEO only
 Measured 2026-11-10 by a read-only research agent, from each company's own sitemap, the GitHub API, the Hacker News
 search API (hn.algolia.com) and their own pages. A count is what that source said that day; a claim with no source
 that could be opened says «unverified». The full record (every query and URL) is at the end, and the agent's whole
-transcript is in `research_notes/DGO-671 OSS SEO patterns 2026-11-10/`.
+transcript is in `context/private/research/DGO-671 OSS SEO patterns 2026-11-10/`.
 
 ## 1. Per company
 

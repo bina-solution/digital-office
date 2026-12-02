@@ -60,6 +60,11 @@
       "capability": "drive-google",
       "strength": "requires",
       "after": false
+    },
+    {
+      "capability": "drive-host",
+      "strength": "requires",
+      "after": false
     }
   ],
   "blueprints": {
@@ -115,6 +120,7 @@
         "name": "הקלטות",
         "desc": "הקלטה בלחיצה — נשמרת ב«קבצים» ומגיעה לכל הסוכנים",
         "order": 3,
+        "tab": "center",
         "service": "drive",
         "url": "http://drive:8975/rec/"
       }

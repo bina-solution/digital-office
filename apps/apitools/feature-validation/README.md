@@ -5,8 +5,8 @@
 > test entrypoint:
 >
 > ```bash
-> ./bbox test apitools          # identical: ./bbox apitools test
-> ./bbox test apitools --no-up  # the sidecar is already running (CI brings the stack up itself)
+> ./dgo test apitools          # identical: ./dgo apitools test
+> ./dgo test apitools --no-up  # the sidecar is already running (CI brings the stack up itself)
 > ```
 >
 > That runs `apps/apitools/hooks/test`, which brings up the `feature-validation-api` driver from the

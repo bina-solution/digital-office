@@ -7,9 +7,9 @@
 # This verb appends the item there, applies just that key, and prints the item as `tasks show` does,
 # its console link included. The file stays in the checkout like any other edit, for whoever commits.
 #
-#   ./bbox project-pln report --said          # the agent: the person's last message in its session
-#   ./bbox project-pln report 'הקונסול לא נטען בטלפון'      # the words; the title is made of them
-#   ./bbox project-pln report 'a title' --body @/tmp/report.txt
+#   ./dgo project-pln report --said          # the agent: the person's last message in its session
+#   ./dgo project-pln report 'הקונסול לא נטען בטלפון'      # the words; the title is made of them
+#   ./dgo project-pln report 'a title' --body @/tmp/report.txt
 #
 # `--said` is what the agent's recipe runs: it carries no text at all, so there is nothing a small model
 # can mangle on the way (report.py, said_in_session; apps/operatives/README.md, «Free text in a recipe»).
@@ -40,7 +40,7 @@ APPLY="$(printf '%s\n' "${APPLY}" | grep -v POSTGRES_PASSWORD)"
 REF="$(printf '%s\n' "${APPLY}" | grep -F "[${KEY}]" | grep -oE '(created|updated) DGO-[0-9]+' | head -1 | grep -oE 'DGO-[0-9]+')"
 if [ -z "${REF}" ]; then
   printf '%s\n' "${APPLY}" | sed 's/^/  /'
-  say "${cr}[project-pln] ${KEY} is declared but NOT in Plane — apply it once more, not the report: ./bbox project-pln plan ${PLAN} --only ${KEY}${c0}"
+  say "${cr}[project-pln] ${KEY} is declared but NOT in Plane — apply it once more, not the report: ./dgo project-pln plan ${PLAN} --only ${KEY}${c0}"
   exit 1
 fi
 if printf '%s\n' "${APPLY}" | grep -F "[${KEY}]" | grep -q "updated ${REF} "; then

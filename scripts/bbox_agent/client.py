@@ -1,6 +1,6 @@
 """bbox_agent.client — the agent.v1 client: where the provider is, how we authenticate, one call.
 
-Nothing here knows any harness. The contract is ai/context/agent-contract.md; the provider is
+Nothing here knows any harness. The contract is context/dgo/agent-contract.md; the provider is
 whichever app declares capability `office-agent` with interface `agent.v1`.
 
 Reach (the whole latency story): the provider publishes its port on the docker HOST's loopback, so
@@ -34,7 +34,7 @@ REPO = Path(__file__).resolve().parents[2]
 DEFAULT_URL = "http://127.0.0.1:3081"
 CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")) / "bbox" / "agent.json"
 #: The protocol name of a link, and of the credentials it carries (`links.PROTOCOL`). The contract
-#: (`ai/context/dgo-remote-apps.md`) names one instance per office, `dgo_link-<office>`; the serving
+#: (`context/private/docs/dgo-remote-apps.md`) names one instance per office, `dgo_link-<office>`; the serving
 #: office's converge also writes one per served agent app. Both are tried, in that order.
 PROTOCOL = "dgo_link"
 #: The vault instance that holds a SERVED agent's action token (DGO-32). The office that serves an
@@ -121,7 +121,7 @@ def _remote_blocks() -> list[dict]:
 def _registry_blocks() -> list[dict]:
     """The same blocks, read from what layer 0 compiled of them (`.generated/registry/remote.<office>.<alias>.json`),
     for a python with no yaml: the Mac's system python3 runs this CLI, and without PyYAML `_state()` is empty — so
-    `bbox agent --office hp-laptop` found no HP at all (the Obsidian session, 2026-11-01). JSON needs nothing."""
+    `dgo agent --office hp-laptop` found no HP at all (the Obsidian session, 2026-11-01). JSON needs nothing."""
     offices: dict = {}
     for f in sorted((REPO / ".generated" / "registry").glob("remote.*.json")):
         try:
@@ -250,7 +250,7 @@ def _deployment_name() -> str:
     return "bina-deployment"
 
 
-#: The relay processes alive in this run, so an interrupted `bbox agent` takes them with it: each one
+#: The relay processes alive in this run, so an interrupted `dgo agent` takes them with it: each one
 #: runs in a session of its own (`killpg` reaches bash → limactl → ssh), and that same session is what
 #: keeps a Ctrl-C in the terminal from reaching them.
 _live: set = set()
@@ -372,7 +372,7 @@ def _relay(name: str, port: int) -> str:
     `<alias>.<office>` is a network alias on the link proxy: it resolves in a container on the office
     network and nowhere else. The Mac host is not there, and neither is a Linux host whose tunnel lives
     in a container (the HP, the Dell). So each connection is carried by one `docker exec -i` into this
-    office's dgo-extend, which is on that network. Measured 2026-11-02 on the Mac: `bbox agent --office
+    office's dgo-extend, which is on that network. Measured 2026-11-02 on the Mac: `dgo agent --office
     hp-laptop` dialled 10.79.5.1:10080, a tunnel address the host has no route to, on the port of the
     Mac's OWN listener (DGO-1127). "" when the name is not one this may pass to a shell."""
     if not _LINK_NAME_RE.fullmatch(name or "") or not 1 <= int(port) <= 65535:
@@ -417,7 +417,7 @@ def _vault_provider(office: str = "") -> Optional[dict]:
     (catalog → projection → compiler) being present and accepted on this machine. The credential the
     serving office handed over is a direct fact and carries everything needed to reach it — the
     serving office's own end of the pair (`address`), the adapter's `port`, and its `label` — so
-    `bbox agent --office <office>` works on a machine whose compiler has not caught up. An office may
+    `dgo agent --office <office>` works on a machine whose compiler has not caught up. An office may
     be named by its id, its label, or the account hint's half, all case-insensitively: a person says
     "macbook", the record may say "local with the label MacBook".
     """
@@ -526,7 +526,7 @@ def _served_provider() -> Optional[dict]:
     the office's own answer to "which apps of another office are reachable from here, and at which
     tunnel address". Discovery follows it for one reason: the owner's first use of a link is talking to
     the OTHER office's agent, and on that office nothing local provides `agent.v1` — so without this,
-    `bbox agent` refuses on the very machine the feature exists for. `--office <id>` narrows it.
+    `dgo agent` refuses on the very machine the feature exists for. `--office <id>` narrows it.
     """
     return remote_provider("")
 
@@ -546,7 +546,7 @@ def _peer_host(service: str) -> str:
 
 
 def _app_provider(app_id: str) -> Optional[dict]:
-    """An agent.v1 provider named by its app id (`bbox agent --app bina-claude list`, DGO-1074).
+    """An agent.v1 provider named by its app id (`dgo agent --app bina-claude list`, DGO-1074).
 
     The office agent is the app whose capability is `office-agent`; another app may serve the same
     contract under a name of its own (bina-claude: `claude-agent`), so it never competes for the
@@ -595,7 +595,7 @@ def _published_port(service: str, port: int) -> Optional[int]:
 def provider(office: str = "", app: str = "") -> dict:
     """Where an agent is: this office's own, or the one a linked office serves (DGO-32).
 
-    `office` names the far office explicitly (`bbox agent --office macbook list`); without it the
+    `office` names the far office explicitly (`dgo agent --office macbook list`); without it the
     local provider wins when there is one, and a served agent is the fallback. `app` names a local
     agent app by id (`--app bina-claude`), whatever its capability is called.
     """
@@ -647,7 +647,7 @@ def _engine_cmd(args: list, guest_timeout: Optional[float] = None) -> list:
     killed as a group (engine.sh exec starts the office's host daemons inside the caller's group, :560-567).
     The limit ends the command's CLI: a `docker exec`'s process in its container runs on to its own limits, and a
     `docker run --rm` whose PID 1 ignores SIGTERM (no --init) would be left running — give such a call --init."""
-    if sys.platform == "darwin" and not os.environ.get("BBOX_IN_GUEST"):
+    if sys.platform == "darwin" and not (os.environ.get("DGO_IN_GUEST") or os.environ.get("BBOX_IN_GUEST")):
         limit = ["timeout", "-k", "5", str(max(1, int(guest_timeout)))] if guest_timeout else []
         return ["bash", str(REPO / "packaging/macos/engine.sh"), "exec", "--", *limit, *args]
     return args
@@ -743,7 +743,7 @@ def _vault_token(instances, served_by: str = "") -> str:
         f"no credential for the agent of {served_by or 'the linked office'} in this office's vault — "
         f"tried {', '.join(names)}. This office's dgo-extend takes it over the link on its next "
         f"projection pass (DGO-1127) once both offices run it, the serving office's converge pushes it "
-        f"(`bbox dgo converge <office>`), or the catalog names the instance the contract wants "
+        f"(`dgo link converge <office>`), or the catalog names the instance the contract wants "
         f"(`dgo_link-<office>`)", 3)
 
 
@@ -881,7 +881,7 @@ def harness_normalize(ev: dict) -> list:
 class HarnessFallback:
     """agent.v1 answered from a linked office's HARNESS, through the link's app door (r030-204, DGO-1228).
 
-    WHY. An office that fell behind serves no agent door — the door is newer code than it runs — so `bbox agent
+    WHY. An office that fell behind serves no agent door — the door is newer code than it runs — so `dgo agent
     --office hp-laptop` met 502 (the HP, 761 commits behind, 2026-11-02), and the only way left to tell its agent
     «take dgo-stable» was the owner at the machine (rep-local-261102-201500). Its harness was there all along,
     behind the app the link already shares with this office: the screen speaks to it with `POST /api/<ns>/<method>`
@@ -1146,7 +1146,7 @@ class HarnessFallback:
 class Client:
     """One office agent provider, reached over agent.v1.
 
-    `office` names a LINKED office whose agent is wanted (`bbox agent --office macbook list`): the
+    `office` names a LINKED office whose agent is wanted (`dgo agent --office macbook list`): the
     provider is then resolved through this office's own `remote:`/`serve:` block, and the cached
     per-repo entry is deliberately NOT used — a URL cached for the local agent would answer for the
     wrong office, which is the one failure this flag exists to avoid.
@@ -1179,7 +1179,7 @@ class Client:
             # Discovery may know a URL the convention does not (DGO-32: an agent served by a linked
             # office answers on that office's tunnel address, not on this host's loopback). A
             # discovery failure is not fatal HERE — `login()` reports it with its own sentence, and
-            # `bbox agent doctor` has to be able to say "there is no provider" at all.
+            # `dgo agent doctor` has to be able to say "there is no provider" at all.
             try:
                 self.url = (provider().get("url") or DEFAULT_URL).rstrip("/")
             except AgentError:
@@ -1299,7 +1299,7 @@ class Client:
             never = isinstance(e.reason, (ConnectionRefusedError, socket.gaierror))
             if path.split("?")[0] != "/v1/health" and (method == "GET" or never) and self._fall_back(f"{self.url} unreachable ({e.reason})"):
                 return self._via_fallback(method, path, body, raw)
-            raise AgentError(f"provider unreachable at {self.url} ({e.reason}) — is the office up? try: bbox agent doctor", 3)
+            raise AgentError(f"provider unreachable at {self.url} ({e.reason}) — is the office up? try: dgo agent doctor", 3)
         except (socket.timeout, TimeoutError):
             raise AgentError(f"no answer from {self.url}{path} within {timeout or self.timeout:.0f}s — the engine is overloaded "
                              "or the harness is busy; retry, or raise --timeout", 3)
@@ -1309,7 +1309,7 @@ class Client:
             if method == "GET" and path.split("?")[0] != "/v1/health" and self._fall_back(f"{self.url} dropped the connection ({type(e).__name__})"):
                 return self._via_fallback(method, path, body, raw)
             raise AgentError(f"the connection to {self.url} dropped before an answer ({type(e).__name__}) — "
-                             "the provider's port is not being served on this host; try: bbox agent doctor", 3)
+                             "the provider's port is not being served on this host; try: dgo agent doctor", 3)
 
     # ── server-sent events
     def events(self, path: str) -> Iterator[dict]:
@@ -1356,7 +1356,7 @@ class Client:
             if self._fall_back(f"{self.url} dropped the connection ({type(e).__name__})"):
                 yield from self.fallback.events(path)
                 return
-            raise AgentError(f"the connection to {self.url} dropped before the stream opened ({type(e).__name__}); try: bbox agent doctor", 3)
+            raise AgentError(f"the connection to {self.url} dropped before the stream opened ({type(e).__name__}); try: dgo agent doctor", 3)
         ev, data, eid = None, [], None
         with resp:
             for line in resp:

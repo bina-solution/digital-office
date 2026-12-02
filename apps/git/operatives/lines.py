@@ -2,8 +2,8 @@
 """The git overview (GET /api/overview), as lines an agent can say: the forge, the repositories, one line
 per account and one per mirror — each part saying when it could not be read.
 
-The git recipe pipes into it — `./bbox git overview | python3 apps/git/operatives/lines.py`, or the same
-API through `./bbox remote <office> <alias> /api/overview`, whose first line (`HTTP <status>  GET
+The git recipe pipes into it — `./dgo git overview | python3 apps/git/operatives/lines.py`, or the same
+API through `./dgo remote <office> <alias> /api/overview`, whose first line (`HTTP <status>  GET
 <url>`) it skips and whose office it names. The overview holds up to 100 repository records ahead of
 the accounts and the mirrors: read whole, they sit where a model's context cuts it. An answer that is
 not an overview is printed as it came and exits 1, so a git that did not answer is never "no repos".

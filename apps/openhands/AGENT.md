@@ -14,7 +14,7 @@ ships off. It has no console tile.
 - Its own `*.md` files (PRODUCT.md, current.md, next.md) describe the June 2026 deployment on the
   VPS. The compose names that machine's paths (`/var/run/docker.sock`, `/root/digital-office`).
   On another office it would reach the wrong engine.
-- Coding work in this office goes through bina-ds (`bbox agent`), not here.
+- Coding work in this office goes through bina-ds (`dgo agent`), not here.
 
 Gates: G23 (a gallery app ships disabled), G27. It also appears in G32's and G84's exemption lists,
 which excuse it rather than check it.

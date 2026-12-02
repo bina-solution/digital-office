@@ -7,7 +7,7 @@
 #   state list | ls     list dumps newest-first, marking the one `load` would pick
 #   state info|verify|reset   passed straight through to browser42-state.sh
 #
-# `bbox b42 <verb>` forwards here unchanged. The archive naming — `data/browser42-state-*.tar.gz.enc`
+# `dgo b42 <verb>` forwards here unchanged. The archive naming — `data/browser42-state-*.tar.gz.enc`
 # plus the legacy `data/browser42/*.tar.gz.enc` — used to live in bbox and in scripts/onboarding, so
 # three files had to agree on one app's filename format for "load the latest dump" to mean the same
 # thing in each. It is one app's convention, so it lives with the app (gate G31).
@@ -39,15 +39,15 @@ case "${verb}" in
     f="${1:-}"
     if [ -z "${f}" ]; then
       f="$(newest_dump)"
-      [ -n "${f}" ] || die "no browser42 dump under data/ — run 'bbox b42 dump' first"
+      [ -n "${f}" ] || die "no browser42 dump under data/ — run 'dgo b42 dump' first"
       say "loading latest dump: $(basename "${f}")"
     fi
     sh "${B42}" load "${f}" ;;
 
   list|ls)
     files="$(list_dumps)"
-    [ -n "${files}" ] || { say "no browser42 dumps under data/ (run 'bbox b42 dump')"; exit 0; }
-    say "browser42 state dumps (newest first; ${cg}★${c0} = default for 'bbox b42 load'):"
+    [ -n "${files}" ] || { say "no browser42 dumps under data/ (run 'dgo b42 dump')"; exit 0; }
+    say "browser42 state dumps (newest first; ${cg}★${c0} = default for 'dgo b42 load'):"
     first=1
     while IFS= read -r f; do
       [ -n "$f" ] || continue
@@ -67,5 +67,5 @@ EOF
   newest) newest_dump ;;
 
   info|verify|reset) sh "${B42}" "${verb}" "$@" ;;
-  *) die "unknown: bbox b42 ${verb:-<none>}  (dump|load|list|newest|info|verify|reset)" ;;
+  *) die "unknown: dgo b42 ${verb:-<none>}  (dump|load|list|newest|info|verify|reset)" ;;
 esac

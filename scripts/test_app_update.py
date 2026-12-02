@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_app_update.py — `bbox update <app>` compiles first and brings up a provider the app newly requires that has
+"""test_app_update.py — `dgo update <app>` compiles first and brings up a provider the app newly requires that has
 no container, before it touches the app; a provider that has containers is never touched (DGO-1583).
 
     python3 scripts/test_app_update.py
@@ -100,7 +100,12 @@ echo "dc $*" >> "${STUB}/dc.log"
 case "$1 ${2:-}" in
   "config --services") cat "${STUB}/declared" ;;
   "config -q")         [ -f "${STUB}/configq.rc" ] && { echo "service \"x\" refers to undefined volume y"; exit "$(cat "${STUB}/configq.rc")"; } ;;
-  "config --images")   echo "img-$3" ;;
+  "config --images")   cat "${STUB}/dep-first" 2>/dev/null; cat "${STUB}/images.$3" 2>/dev/null || echo "img-$3" ;;
+  "config --format")   # `config --format json <svc>`: the service and, when ${STUB}/dep-first names one, its dependency
+    i="$(cat "${STUB}/images.$4" 2>/dev/null || echo "img-$4")"
+    d="$(cat "${STUB}/dep-first" 2>/dev/null)"
+    dep=""; [ -n "${d}" ] && dep=", \"dep\": {\"image\": \"${d}\"}"
+    printf '{"name": "t", "services": {"%s": {"image": "%s"}%s}}\n' "$4" "${i}" "${dep}" ;;
   "ps -a")
     if [ "${3:-}" = -q ]; then awk -v s="$4" '$1 == s {print "cid-" s; exit}' "${STUB}/ps"
     else [ -f "${STUB}/ps.rc" ] && exit "$(cat "${STUB}/ps.rc")"; cat "${STUB}/ps"; fi ;;
@@ -136,6 +141,7 @@ deploy_ledger_gate() {
 
 DOCKER_STUB = r'''#!/usr/bin/env bash
 # a container's state comes from ${STUB}/ps; one image id for every container and tag unless ${STUB}/image.after
+[ "$1" = tag ] && echo "docker tag $2 $3" >> "${STUB}/dc.log"
 if [ "$1" = inspect ]; then
   svc="${4#cid-}"; st="$(awk -v s="${svc}" '$1 == s {print $2; exit}' "${STUB}/ps")"
   case "$3" in
@@ -270,7 +276,7 @@ def the_update(tmp):
     (repo / "scripts" / "dc").chmod(0o755)
     (tmp / "bin" / "docker").chmod(0o755)
 
-    # 1. Exampleu's take (DGO-1577): the checkout moved to the split and `bbox update drive` is the update. The keys
+    # 1. Exampleu's take (DGO-1577): the checkout moved to the split and `dgo update drive` is the update. The keys
     #    of .env and the compile come first, the two engines that have no container are built and brought up
     #    alone, in the plan's order, with drive-local's own hooks around its containers, and only then is drive
     #    itself built.
@@ -279,7 +285,7 @@ def the_update(tmp):
           o.before("ledger build", "secrets --env .env --if-fresh") and o.before("secrets --env .env --if-fresh", "render")
           and o.before("render", "dc config -q") and o.before("dc config -q", "dc config --services"), o.out)
     check("the update says it compiled, and that a rollback in force ends there",
-          o.said("compiled the checkout, as `bbox run` does (a `bbox rollback` in force ends here)"), o.out)
+          o.said("compiled the checkout, as `dgo run` does (a `dgo rollback` in force ends here)"), o.out)
     asked = o.stub / "plan.asked"
     check("the plan is asked for the named app", asked.exists() and asked.read_text().split() == ["drive"], o.out)
     check("drive-local: its prepare, then its build, then its containers alone, then its onboard",
@@ -376,11 +382,11 @@ def the_update(tmp):
     check("the app itself is still updated as before, and the update exits 1", o.logged("dc build drive") and o.rc == 1, o.out)
 
     # 7. A compile that fails AFTER it began to write (the serve plan, a registry), or one compose refuses: answered
-    #    as `bbox run` answers it — nothing updated, nothing built, no compile «put back» that might not be whole.
+    #    as `dgo run` answers it — nothing updated, nothing built, no compile «put back» that might not be whole.
     o = Office(tmp, "halfcompile")
     o.put("render.rc", "1")
     o.run("drive")
-    check("a compile that stopped after it began to write: no app updated, as `bbox run` refuses it too",
+    check("a compile that stopped after it began to write: no app updated, as `dgo run` refuses it too",
           o.said("no app updated — the compile stopped after it began to write")
           and not any(ln.startswith(("dc build", "dc up", "rollback")) for ln in o.log()) and o.rc == 1, o.out)
     check("…and it names the generation that puts back the compile it replaced",
@@ -404,7 +410,7 @@ def the_update(tmp):
           and not o.logged("render") and not o.logged("secrets --env .env --if-fresh") and o.rc == 1, o.out)
 
     # 7c. Only what the CHECKOUT added is brought up: a provider that was already in the compile this update found,
-    #     is not pending and has no container was taken down (`bbox stop` removes containers) or left out by
+    #     is not pending and has no container was taken down (`dgo stop` removes containers) or left out by
     #     choice — named, with what it means for the app, and not touched.
     o = Office(tmp, "takendown")
     o.found(["forward-auth", "connections", "postgres", "supabase", "drive-google", "drive"])
@@ -450,8 +456,8 @@ def the_update(tmp):
     check("…and the next update of drive still brings them up",
           o.logged(up("drive-local")) and o.logged(up("drive-google")) and o.rc == 0, o.out)
 
-    # 7f. A pending provider that has containers (brought up by `bbox run`, or the apps screen) leaves the list, so a
-    #     later `bbox stop` of it is never undone by an update.
+    # 7f. A pending provider that has containers (brought up by `dgo run`, or the apps screen) leaves the list, so a
+    #     later `dgo stop` of it is never undone by an update.
     o = Office(tmp, "cleaned")
     o.found(["forward-auth", "connections", "postgres", "supabase", "drive-local", "drive-google", "drive"])
     (o.repo / "data" / ".deploy").mkdir(parents=True)
@@ -520,13 +526,13 @@ def the_update(tmp):
     check("the provider still comes up and drive is updated", o.logged(up("drive-local")) and o.logged("dc build drive"), o.out)
     check("and the update exits 1", o.rc == 1, o.out)
 
-    # 11. What a provider's bring-up leaves to `bbox run` is said.
+    # 11. What a provider's bring-up leaves to `dgo run` is said.
     o = Office(tmp, "later")
     o.put("ps", "rest running\nstorage running\ndrive running\n")
     o.found(["postgres", "supabase", "drive"])          # the vault is what this checkout adds here
     o.run("drive")
-    check("a provider with a gated host: its sign-in refresh is left to `bbox run`, and said",
-          o.said("the sign-in refresh of the host it gates comes with the next `bbox run`"), o.out)
+    check("a provider with a gated host: its sign-in refresh is left to `dgo run`, and said",
+          o.said("the sign-in refresh of the host it gates comes with the next `dgo run`"), o.out)
 
     # 12. The app's own recreate is the one it always was: compose starts the app's own dependencies with it (its
     #     database, its init and migrate containers), so there is no --no-deps on it, nor on a rollback.
@@ -548,7 +554,7 @@ def the_update(tmp):
     o = Office(tmp, "order")
     o.put("plan", "named drive-local drive-local apps drive-local\nnamed drive drive apps drive\n")
     o.run("drive", "drive-local")
-    check("`bbox update drive drive-local` updates drive-local first",
+    check("`dgo update drive drive-local` updates drive-local first",
           o.before("dc build drive-local", "dc build drive"), o.out)
 
     # 15. --timeout reaches the providers' wait, in both of its forms (the spaced one used to name a service).
@@ -568,12 +574,42 @@ def the_update(tmp):
     o = Office(tmp, "timeout4").run("drive", "--timeout", "5m")
     check("--timeout that is not whole seconds is a usage error (exit 2), and nothing runs", o.rc == 2 and o.log() == [], o.out)
 
+    # 15b. An image pinned by digest (gate G15, DGO-2540) is not put back by a tag: `docker tag` refuses a digest
+    #      reference, and compose runs the digest the compose file names. Said, and the update exits 1 — never the old
+    #      «did not come back … this is the environment» after a re-tag that could not happen.
+    o = Office(tmp, "pinned")
+    o.put("images.drive", "postgres:17@sha256:" + "a" * 64 + "\n")
+    o.put("image.after", "sha256:fedcba9876543210fedcba9876543210")
+    o.put("after-up.drive", "unhealthy")
+    o.run("drive")
+    check("an unhealthy update of a digest-pinned image is not re-tagged back: said, and exit 1",
+          o.said("drive is pinned by digest (postgres:17@…): a tag cannot bring") and o.rc == 1
+          and not o.said("this is the environment") and o.logged("dc up -d --force-recreate drive")
+          and len([ln for ln in o.log() if ln == "dc up -d --force-recreate drive"]) == 1
+          and not any(ln.startswith("docker tag") and "@sha256:" in ln for ln in o.log()), o.out)
+
+    # 15c. The SERVICE'S OWN image, never its dependency's: compose's `config --images <svc>` lists the depends_on's
+    #      images too, in no fixed order (issues/bbox-update-takes-a-dependency-s-image-name-for-a-service-with-
+    #      depends-on.yaml: the edge's socket proxy, bina-claude-desktop's terminal). Here the dependency's line comes
+    #      first and it is pinned: drive's previous image is tagged as drive's, and drive is rolled back by its tag.
+    o = Office(tmp, "depfirst")
+    o.put("dep-first", "postgres:17@sha256:" + "c" * 64 + "\n")
+    o.put("images.drive", "ghcr.io/acme/drive:latest\n")     # not the container's own Config.Image (img-drive)
+    o.put("image.after", "sha256:fedcba9876543210fedcba9876543210")
+    o.put("after-up.drive", "unhealthy")
+    o.run("drive")
+    check("a service with a dependency listed first: its own image is read, tagged :previous and rolled back by it",
+          o.logged("docker tag sha256:0123456789abcdef0123456789abcdef ghcr.io/acme/drive:previous")
+          and o.logged("docker tag sha256:0123456789abcdef0123456789abcdef ghcr.io/acme/drive:latest")
+          and not o.said("pinned by digest") and not any("postgres" in ln for ln in o.log() if ln.startswith("docker tag")),
+          o.out)
+
     # 16. What a provider's bring-up by an update does not do is said: its n8n automations.
     o = Office(tmp, "automations")
     o.put("plan", PLAN + "later drive-local automations\n")
     o.run("drive")
     check("a provider with automations: said that an update does not push them, and what does",
-          o.said("its automations (n8n blueprints) are not pushed by an update: `bbox n8n push drive-local` does"), o.out)
+          o.said("its automations (n8n blueprints) are not pushed by an update: `dgo n8n push drive-local` does"), o.out)
 
     # 17. The same bring-up RUN, as the apps screen's enable runs it for a provider that has no container (DGO-1496):
     #     one provider, from the checkout the file sits in; its exit says up, not up, up with a hook that failed, usage.

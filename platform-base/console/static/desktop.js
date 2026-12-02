@@ -1,7 +1,7 @@
 /* desktop.js — the console on a computer ("שולחן עבודה"): the ONE shell of a screen 1024px wide or wider (DGO-2132).
  *
  * A spatial window manager for the shell, after Scott Jenson's Akademy 2026 prototype (the idea
- * inventory is ai/context/console-desktop-working-memory.md §3.S):
+ * inventory is context/private/docs/console-desktop-working-memory.md §3.S):
  *   - a centred FOCUS ZONE with a FLANK either side; a window's scale is a function of WHERE it is —
  *     full size in the zone, shrinking along one curve into the flanks (S3, S5, S6);
  *   - the background grid is drawn with that same curve, so the shrink reads as space compressing,
@@ -72,7 +72,7 @@
       : w.ext ? { id: w.mid, name: w.ext.name, icon: w.ext.icon || "external" } : { id: w.mid, name: w.mid, icon: "app" });
   const icon = name => (typeof mIcon === "function" ? mIcon(name) : "");
   // The shell's ONE reading of a remote app (app.js: `remote: {office, label}` on a module entry —
-  // an app that runs on a LINKED office, ai/context/dgo-remote-apps.md §4). Borrowed, like
+  // an app that runs on a LINKED office, context/private/docs/dgo-remote-apps.md §4). Borrowed, like
   // `externalUrl` below and for the same reason: one derivation, resolved at call time, empty when
   // the shell has not loaded yet (then a module is simply a module).
   const remoteInfo = m => (typeof window.remoteInfo === "function" ? window.remoteInfo(m) : null);
@@ -247,7 +247,9 @@
       const r = remoteOfWin(w) || (m ? remoteInfo(m) : null);
       if (m && r && r.off) { remoteDownCard(w, m); return; }
       if (w.ext.refused) return;        // #63: the app refuses a frame — the window is its card (guardFrame)
-      if (w.ext.ask) askOwnHost(w, true); else if (w.frame) w.frame.src = extSrc(w); return;
+      const md = realDomainTile(w);     // a real domain: asked first, as the shell's frame is (DGO-2238)
+      if (md) openWinOnDomain(w, md, true); else if (w.ext.ask) askOwnHost(w, true); else if (w.frame) w.frame.src = extSrc(w);
+      return;
     }
     const m = modById(w.mid);
     if (!m || !w.frame) return;
@@ -273,7 +275,48 @@
   // domain the frame signs itself in silently while the provider's session is alive, so the frame goes
   // first and the host is asked straight after it (app.js: watchOwnHost) — `probed` is that "it has
   // had its chance" mark, and it is what keeps the silently-signed-in case from being interrupted.
+  // ON A REAL DOMAIN A WINDOW IS ASKED FIRST TOO (DGO-2238) — framed first, a host whose sign-in had run out showed the
+  // browser's dead page (its login page refuses a frame) until the card came. The same decision as the shell's own frame
+  // (app.js domainOpen), with this window's closures: known, or no answer within 4 s → the frame (left as it is when it
+  // already shows the app); «sign in» → the «מתחברת…» card, a hidden silent sign-in, asked again → the frame; still
+  // «sign in» → the trip, only for a window being OPENED; else the card. EVERY ask of such a window comes here — the
+  // first, a return to the tab, a wake, «נסה שוב» — so none is unlimited and none draws a wrong card over a working
+  // frame; a run token makes an older ask of the same window stop drawing. Which windows: decided from the tile as the
+  // registry has it NOW (a window restored from an old layout carries no `ask`), never on `*.localhost` or an address,
+  // whose order stays askOwnHost's below. (The reader of the first attempt, context/private/notes/DGO-2238-desktop.md.)
+  function realDomainTile(w) {
+    if (noNestedHost(location.hostname)) return null;
+    const m = modById(String(w.mid).replace(/^ext:/, "")) || w.ext.ask;
+    return m && m.signed_in ? m : null;
+  }
+  function openWinOnDomain(w, m, opening) {
+    const box = () => w.el.querySelector(".dk-ask") || w.el.querySelector(".dk-body").appendChild(h("div", "dk-ask"));
+    // a new run before anything is drawn, the office card included: an older run still in flight stops drawing
+    const run = (w.ext.run = (w.ext.run || 0) + 1);
+    // «נסה שוב» is ONE try: after it, an office measured off is its card again (the old order: `off` outranked the answer)
+    const anyway = !!w.ext.anyway; w.ext.anyway = false;
+    if (isOff(m) && !anyway) { box().innerHTML = externalNotice(m, w.ext.url, ""); return; }   // the office, first
+    // …and never over guardFrame's answer: an app that refuses a frame (#63) keeps its «refused» card, whatever this asks
+    const here = () => wins.includes(w) && !w.sleeping && w.ext.run === run && !w.ext.refused && !!w.frame;
+    w.ext.probed = 1;
+    return domainOpen(() => askHostBriefly(m), here,
+      () => {
+        const card = w.el.querySelector(".dk-ask"), was = card && card.innerHTML;
+        if (card) card.innerHTML = "";
+        if (was || w.frame.getAttribute("src") !== extSrc(w)) w.frame.src = extSrc(w);
+      },
+      () => {                            // the opening card; the «if the window stays empty» hint would contradict it
+        const hint = w.el.querySelector(".dk-exthint"); if (hint) hint.remove();
+        box().innerHTML = externalNotice(m, w.ext.url, "opening");
+      },
+      () => silentSignIn(externalUrl(m) + m.signed_in),
+      () => !!opening && enterOwnHost(m),
+      () => { box().innerHTML = externalNotice(m, w.ext.url, "signin"); });
+  }
+
   async function askOwnHost(w, opening) {
+    const md = realDomainTile(w);
+    if (md) return openWinOnDomain(w, md, opening);
     // the tile as the registry has it now: a window restored from a saved layout carries it as it was
     const m = modById(String(w.mid).replace(/^ext:/, "")) || w.ext.ask;
     // …and a window of a LINKED office whose office is measured unreachable (app.js: isOff) is the
@@ -1385,7 +1428,7 @@
   }
 
   // ── dock ────────────────────────────────────────────────────────────────────────────────
-  // WHY THE DOCK IS BUDGETED (ai/context/console-dock-capacity-design.md): one 46px tile per
+  // WHY THE DOCK IS BUDGETED (context/private/docs/console-dock-capacity-design.md): one 46px tile per
   // (app × machine) in an uncapped row made the dock's WIDTH a function of how many apps exist —
   // 2189px of content against a pill capped at `100vw - 40px`, hard-clipped, which at the owner's
   // own width left 17 of 40 tiles unreachable by pointer while the desktop's rail was hidden.
@@ -2175,7 +2218,7 @@
       [6, 10, 14, 20].map(n => "<option" + (prefs.live === n ? " selected" : "") + ">" + n + "</option>").join("") +
       '</select><span class="sub">חלונות ותיקים יותר נכנסים למנוחה עד שנוגעים בהם</span></label>' +
       '<div class="dk-row"><button class="btn ghost sm" type="button" data-k="reset">איפוס סידור החלונות</button></div>' +
-      '<div class="dk-note" title="המקורות והמיפוי המלא: ai/context/console-desktop-working-memory.md">הרעיונות מבוססים על ההרצאה של סקוט ג׳נסון ב-Akademy 2026.</div></div>';
+      '<div class="dk-note" title="המקורות והמיפוי המלא: context/private/docs/console-desktop-working-memory.md">הרעיונות מבוססים על ההרצאה של סקוט ג׳נסון ב-Akademy 2026.</div></div>';
     c.querySelectorAll("[data-k]").forEach(inp => {
       const k = inp.dataset.k;
       if (k === "reset") { inp.addEventListener("click", () => target.reset()); return; }
@@ -2205,7 +2248,7 @@
     home: office => openHome(office),
     openModule: (m, rest) => openModule(m, rest),
     refresh() { if (!root) return; buildDock(); if (homeRedraw) homeRedraw(); },
-    askOwnHosts() { wins.forEach(w => { if (w.ext && w.ext.ask && !w.sleeping) askOwnHost(w); }); },
+    askOwnHosts() { wins.forEach(w => { if (w.ext && (w.ext.ask || realDomainTile(w)) && !w.sleeping) askOwnHost(w); }); },
     askAnyway(id) { const w = wins.find(x => x.mid === "ext:" + id); if (w) { w.ext.anyway = true; askOwnHost(w); } },
     renderSettings,
     setPref,

@@ -174,7 +174,7 @@ cp -R "${repo}/platform-base/console/static" "${repo}/platform-base/console/modu
 git -C "${repo}" show -s --format=%ct HEAD > "${snapshot}/commit-time"
 run_go() {   # run_go <workdir> <shell command>
   docker run --rm -u "$(id -u):$(id -g)" -e HOME="${cache}/home" -e GOCACHE="${cache}/home/go-cache" \
-    -e GOFLAGS=-mod=mod -v "${repo}:${repo}" -v "${cache}:${cache}" -w "$1" golang:1.22 bash -c "$2"
+    -e GOFLAGS=-mod=mod -v "${repo}:${repo}" -v "${cache}:${cache}" -w "$1" golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666 bash -c "$2"
 }
 run_go "${repo}/packaging/dgo" "CGO_ENABLED=0 GOOS=${goos} GOARCH=${goarch} go build -trimpath -buildvcs=false -tags consoleembed \
   -ldflags '-s -w -X main.version=${version:-0.2.local}' -o '${lib}/libdgo.so' ." \

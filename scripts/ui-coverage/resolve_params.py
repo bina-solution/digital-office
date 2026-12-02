@@ -11,7 +11,7 @@ empty, and the map must not stay blocked on that. Here we talk to each container
 
 Also seeds INDOX documents when the repo is empty — most of INDOX's routes are
 document-shaped, so an empty repo makes them permanently unreachable. The full
-`bbox indox demo run` path drives the whole n8n sync pipeline; this writes the same kind
+`dgo indox demo run` path drives the whole n8n sync pipeline; this writes the same kind
 of rows straight through the documents upsert API, which is all the UI map needs.
 
 Run: python3 scripts/ui-coverage/resolve_params.py [--data data/browser42]
@@ -79,7 +79,7 @@ INDOX_DOCS = [
      "COMPANY_NAME": "אלמוני שיווק", "NAME": "הזמנת רכש 10004",
      "DOC_DATE": "28/05/2026", "PURCHASE_ID": "PO25010004"},
     {"ID": "demo-inv-1002", "TYPE": "INVOICE", "SHORT_DOC_ID": "00005",
-     "COMPANY_DOC_ID": "SI260000005", "COMPANY_ID": "500000310",
+     "COMPANY_DOC_ID": "SI260000005", "COMPANY_ID": "500000336",
      "COMPANY_NAME": "ספק יוד", "NAME": "חשבונית מס 00005",
      "DOC_DATE": "14/05/2026", "DOC_TOTAL_AMOUNT": "12800"},
     {"ID": "demo-inv-1003", "TYPE": "INVOICE", "SHORT_DOC_ID": "00003",

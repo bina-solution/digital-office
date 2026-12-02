@@ -1,0 +1,114 @@
+# meet-zoom — the Zoom provider of the generic `meet` app (context/dgo/provider-apps.md; DGO-2364).
+#
+# Everything that is Zoom's lives here and nowhere else: its API's client (zoom.py), what this office has seen of the
+# account's recordings and one round of fetching them (sync.py), the doors (app.py). «פגישות» finds this app by its
+# name and takes what it offers through its own door (apps/meet, `dgo meet import`); it holds no Zoom code.
+#
+# NO SECRET IS IN THIS FILE, IN .env OR IN THIS APP'S DATA. The Server-to-Server app's three values and the Zoom user
+# are the row `meet-zoom-s2s` in the credential plane; a round leases them, holds them as locals, and lets them go.
+services:
+  meet-zoom:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: meet-zoom-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: meet-zoom
+    restart: unless-stopped
+    environment:
+      - SENTRY_DSN=${MEET_ZOOM_SENTRY_DSN:-}
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+      - CONNECTIONS_URL=${CONNECTIONS_URL:-http://connections:8990}
+      - MEET_ZOOM_STATE_DIR=/data
+      # A round by itself every this many seconds (0 = only when asked: `dgo meet-zoom sync`, POST /v1/sync).
+      # Fifteen minutes is 96 asks a day; Zoom's limit for this call is per second, far above it.
+      - MEET_ZOOM_POLL_SECONDS=${MEET_ZOOM_POLL_SECONDS:-900}
+      # How far back a round looks. Zoom keeps a cloud recording as long as the account's own setting says.
+      - MEET_ZOOM_DAYS=${MEET_ZOOM_DAYS:-30}
+      # Who may take a recording's bytes and say «taken»: «פגישות»' own door, by its name on the office's network.
+      # (The recorder that places a meeting sits on meet's closed network and asks through meet-start, which is on
+      # both — apps/meet/start/server.py, /api/recorder/provider.)
+      - MEET_ZOOM_PEERS=${MEET_ZOOM_PEERS:-meet-start-${DEPLOYMENT_NAME:-bina-deployment}}
+      # The office's event stream (flow.v1): dgo:flow:meet-zoom on the office redis.
+      - REDIS_HOST_INTERNAL=${REDIS_HOST_INTERNAL:-redis}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    volumes:
+      # in the DGO folder's data/meet-zoom/state: the ledger and, between a fetch and «פגישות» taking it, the files
+      - ../../data/meet-zoom/state:/data
+      # the office's ONE flow.v1 publisher (DGO-1402) — the platform's file, never a copy of it here
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+    networks:
+      - traefik-network
+    healthcheck:
+      # python, never curl: python:3.12-slim has no curl (gate G18).
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8992/healthz',timeout=8).status==200 else 1)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          # It asks Zoom and streams files to disk a megabyte at a time; it holds no recording in memory.
+          cpus: '0.25'
+          memory: 256M
+        reservations:
+          cpus: '0.02'
+          memory: 48M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+  # Zoom's OWN client, in the office (Dockerfile.desktop), streamed to the console's «זום דסקטופ» tile. ON DEMAND
+  # (app.json routing `on_demand`): it runs while it is used and stops by itself after two idle hours; opening the
+  # tile starts it again. Its sign-in lives in data/meet-zoom/desktop (/config), so a stop or a recreate keeps it.
+  meet-zoom-desktop:
+    build:
+      context: .
+      dockerfile: Dockerfile.desktop
+    image: meet-zoom-desktop:${IMAGE_TAG:-local}
+    container_name: meet-zoom-desktop-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: meet-zoom-desktop
+    restart: unless-stopped
+    environment:
+      - PUID=${MEET_ZOOM_DESKTOP_PUID:-1000}
+      - PGID=${MEET_ZOOM_DESKTOP_PGID:-1000}
+      - TZ=${TZ:-Asia/Jerusalem}
+      - TITLE=Zoom
+      - SELKIES_UI_TITLE=Zoom
+      - SELKIES_UI_SHOW_LOGO=false
+    volumes:
+      # the person's Zoom: its sign-in (~/.zoom) and settings — the DGO folder's data/meet-zoom/desktop
+      - ../../data/meet-zoom/desktop:/config
+    # Chromium-class streaming and Qt's GL want shared memory; the default 64 MB stalls the stream (apps/cad, the same).
+    shm_size: "1gb"
+    networks:
+      - traefik-network
+    healthcheck:
+      # the stream's own web server answers (the base image has curl)
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:3000/"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          # Zoom in a meeting decodes and draws every video on the CPU (no GPU here). Measured on the HP, 2026-11-25
+          # (DGO-2364): the idle window, signed out, nobody watching — zoom 73% of a core, Xvfb 4%, selkies 2%,
+          # 312–373 MiB. So one core and 1.5 GB, and ON DEMAND: two idle hours stop it (app.json).
+          cpus: '1.0'
+          memory: 1536M
+        reservations:
+          cpus: '0.05'
+          memory: 256M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

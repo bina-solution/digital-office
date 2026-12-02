@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: cleanup-options — what a cleanup could free, and which actions this office allows (runs none):  ./bbox machine cleanup-options
+#: cleanup-options — what a cleanup could free, and which actions this office allows (runs none):  ./dgo machine cleanup-options
 # Pipes the app's own CLI (platform-base/machine/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

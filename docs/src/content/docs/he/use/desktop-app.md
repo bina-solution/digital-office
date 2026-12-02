@@ -12,10 +12,13 @@ description: מורידים את אפליקציית הלשכה הדיגיטלי�
 
 ## הורדה
 
+הדרך הרשמית: [דף ההורדות](https://digital-office.co.il/download.html) באתר, עם הגרסה האחרונה לכל מערכת (גם לאנדרואיד), הגודל וטביעת ה-SHA-256 של כל קובץ. הקבצים למחשב, אותם קבצים כמו בדף:
+
 | מחשב | הקובץ |
 |---|---|
 | Windows 10 או 11, ‏64 ביט | [dgo-desktop-win-x64.exe](https://github.com/bina-solution/digital-office/releases/latest/download/dgo-desktop-win-x64.exe) |
-| macOS 13 ומעלה, Apple silicon או Intel | [dgo-desktop-mac-universal.dmg](https://github.com/bina-solution/digital-office/releases/latest/download/dgo-desktop-mac-universal.dmg) |
+| macOS 13 ומעלה, Apple silicon ‏(M1 ואילך) | [dgo-desktop-mac-arm64.dmg](https://github.com/bina-solution/digital-office/releases/latest/download/dgo-desktop-mac-arm64.dmg) |
+| macOS 13 ומעלה, Intel | [dgo-desktop-mac-x64.dmg](https://github.com/bina-solution/digital-office/releases/latest/download/dgo-desktop-mac-x64.dmg) |
 | Debian או Ubuntu | [dgo-desktop-linux-amd64.deb](https://github.com/bina-solution/digital-office/releases/latest/download/dgo-desktop-linux-amd64.deb) |
 | Fedora או RHEL | [dgo-desktop-linux-x86_64.rpm](https://github.com/bina-solution/digital-office/releases/latest/download/dgo-desktop-linux-x86_64.rpm) |
 | כל Linux אחר | [dgo-desktop-linux-x86_64.AppImage](https://github.com/bina-solution/digital-office/releases/latest/download/dgo-desktop-linux-x86_64.AppImage) |
@@ -36,7 +39,8 @@ description: מורידים את אפליקציית הלשכה הדיגיטלי�
 
 ### macOS
 
-1. פתחו את `dgo-desktop-mac-universal.dmg` וגררו את «Digital Office» אל Applications.
+1. פתחו את ה-DMG של המק שלכם (תפריט Apple ← «אודות המק הזה»: «שבב: Apple M…» הוא `dgo-desktop-mac-arm64.dmg`,
+   «מעבד: Intel…» הוא `dgo-desktop-mac-x64.dmg`) וגררו את «Digital Office» אל Applications.
 2. פתחו אותה מ-Applications. ‏macOS אומר שאינו יכול לבדוק או לאמת את האפליקציה. סגרו את ההודעה: «Done» («סיום»),
    או «Cancel» («ביטול») ב-macOS 13 ו-14. אל תעבירו אותה לפח.
 3. פתחו את System Settings ← Privacy & Security («הגדרות המערכת ← פרטיות ואבטחה»). תחת Security, ליד «Digital Office», לחצו «Open Anyway» («פתח בכל זאת») ואשרו בסיסמה.

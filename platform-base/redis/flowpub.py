@@ -8,7 +8,7 @@
     read -r sid t0 < <(python3 flowpub.py start ci-runner job "gates-hosted · 57ef890") || true  # a bash hook
     [ -n "$sid" ] && python3 flowpub.py end ci-runner job "$sid" "$t0" ok "gates-hosted · 57ef890" || true
 
-THE CONTRACT is flow.v1 (ai/context/build-your-first-app.md § «The event stream», read by
+THE CONTRACT is flow.v1 (context/dgo/build-your-first-app.md § «The event stream», read by
 platform-base/redis/flow.py and by «כל מקביל»'s `flow` lane): one Redis stream per app, `dgo:flow:<app>`; an
 event is one XADD of `type` (dotted), `title` (one line a person reads), `at` (ISO-8601 UTC), `app`, and
 optionally `link` and `data` (a JSON object), capped `MAXLEN ~ 1000` with its EXPIRE (30 days) renewed in the
@@ -239,10 +239,36 @@ def emit(app: str, type_: str, title: str, data: dict | None = None, link: str =
         return False
 
 
-def span_start(app: str, kind: str, title: str, data: dict | None = None, link: str = "") -> tuple[str, int, bool]:
+def publish_now(cmd, app: str, type_: str, title: str, data: dict | None = None, link: str = ""):
+    """The same event as emit(), written NOW through the caller's own redis connection — `cmd(*args)` sends one
+    command and returns redis's answer — for a caller that may move past its input only once the event is in: the
+    group's bot source (apps/azaria-group/relay/botsource.py) moves Telegram's offset after this returns, so a
+    queue that drops would lose a message. Returns the stream id. The opposite of emit() on purpose: it RAISES what
+    the connection raises, and ValueError for an event the contract refuses, so the caller asks again. XADD and
+    EXPIRE go as two commands, as the bot source wrote them before: the event counts as written once XADD answered,
+    so a refused EXPIRE is not raised — the event is in, and the caller must not write it twice."""
+    fields = fields_of(app, type_, title, data, link)
+    if fields is None:
+        _count("refused", f"not an app id or a type: {app!r} {type_!r}"[:200])
+        raise ValueError(f"not an app id or a type: {app!r} {type_!r}"[:200])
+    key = PREFIX + app
+    eid = cmd("XADD", key, "MAXLEN", "~", str(MAXLEN), "*", *fields)
+    try:
+        cmd("EXPIRE", key, str(TTL_S))
+    except Exception:                                            # noqa: BLE001 — the event is in (above)
+        pass
+    _count("sent")
+    return eid
+
+
+def span_start(app: str, kind: str, title: str, data: dict | None = None, link: str = "",
+               sid: str = "") -> tuple[str, int, bool]:
     """The first half of a bar: `<kind>.started` now, with `data.span`. Returns (span id, t0 in ms, queued) — the
-    two words `span_end` needs. span() and the command line both open a bar here, so a bar is written one way."""
-    sid = uuid.uuid4().hex[:12]
+    two words `span_end` needs. span() and the command line both open a bar here, so a bar is written one way.
+    `sid`: the caller's own span id (SPAN_RE), for a caller whose end may come from another process than its start
+    (a node adapter that restarted mid-turn: it names the bar by the turn, and both halves meet; DGO-1885); a
+    random one otherwise, or when it is not a span id."""
+    sid = sid if isinstance(sid, str) and SPAN_RE.fullmatch(sid) else uuid.uuid4().hex[:12]
     t0 = int(time.time() * 1000)
     return sid, t0, emit(app, f"{kind}.started", title, {**dict(data or {}), "span": sid}, link)
 
@@ -278,7 +304,7 @@ SPAN_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 def main(argv: list[str] | None = None) -> int:
     """The command line, for what cannot import this file — a CI job's pre/post hook, a shell script:
 
-        python3 flowpub.py start <app> <kind> <title> [--data JSON] [--link L]
+        python3 flowpub.py start <app> <kind> <title> [--data JSON] [--link L] [--span ID]
             → `<kind>.started`; prints «<span> <t0_ms>», the two words `end` takes back (printed even when
               the start was not sent, so the hook's end still closes what it opened)
         python3 flowpub.py end <app> <kind> <span> <t0_ms> ok|failed <title> [--data JSON] [--link L]
@@ -307,6 +333,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("title")
         p.add_argument("--data", default="")
         p.add_argument("--link", default="")
+        if verb == "start":     # the caller's own span id, so an `end` from another process meets this start
+            p.add_argument("--span", default="")
     a = ap.parse_args(argv)
     data = None
     if a.data:
@@ -318,9 +346,11 @@ def main(argv: list[str] | None = None) -> int:
             ap.error("--data must be a JSON object")
     if a.verb == "end" and not SPAN_RE.fullmatch(a.span):
         ap.error(f"not a span id: {a.span!r}")
+    if a.verb == "start" and a.span and not SPAN_RE.fullmatch(a.span):
+        ap.error(f"not a span id: {a.span!r}")
     sent = stats()["sent"]
     if a.verb == "start":
-        sid, t0, queued = span_start(a.app, a.kind, a.title, data, a.link)
+        sid, t0, queued = span_start(a.app, a.kind, a.title, data, a.link, a.span)
     else:
         queued = span_end(a.app, a.kind, a.title, a.span, a.t0, a.result == "failed", data, a.link)
     flush(3 * TIMEOUT_S + 1)        # connect, AUTH and the transaction may each take TIMEOUT_S

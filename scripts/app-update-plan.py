@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""app-update-plan.py — the providers `bbox update` must have up before the apps it updates (DGO-1583).
+"""app-update-plan.py — the providers `dgo update` must have up before the apps it updates (DGO-1583).
 
     python3 scripts/app-update-plan.py <app|service> […]
 
 An update applies the checkout to the office that runs it. When the checkout makes an app REQUIRE a
 provider this office has never run (DGO-1500 split «קבצים» into drive-local and drive-google), updating
-only the app's own services left it without its providers until a whole `bbox run`. scripts/app-update.sh
+only the app's own services left it without its providers until a whole `dgo run`. scripts/app-update.sh
 asks this file for the hard closure of the apps it was named, as the compiler resolves it, and brings up
 the providers that have no container at all.
 

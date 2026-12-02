@@ -3,12 +3,13 @@
 
 WHY. The engine forwards a guest port to the Mac's 127.0.0.1 and nowhere else (Lima's default), and
 a forward to 0.0.0.0 is a rule of the VM's template, which takes effect only when the VM restarts —
-which is never done without the owner at the machine. A peer office on the same LAN (the HP, beside
-this MacBook) dials the Mac's OWN address. So this door takes the LAN's connections on 51443 and
-hands each one to 127.0.0.1:51444, which the engine forwards to `dgo-net`, where the carrier
-(apps/dgo-extend/carrier, `dgo-carry`) accepts it. That is the TCP path of a link that can never
-carry a UDP packet (measured 2026-10-19: the guest receives no inbound UDP, and the HP's Windows
-drops every inbound packet).
+and a restart is the whole office down for the length of a boot, which the office does only to recover
+a frozen engine or to apply a declared forward (`dgo engine forwards --apply`), never to open a port.
+A peer office on the same LAN (the HP, beside this MacBook) dials the Mac's OWN address. So this door
+takes the LAN's connections on 51443 and hands each one to 127.0.0.1:51444, which the engine forwards
+to `dgo-net`, where the carrier (apps/dgo-extend/carrier, `dgo-carry`) accepts it. That is the TCP
+path of a link that can never carry a UDP packet (measured 2026-10-19: the guest receives no inbound
+UDP, and the HP's Windows drops every inbound packet).
 
 WHAT IT LETS IN. TCP from private (LAN) and link-local addresses only, at most PER_SOURCE at a time
 from any one address, and only a connection that has said the carrier's whole first message (the
@@ -20,7 +21,7 @@ carrier pings every 10 s, so a live one never is). It needs no admin, and macOS'
 firewall is off on this Mac (`socketfilterfw --getglobalstate`); where it is on, macOS asks once
 whether python3 may accept incoming connections.
 
-LIFETIME. Started by `bbox engine start` and by every `bbox` hand-off (packaging/macos/engine.sh),
+LIFETIME. Started by `dgo engine start` and by every `bbox` hand-off (packaging/macos/engine.sh),
 one per Mac. It watches the engine's host-agent PID and exits when the engine stops, like the power
 agent — also while it is still waiting for the port to be free.
 
@@ -380,7 +381,7 @@ def sync_lan(policy, door, addr):
     them in the background — the door keeps serving meanwhile — and a failed run is tried again a minute
     later, then two, four… up to an hour, said once (a state that keeps it failing — forward-auth down or
     without its owner — must not become an engine call a minute on an 8 GB Mac: the second reader).
-    In the engine, behind the office's heavy-job slot (no second render beside a `bbox run`):
+    In the engine, behind the office's heavy-job slot (no second render beside a `dgo run`):
     `.env`'s LAN_ADDRESS by lib.sh's env_set (its mode and link kept), only when the one there is no longer
     this Mac's; lan-console's prepare (the derived name); a render (the shared apps' LAN forms); lan-signin
     (its routes and sign-in URL) and dashboard-feed (the name the screen shows) recreated."""
@@ -410,7 +411,7 @@ def sync_lan(policy, door, addr):
         return                               # not set: this office keeps no LAN console of its own
     env = "" if (cur == addr or own(cur)) else "env_set LAN_ADDRESS %s && " % shlex.quote(addr)
     cmd = (". scripts/lib.sh && heavy_admit lan-follow 400 && " + env +
-           "./bbox lan-console prepare && python3 platform/manager/reconcile.py render >/dev/null && "
+           "./dgo lan-console prepare && python3 platform/manager/reconcile.py render >/dev/null && "
            "./scripts/dc up -d --no-deps lan-signin dashboard-feed")
     log("re-making the LAN routes for %s in the engine%s" % (addr, " (LAN_ADDRESS %s → %s)" % (cur, addr) if env else ""))
     door.render_for = addr

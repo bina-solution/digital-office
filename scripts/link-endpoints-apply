@@ -12,7 +12,7 @@ door: `http://speech.dell:<door>`. The compiler knows both halves — which apps
 each linked office publishes — and prints the map (`reconcile.py link-endpoints`); this applies it
 to the copies that are about to be imported. The repo's blueprints keep their own names.
 
-`--inverse` is the pull's half (`bbox n8n pull`): what comes back from this office's n8n carries the
+`--inverse` is the pull's half (`dgo n8n pull`): what comes back from this office's n8n carries the
 doors it was pushed with, and the blueprint is shared by every office, so the doors are turned back
 into the apps' own addresses before a line of code is written. It reads the doors' SHAPE from the
 manifests, never this minute's map: `http://<name>.<office>:<port>`, where <name> is a capability an

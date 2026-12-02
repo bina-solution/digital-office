@@ -4,7 +4,7 @@
 #   bash scripts/config-by-caller.sh [service …]
 #
 # Three questions, all answered by the engine itself and none changing anything:
-#   1. the configuration THIS shell compiles (dcx — what `bbox run` and every hook use) against the
+#   1. the configuration THIS shell compiles (dcx — what `dgo run` and every hook use) against the
 #      one EVERY OTHER CALLER compiles: each running container that brings containers up (the
 #      control plane for an install from the apps screen, the agent's shell). They are found by what
 #      they were handed for it — BBOX_HOST_DOCKER_SOCK — so no app is named here. A key that differs

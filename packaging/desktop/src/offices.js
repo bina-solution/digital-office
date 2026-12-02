@@ -117,8 +117,11 @@ function readProbe(origin, answer) {
   if (answer.status >= 300 && answer.status < 400 && answer.location) {
     let to;
     try { to = new URL(answer.location, origin); } catch { return { kind: 'not-office', origin }; }
-    const rd = to.searchParams.get('rd') || '';
-    if (/\/login\/?$/.test(to.pathname) && rd.startsWith(origin)) return { kind: 'signin', origin };
+    // `rd` must come back to THIS origin, compared whole: as a prefix, http://console.localhost also took
+    // http://console.localhost:8080/… and console.localhost.example.com for its own (DGO-2520's second reader)
+    let back = null;
+    try { back = new URL(to.searchParams.get('rd') || '').origin; } catch { /* no rd, or not an address */ }
+    if (/\/login\/?$/.test(to.pathname) && back === new URL(origin).origin) return { kind: 'signin', origin };
   }
   return { kind: 'not-office', origin };
 }

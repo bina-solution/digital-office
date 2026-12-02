@@ -21,13 +21,13 @@ It acts in the apps the same ways a person does: [the command line and the API](
 ### How to talk to it
 
 - **In the centre:** the «Azaria» tile. There you see every conversation, and there you answer when the agent asks a question.
-- **From the terminal:** the command `./bbox agent`, with the same actions the screen has. For example `./bbox agent list` shows the conversations, and `./bbox agent wait <id>` waits for a conversation to finish.
+- **From the terminal:** the command `./dgo agent`, with the same actions the screen has. For example `./dgo agent list` shows the conversations, and `./dgo agent wait <id>` waits for a conversation to finish.
 
 A running conversation is not a fault. A new message joins the queue after what the agent is doing now, or goes into it and changes its direction.
 
 ### Its tasks
 
-The agent's tasks are items in the office's project tool. It has an account of its own there, and the items are assigned to it. `./bbox agent do <REF>` gives it an item: it opens a conversation named after the item and works on it.
+The agent's tasks are items in the office's project tool. It has an account of its own there, and the items are assigned to it. `./dgo agent do <REF>` gives it an item: it opens a conversation named after the item and works on it.
 
 ### Check what it did
 

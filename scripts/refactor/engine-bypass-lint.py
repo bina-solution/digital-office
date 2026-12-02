@@ -37,7 +37,7 @@ SKIP = ("/node_modules/", "/_archive/", "/attic/", "/legacy/", "/.git/", "/ci-ar
         "/examples/", "/digital-office/sim/")
 
 # A gate is only as good as its false-positive rate. The first cut of this one produced 57
-# findings, of which ~all were prose: docstrings explaining the trap, `bbox reset`'s confirmation
+# findings, of which ~all were prose: docstrings explaining the trap, `dgo reset`'s confirmation
 # message quoting the command it runs, and — best of all — gate G7's own PASS message. A gate that
 # flags the explanation of the rule teaches people to disable the gate. Hence: command position only.
 #
@@ -111,7 +111,7 @@ def tracked():
 def scan_text(rel, text):
     """Findings for one file's content. Comments and docs are exempt: this repo explains the trap
     at length in prose, and a gate that punished the explanation would delete the explanation."""
-    if rel.endswith((".md", ".txt", ".json")) or "/ai/context/" in f"/{rel}":
+    if rel.endswith((".md", ".txt", ".json")) or "/context/" in f"/{rel}":
         return []
     sock_exempt = rel in SOCK_SUBJECT or rel in SOCK_ALLOWED_APPS
     prose_exempt = rel in PROSE_EXEMPT
@@ -121,8 +121,8 @@ def scan_text(rel, text):
     heredoc_open = re.compile(r"<<-?\s*(['\"]?)(\w+)\1\s*$")
     for i, line in enumerate(text.splitlines(), 1):
         s = line.strip()
-        # A heredoc body is text handed to a command. `bbox help` is one, and it necessarily
-        # DESCRIBES what `bbox run` and `bbox reset` do — in the vocabulary of the thing it wraps.
+        # A heredoc body is text handed to a command. `dgo help` is one, and it necessarily
+        # DESCRIBES what `dgo run` and `dgo reset` do — in the vocabulary of the thing it wraps.
         if heredoc is not None:
             if s == heredoc:
                 heredoc = None

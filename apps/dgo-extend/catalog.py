@@ -1,6 +1,6 @@
 """dgo-extend.catalog — what an office SAYS about its own apps, and what a peer accepts it saying.
 
-Why this exists (owner, 2026-10-01 16:20 — `ai/context/dgo-remote-apps.md`)
+Why this exists (owner, 2026-10-01 16:20 — `context/private/docs/dgo-remote-apps.md`)
 ----------------------------------------------------------------------------
 "Apps just run where they run." A linked office's apps must appear here — console, app manager, CLI
 and API — without being installed, copied or enabled here. The ONE thing that has to cross the wire
@@ -92,6 +92,15 @@ AUTHORITY_RE = re.compile(r"^[a-z0-9]([a-z0-9.\-]{0,251})?(:\d{1,5})?\Z")
 SELF = "dgo-extend"
 #: A cache-control fact, not a policy: how long a fetched catalog is trusted for rendering.
 FETCH_TTL = 300
+#: A SCREEN AND ITS AGENT ON ONE PORT (C39, DGO-2575): a row whose agent door (`api.port`) is its tile's
+#: own `port`. Azaria is one: since EXU-64 moved her screen to 3081, the adapter there answers both the
+#: screen and `/v1`. Every consuming office on code from before this word refused such a row — and with it
+#: the WHOLE catalog (`validate`, "api.port חייב להיות פורט אחר") — so the serving office publishes one
+#: only to an office whose own catalog says it reads it (`reads`, `peer_reads`), and gives every other
+#: office the row it gave before. An office running this code reads it, so its catalog says so.
+ONE_PORT = "one-port"
+#: The contract words this office's CONSUMING side takes, published as `reads` in its own catalog.
+READS = (ONE_PORT,)
 
 
 class CatalogError(RuntimeError):
@@ -125,13 +134,17 @@ def _title(name: str, name_en: str = "") -> dict:
 
 def build(registry: dict, office: str, label=None, commit: str = "", exclude=(),
           now: int | None = None, link_port: int = 0, mark: dict | None = None,
-          services: list | None = None, herd: str = "") -> dict:
+          services: list | None = None, herd: str = "", one_port: bool = False) -> dict:
     """The catalog this office publishes: registry rows → the contract's shape.
 
     `exclude` is the serving office's own `serve.exclude` — the owner's "not this app". It is applied
     HERE, on the serving side, because that is where the app exists and where the decision belongs:
     a peer cannot be trusted to hide what this office chose not to publish, and the consuming side
     would otherwise render a tile for something it is not allowed to reach.
+
+    `one_port` — the office this catalog is FOR reads a row whose agent door is its tile's own port
+    (`ONE_PORT`, C39). Without it such a door is not published: the consuming office would refuse the
+    whole catalog for it.
     """
     skip = {str(x).strip().lower() for x in (exclude or []) if str(x).strip()}
     label = label or {}
@@ -185,7 +198,7 @@ def build(registry: dict, office: str, label=None, commit: str = "", exclude=(),
             api_port = int(row.get("agent_api_port"))
         except (TypeError, ValueError):
             api_port = 0
-        if 1 <= api_port <= 65535 and api_port != port:
+        if 1 <= api_port <= 65535 and (api_port != port or one_port):
             entry["api"] = {"port": api_port,
                             "auth": str(row.get("auth") or f"bearer:vault:{entry['app']}")}
             # WHO answers it on the serving office's network (DGO-1018): not always the UI's service —
@@ -247,6 +260,9 @@ def build(registry: dict, office: str, label=None, commit: str = "", exclude=(),
     # consuming office groups its linked offices by it. Additive — none is published as none.
     if herd:
         out["herd"] = str(herd)
+    # What THIS office's consuming side reads (C39): the serving end of each pair widens a row only for an
+    # office that says it reads the wider shape (`peer_reads`). Additive — an office from before ignores it.
+    out["reads"] = list(READS)
     # The office's MARK — a colour NAME and an animal NAME, never a hex (flt-004): the consuming
     # office draws a linked office's tile with its OWN palette entry for that name, so no value ever
     # crosses a machine boundary. `mark` is this office's choice (its identity, flt-001); absent, the
@@ -318,8 +334,11 @@ def validate(payload: dict, expect_office: str = "") -> list[str]:
             except (TypeError, ValueError):
                 errs.append(f"{where}.api.port חייב להיות מספר")
                 continue
-            if not 1 <= api_port <= 65535 or api_port == port:
-                errs.append(f"{where}.api.port חייב להיות פורט אחר, בטווח")
+            # …and it may BE the tile's port (C39, `ONE_PORT`): one adapter that answers the screen and
+            # `/v1` alike (Azaria on 3081 since EXU-64). This office's plan gives that door a listener of
+            # its own (`linkproxy.build_multi`), so its `remote:` block still names two ports.
+            if not 1 <= api_port <= 65535:
+                errs.append(f"{where}.api.port חייב להיות פורט בטווח")
                 continue
         # DGO-1018: `api.service` names a delivery target in the office that renders this one's serving
         # half (`converge._remote_delivery`), so it is checked as written, like the app id (DGO-615),
@@ -506,6 +525,62 @@ def tile_spec(specs: dict, row: dict, rows: list) -> dict:
             if key in own and (key == "host" or own.get(key)):
                 spec[key] = own[key]
     return spec
+
+
+def tile_port(spec: dict, row: dict, rows: list, agent_port=0, one_port: bool = True) -> int:
+    """The port ONE published tile is reached on: its `serve:` entry's (`tile_spec`) when that names a
+    port one of the app's tiles listens on in the registry, else the registry's own (C39, DGO-2575).
+
+    A hand entry is the owner's word, and it still wins on a real tile port. One that names no tile port
+    of its app is a door that MOVED: the HP held `bina-ds: {port: 3080, agent_api_port: 3081}` from the
+    DGO-32 era, when Azaria's tile was the DeepSeek harness on 3080; EXU-64 moved her screen to 3081
+    (the adapter, which answers `/v1` too), the registry says 3081, and the entry kept every peer framing
+    the harness — «Azaria · full harness», every `/ui/*` call a 404. The entry's agent door is kept
+    (`serve_with_agents`, `published_agent`): the registry names none for bina-ds, because it is the UI's
+    port.
+
+    One case keeps the old port: when the registry's port IS the agent door (`agent_port`) and the office
+    this row is for does not read that shape (`one_port` false, `ONE_PORT`). Published to it, the row
+    would carry no agent door at all (`build`), and that office reaches Azaria through it
+    (`DGO_SERVE_AGENTS`); it is given the row it was given before until its catalog says it reads the new
+    one. Raises ValueError/TypeError for a port that is not a number — the caller skips the row, as before.
+    """
+    own = int(row.get("port"))
+    given = spec.get("port") if isinstance(spec, dict) else None
+    if not given:
+        return own
+    given = int(given)
+    app = str(row.get("app"))
+    tiles = set()
+    for r in rows or []:
+        if isinstance(r, dict) and str(r.get("app")) == app:
+            try:
+                tiles.add(int(r.get("port")))
+            except (TypeError, ValueError):
+                continue
+    if given in tiles:
+        return given
+    try:
+        agent = int(agent_port or 0)
+    except (TypeError, ValueError):
+        agent = 0
+    if agent == own and not one_port:
+        return given
+    return own
+
+
+def peer_reads(base: str | Path, office: str) -> set:
+    """The contract words `office` says its consuming side reads (`READS`), from the catalog this office
+    last fetched from it. Nothing stored, or none said: the empty set — the shapes every office reads."""
+    oid = str(office or "").strip().lower()
+    if not OFFICE_RE.match(oid):
+        return set()
+    try:
+        doc = json.loads(catalog_file(base, oid).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    words = doc.get("reads") if isinstance(doc, dict) else None
+    return {str(w) for w in words if isinstance(w, str)} if isinstance(words, list) else set()
 
 
 def excluded(serve_map) -> list[str]:
@@ -968,7 +1043,7 @@ def serve_with_agents(registry: dict, serve_map, office: str = "", withheld=froz
     `{"*": {}}`, which names no app and therefore no port, gives its agent doors like an office that
     names its apps. Measured: a serving office that gave everything published its UI and hid its
     adapter (`linkproxy._serve_doors` had no port to open, `build_catalog` none to publish), and
-    `bbox b42 task --office hp-laptop` died on `no_agent_door` (apps/browser42/remote-task.py).
+    `dgo b42 task --office hp-laptop` died on `no_agent_door` (apps/browser42/remote-task.py).
 
     Up to three fields are added per served app, and none overrides the owner's own words:
 
@@ -1008,8 +1083,9 @@ def serve_with_agents(registry: dict, serve_map, office: str = "", withheld=froz
             continue
         if not app and not alias:
             continue
-        if not 1 <= api_port <= 65535 or api_port == port:
-            continue                     # exactly the rule `build` publishes a second port by
+        if not 1 <= api_port <= 65535:
+            continue                     # the rule `build` publishes an agent door by — on the tile's own
+                                         # port too, a FETCHED row of `ONE_PORT` (C39): one door, opened once
         # The KEY stays the app (its id, or the alias it was declared under): it is what `serve.only`
         # names and what a refusal reads out; `service` carries the name the door delivers to.
         key = app if app in specs else (alias if alias in specs else app)
@@ -1179,7 +1255,8 @@ def selftest() -> list[str]:
         ({"office": "macbook", "apps": [{"alias": "Bina", "port": 1}]}, "תווית"),
         ({"office": "macbook", "apps": [{"alias": "bina", "port": 80},
                                         {"alias": "bina", "port": 81}]}, "פעמיים"),
-        ({"office": "macbook", "apps": [{"alias": "bina", "port": 80, "api": {"port": 80}}]},
+        # an agent door on the tile's own port is the contract since C39 (ONE_PORT); out of range is not
+        ({"office": "macbook", "apps": [{"alias": "bina", "port": 80, "api": {"port": 70000}}]},
          "api.port"),
         ({"office": "macbook", "apps": "bina"}, "רשימה"),
         # the copied fields keep the contract's shape — a deep block is refused, not copied (DGO-619)
@@ -1221,6 +1298,32 @@ def selftest() -> list[str]:
     one = [{"app": "bina-ds", "alias": "bina", "port": 3080}]
     if tile_spec({"bina-ds": {"port": 3090}}, one[0], one).get("port") != 3090:
         problems.append("an app with ONE tile takes the app's port, whatever the tile's alias")
+    # C39: a hand port that no tile of the app listens on yields to the registry's — the HP's stale
+    # `bina-ds: {3080, agent 3081}` after EXU-64 moved Azaria's screen to 3081 — unless the office it is
+    # for cannot read a screen and an agent door on one port; a real tile port is the owner's and wins.
+    moved = [{"app": "bina-ds", "alias": "bina", "port": 3081}]
+    stale = {"port": 3080, "agent_api_port": 3081}
+    if tile_port(stale, moved[0], moved, 3081, one_port=True) != 3081:
+        problems.append("a hand port no tile listens on yields to the registry's tile port")
+    if tile_port(stale, moved[0], moved, 3081, one_port=False) != 3080:
+        problems.append("…but not for an office that cannot read an agent door on the tile's port")
+    if tile_port({"port": 3000}, two[0], two, 3091, one_port=False) != 3000 \
+            or tile_port({"port": 7681}, two[0], two) != 7681:
+        problems.append("a hand port that IS a tile port of the app wins")
+    if tile_port({"port": 9999}, two[0], two, 3091, one_port=False) != 3000:
+        problems.append("a stale port yields to every office when the tile is not the agent door")
+    if tile_port({}, moved[0], moved) != 3081:
+        problems.append("no hand port: the registry's")
+    one_cat = build({"apps": [{"app": "bina-ds", "alias": "bina", "port": 3081, "agent_api_port": 3081}]},
+                    "hp-laptop", one_port=True)
+    old_cat = build({"apps": [{"app": "bina-ds", "alias": "bina", "port": 3081, "agent_api_port": 3081}]},
+                    "hp-laptop")
+    if (one_cat["apps"][0].get("api") or {}).get("port") != 3081 or "api" in old_cat["apps"][0]:
+        problems.append(f"an agent door on the tile's port is published only to an office that reads it, got "
+                        f"{one_cat['apps'][0].get('api')} / {old_cat['apps'][0].get('api')}")
+    if validate(one_cat) or one_cat.get("reads") != [ONE_PORT]:
+        problems.append(f"such a catalog validates here, and says what this office reads: {validate(one_cat)}, "
+                        f"{one_cat.get('reads')}")
     # An office narrowed by `serve.only` is told nothing of an app served after its list (DGO-1269):
     # the answer that serves the app names the offices it does not reach.
     hp = {"bina-ds": {"port": 3080}, "bina-claude": {"port": 3000}, "plane": {"port": 80},

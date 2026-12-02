@@ -23,5 +23,5 @@ acts: true
 adds: true
 check: the new item's DGO-<n> and its link
 ---
-1. `./bbox project-pln report --said` — exactly that, nothing added: it takes the person's own words from this conversation and makes the item of them.
+1. `./dgo project-pln report --said` — exactly that, nothing added: it takes the person's own words from this conversation and makes the item of them.
 2. Answer with the item's DGO-<n> and its link first, then one line of what it says. If it printed "NOT in Plane", run the one command it printed, once — never the report again.

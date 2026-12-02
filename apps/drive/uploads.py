@@ -43,6 +43,23 @@ class UploadError(Exception):
         self.message, self.status, self.offset = message, status, offset
 
 
+#: Google's words for a connection that may read but not write (a scope granted read-only, a 403 on the file)
+_READ_ONLY_WORDS = ("insufficient", "scope", "permission", "forbidden", "403")
+
+
+def google_refusal(e) -> str:
+    """The person's sentence for Google refusing a file — never Google's English (exu107 [46:38]: an upload into
+    the Drive, from the office whose Google connection was granted to read only, put «Google Drive: Request had
+    insufficient authentication scopes.» on the client's screen). The words go to the log, not the screen.
+    Google's refusal reaches «קבצים» as the engine's `auth` error (engines.AuthError: drive-google's
+    gdrive.GoogleAuthError, the one engine that answers that kind)."""
+    text = str(getattr(e, "message", "") or e).lower()
+    if any(w in text for w in _READ_ONLY_WORDS):
+        return ("החיבור של הלשכה לדרייב הזה מאפשר קריאה בלבד — הקובץ לא נשמר בדרייב. כדי לשמור בו קבצים, "
+                "מחברים את הדרייב מחדש עם הרשאת כתיבה (במסך החיבורים)")
+    return "הדרייב לא קיבל את הקובץ — הקובץ לא נשמר. נסו שוב, ואם זה חוזר: לחבר את הדרייב מחדש"
+
+
 def _paths(uid):
     if not uid or not all(c.isalnum() or c in "-_" for c in uid):
         raise UploadError("מזהה העלאה לא תקין", 404)
@@ -226,7 +243,8 @@ def finish_async(uid, profile, store):
             # the refusal's status too (413: the engine takes no file this big), so a client can tell «too big» from an
             # outage without reading the words (meet-start's copier skips a too-big recording and goes on)
             code = getattr(e, "status", None) or getattr(getattr(e, "response", None), "status_code", None)
-            meta.update(state="failed", error=str(getattr(e, "message", "") or e)[:300],
+            said = google_refusal(e) if type(e).__name__ == "AuthError" else str(getattr(e, "message", "") or e)
+            meta.update(state="failed", error=said[:300],
                         error_status=code if isinstance(code, int) and not isinstance(code, bool) else None)
             _save(meta)
             return

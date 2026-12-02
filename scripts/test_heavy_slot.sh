@@ -4,7 +4,7 @@
 #
 #     bash scripts/test_heavy_slot.sh
 #
-# `bbox run` gives the slot back before it waits for the convergence, whose pushes take it from another
+# `dgo run` gives the slot back before it waits for the convergence, whose pushes take it from another
 # process tree (DGO-1024). Closing the run's own descriptor was not enough: a flock belongs to the OPEN
 # FILE DESCRIPTION, every child started under the slot holds a duplicate of it, and the cloud proof of
 # 2be2e327 measured the slot still held ~2 minutes after the run's POST opened. What is held here, each
@@ -57,7 +57,7 @@ answer="$(
 [ "${answer}" = busy ] && ok "a child's detach leaves the running job its slot" \
   || no "a child's detach freed the slot of a job that still runs (answered: ${answer:-nothing})"
 
-# A NESTED job (`bbox baseline` → `bbox run`): its release must not free the parent's slot, and the
+# A NESTED job (`dgo baseline` → `dgo run`): its release must not free the parent's slot, and the
 # nested job stays covered by it — its next heavy step passes through instead of waiting on its parent.
 answer="$(
   . "${ROOT}/scripts/lib.sh" >/dev/null 2>&1; REPO_ROOT="${TMP}"
@@ -109,6 +109,58 @@ rm -f "${would}"; mkfifo "${would}"
 said="$(timeout 20 bash -c "$(declare -f asked); ROOT='${ROOT}' TMP='${TMP}' HEAVY_PROC='${HEAVY_PROC}' HEAVY_SYS='${HEAVY_SYS}' asked 'by a fifo'" 2>&1)"; rc=$?
 rm -f "${would}"
 [ "${rc}" -ne 124 ] && ok "a FIFO where the record should be never hangs an admission" || no "an admission hung on a FIFO record"
+
+# A follow cycle goes first (DGO-1887): on the HP the agents' builds took the slot one after another and the follow, which
+# polls it like everybody, lost every release and gave its cycles away; the office stayed a day behind its line.
+first_word() { mkdir -p "${TMP}/data/.locks"; printf '%s %s %s\n' "$1" "$2" "follow the-office" > "${TMP}/data/.locks/heavy.first"; }
+build_job() {   # from another process tree: <floor MB, empty = a build's> [<env word>] — admitted at once, or busy
+  env -u BBOX_HEAVY_HELD -u BBOX_HEAVY_FD -u BBOX_HEAVY_FIRST BBOX_HEAVY_WAIT=0 bash -c "
+    . '${ROOT}/scripts/lib.sh' >/dev/null 2>&1; REPO_ROOT='${TMP}'
+    ( ${2:-} heavy_admit 'a build' ${1:-} ) >/dev/null 2>&1 && echo admitted || echo busy" 2>/dev/null
+}
+now="$(date +%s)"
+first_word "${now}" "${now}"
+[ "$(build_job)" = busy ] && ok "a build that finds the slot free while a follow cycle waits lets it go first" \
+  || no "a build took the slot from a waiting follow cycle"
+[ "$(build_job 400)" = admitted ] && ok "a recreate (its smaller floor) is never held by a waiting follow — a heal goes at once" \
+  || no "a recreate was held by a waiting follow"
+[ "$(build_job '' BBOX_HEAVY_FIRST=1)" = admitted ] && ok "the follow cycle's own build is not held by its own word" \
+  || no "the cycle's own build waited on itself"
+first_word "$(( now - 60 ))" "$(( now - 60 ))"
+[ "$(build_job)" = admitted ] && ok "a word nobody rewrote for a minute is nobody's: a killed cycle holds no one up" \
+  || no "a stale word held a build"
+first_word "${now}" "$(( now - 8000 ))"
+[ "$(build_job)" = admitted ] && ok "a word older than two hours is nobody's, even if still rewritten" \
+  || no "a two-hour-old word held a build"
+rm -f "${TMP}/data/.locks/heavy.first"
+answer="$(
+  . "${ROOT}/scripts/lib.sh" >/dev/null 2>&1; REPO_ROOT="${TMP}"
+  heavy_first_begin "follow the-office"; sleep 1
+  during="$(build_job)"; first="${BBOX_HEAVY_FIRST:-}"
+  heavy_first_end
+  echo "${during} ${first} $(build_job) $([ -e "${TMP}/data/.locks/heavy.first" ] && echo left || echo gone)"
+)"
+[ "${answer}" = "busy 1 admitted gone" ] \
+  && ok "heavy_first_begin says the cycle waits (its own jobs exempt), heavy_first_end unsays it and stops its beat" \
+  || no "begin/end (answered: ${answer:-nothing}; want «busy 1 admitted gone»)"
+[ "$(build_job)" = admitted ] && ok "with no word at all, a build is admitted at once — as before" \
+  || no "a build was held with no follow waiting"
+# a cycle killed past its EXIT trap (kill -9): its beat must not live on and hold every build back (the second reader)
+( . "${ROOT}/scripts/lib.sh" >/dev/null 2>&1; REPO_ROOT="${TMP}"
+  heavy_first_begin "follow killed"; echo "${_HEAVY_FIRST_BEAT}" > "${TMP}/beat.pid"; sleep 60 ) &
+cycle=$!
+for _ in $(seq 1 60); do [ -s "${TMP}/beat.pid" ] && break; sleep 0.5; done   # sourcing lib.sh takes its time
+kill -9 "${cycle}" 2>/dev/null; wait "${cycle}" 2>/dev/null; sleep 7
+beat="$(cat "${TMP}/beat.pid" 2>/dev/null)"
+if [ -n "${beat}" ] && ! kill -0 "${beat}" 2>/dev/null; then
+  # its last word is at least 7 s old: stale under a 5 s window (30 s in the office)
+  [ "$(build_job '' HEAVY_FIRST_FRESH_S=5)" = admitted ] \
+    && ok "a cycle killed with kill -9 leaves no beat: it stops, its word goes stale, builds go on" \
+    || no "the killed cycle's word still held a build"
+else
+  no "the beat of a cycle killed with kill -9 still runs (pid ${beat:-?})"; kill "${beat}" 2>/dev/null
+fi
+rm -f "${TMP}/data/.locks/heavy.first" "${TMP}/beat.pid"
 
 [ "${fails}" -eq 0 ] && { echo; echo "0 failing"; exit 0; }
 echo; echo "${fails} failing"; exit 1

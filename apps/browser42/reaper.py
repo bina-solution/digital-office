@@ -86,11 +86,23 @@ first_seen = {}
 # writes /data/.sleep-request; start-browser.sh's sleeper ends Chrome gracefully and writes
 # /data/.sleeping; this loop then waits — reconnecting earlier would relaunch Chrome ourselves,
 # because cloakserve launches on connect — until the browser container clears the marker on the
-# next use. 0 = never sleep. /data/settings.json {"idle_sleep_s": N} (bbox b42 sleep after N) wins
+# next use. 0 = never sleep. /data/settings.json {"idle_sleep_s": N} (dgo b42 sleep after N) wins
 # over the environment.
 ACTIVITY_DIR = Path("/data/.activity")
 SLEEPING = Path("/data/.sleeping")
 SLEEP_REQUEST = Path("/data/.sleep-request")
+#: Written when a reaper gives up connecting (and exits for a fresh driver); removed by the next connect that holds.
+GAVE_UP = Path("/data/.reaper-gave-up")
+GAVE_UP_WINDOW_S = int(os.environ.get("BROWSER42_REAPER_GAVE_UP_WINDOW_S", "3600"))
+
+
+def gave_up_before() -> bool:
+    """Did the reaper before this one give up connecting within the last hour? Then a fresh driver failing again means
+    the fault is Chrome's, not the driver's."""
+    try:
+        return time.time() - int(GAVE_UP.read_text().strip() or 0) <= GAVE_UP_WINDOW_S
+    except (OSError, ValueError):
+        return False
 SETTINGS = Path("/data/settings.json")
 IDLE_SLEEP_DEFAULT = int(os.environ.get("BROWSER42_IDLE_SLEEP_S", "120"))
 
@@ -110,6 +122,63 @@ def markers_epoch() -> float:
     except OSError:
         pass
     return t
+
+
+def newest_marker() -> tuple:
+    """The activity marker touched last and when: what keeps the browser awake (viewer, agent, handoff, launch, boot)."""
+    name, at = "", 0.0
+    try:
+        for f in ACTIVITY_DIR.iterdir():
+            m = f.stat().st_mtime
+            if m > at:
+                name, at = f.name, m
+    except OSError:
+        pass
+    return name, at
+
+
+#: Why the browser is awake, in «כל מקביל»'s words (C25 — «אני לא משתמש בדפדפן בכלל ועם זה מופעל», 2026-11-27): the
+#: HP's browser was awake 15 h while a /view session held it, and the app listed only «browser42-browser (running)».
+AWAKE_WHY = {
+    "viewer": "מישהו מחזיק את התצוגה החיה שלו (/view) פתוחה",
+    "agent": "סוכן הפעיל אותו",
+    "handoff": "כניסה הועברה לאדם",
+    "launch": "לקוח הפעיל אותו",
+    "boot": "הוא עלה עכשיו",
+}
+
+
+def awake_reason(idle: float, limit: int, task: bool, now: float | None = None) -> str:
+    now = time.time() if now is None else now
+    marker, at = newest_marker()
+    if task:
+        return "משימה מפעילה אותו"
+    if limit <= 0:
+        return "השינה שלו כבויה (BROWSER42_IDLE_SLEEP_S=0)"
+    if marker and now - at < limit:
+        return AWAKE_WHY.get(marker, f"פעילות: {marker}")
+    return f"השימוש האחרון לפני {int(idle)} שניות — נרדם אחרי {limit} שניות בלי שימוש"
+
+
+def span_awake(since: float, idle: float, limit: int, task: bool) -> None:
+    """One span the whole time the browser is awake, updated each sweep (the ingest upserts by id): its reason."""
+    now = time.time()
+    why = awake_reason(idle, limit, task, now)
+    span_push({
+        "id": "b42:awake", "src": "browser42", "svc": "browser42-awake", "svcid": "browser42-awake",
+        "label": f"🌐 הדפדפן של הלשכה ער — {why}", "status": "running",
+        "s": int(since * 1000), "d": int(max(0, now - since) * 1000),
+        "meta": {"kind": "awake", "reason": why, "idle_s": int(idle), "sleep_after_s": limit, "task": task},
+    })
+
+
+def span_asleep(since: float) -> None:
+    end = int(time.time() * 1000)
+    span_push({
+        "id": "b42:awake", "src": "browser42", "svc": "browser42-awake", "svcid": "browser42-awake",
+        "label": "🌐 הדפדפן של הלשכה נרדם", "status": "done",
+        "s": int(since * 1000), "e": end, "d": max(0, end - int(since * 1000)), "meta": {"kind": "awake", "asleep": True},
+    })
 
 
 def live_task_exists() -> bool:
@@ -420,6 +489,7 @@ def _connect(p):
         try:
             b = p.chromium.connect_over_cdp(CDP, timeout=120000)
             print(f"reaper connected: cap={MAX_TABS} interval={INTERVAL}s once={ONCE}", flush=True)
+            GAVE_UP.unlink(missing_ok=True)              # a connect that holds: whatever gave up before is over
             return b
         except Exception as e:
             attempts += 1
@@ -430,7 +500,17 @@ def _connect(p):
             # respawned in-process: measured 2026-11-06 → 11-09, the reaper sat for three days with
             # no driver, no sweep, no tab saved and no sleep). Exit, so the container's restart policy
             # gives the reaper a fresh driver — a few seconds, instead of a silent fortnight.
+            # …unless a FRESH driver gives up too: then it is Chrome. Measured 2026-11-28 on the HP: Chrome had run 15 h
+            # with its CDP websocket wedged — /json/version answered in 0.2 s, every connect_over_cdp timed out at 120 s,
+            # reaper after reaper exited, no tab was trimmed (11 against a cap of 6) and Chrome held 52-167 % of a CPU.
+            # The browser's own graceful restart (the idle sleep: Chrome exits, profile, logins and tabs kept, the next
+            # client relaunches it) cleared it at once. So the second give-up in a row asks for it.
             if attempts >= RECONNECT_GIVE_UP and not (SLEEPING.exists() or SLEEP_REQUEST.exists()):
+                if gave_up_before():
+                    SLEEP_REQUEST.write_text(str(int(time.time())))
+                    print("reaper: a fresh driver could not connect either — Chrome itself is wedged; asked its "
+                          "graceful restart (the idle sleep's request)", flush=True)
+                GAVE_UP.write_text(str(int(time.time())))
                 print(f"reaper: {attempts} connects in a row failed and the browser is not asleep — "
                       "this driver is gone; exiting so the container restarts with a fresh one", flush=True)
                 os._exit(1)
@@ -522,7 +602,7 @@ def main():
     restored = _under_deadline(restore_tabs, b)
     if restored:
         print(f"reaper: reopened {restored} tab(s) from before", flush=True)
-    last_activity = time.time()
+    last_activity = awake_since = time.time()
     last_fp = None
     last_chrome = chrome_identity()
     pending_chrome = ""      # a changed id seen once: acted on only when the next sweep agrees
@@ -566,7 +646,10 @@ def main():
             last_activity = max(last_activity, markers_epoch())
             limit = idle_sleep_s()
             idle = time.time() - last_activity
-            if limit > 0 and idle >= limit and not SLEEPING.exists() and not live_task_exists():
+            task = live_task_exists()
+            span_awake(awake_since, idle, limit, task)
+            if limit > 0 and idle >= limit and not SLEEPING.exists() and not task:
+                span_asleep(awake_since)
                 saved = save_tabs(b)
                 print(f"idle {int(idle)}s >= {limit}s, no live task — {saved} tab(s) noted; releasing CDP; the browser goes to sleep", flush=True)
                 try:
@@ -581,7 +664,7 @@ def main():
                 restored = _under_deadline(restore_tabs, b)
                 if restored:
                     print(f"reaper: reopened {restored} tab(s) from before the sleep", flush=True)
-                last_activity = time.time()
+                last_activity = awake_since = time.time()
                 last_fp = None
         except Exception as e:
             # A dropped connection (browser restarted) lands here. Reconnect instead of exiting —
@@ -602,7 +685,7 @@ def main():
                 restored = _under_deadline(restore_tabs, b)
                 if restored:
                     print(f"reaper: reopened {restored} tab(s) from before the sleep", flush=True)
-                last_activity = time.time()
+                last_activity = awake_since = time.time()
                 last_fp = None
             else:
                 print("reaper sweep error:", repr(e)[:120], flush=True)

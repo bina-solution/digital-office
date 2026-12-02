@@ -8,7 +8,7 @@
 # tasks take DGO-12             # assign it to me (the account behind the chosen token)
 # tasks attach DGO-12 <file> [<file>…]   # the files a request came with, on its work item
 # tasks label MEET-15 נותח[,<label>…]    # add labels by name; one the project lacks is created
-# tasks unlabel DGO-12 בעלים[,<label>…]  # take off exactly the labels named
+# tasks unlabel DGO-12 נותח[,<label>…]    # take off exactly the labels named
 # tasks link MEET-15 DGO-1003 EXF-2 …    # related both ways, across projects (Plane's `relates_to`)
 # tasks new DGO "name" [--comment "description"|@file] [--priority urgent|high|medium|low|none]
 #                                        # a new work item; --comment is its description (the request's words)
@@ -35,7 +35,7 @@
 # ignored there: one link carries one identity.
 #
 # WHY IT EXISTS: `plan` writes a plan INTO Plane; this reads and moves the result, so an agent (or
-# the owner through `bbox agent tasks`) can say what is mine, what started, what finished — without
+# the owner through `dgo agent tasks`) can say what is mine, what started, what finished — without
 # anyone opening the web UI and without a token ever crossing a shell argument. It is the read/write
 # counterpart of the same vault contract: the token comes from the credential plane at run time, and
 # a person's name resolves to a Plane account through `plane_local_api_token-<slug>`.
@@ -456,7 +456,7 @@ def token_for(slug: str) -> tuple[str, str, str]:
     sec = (out or {}).get("secret") or {}
     if code not in (200, 201) or not sec.get("token"):
         sys.exit(f"[project-pln] no Plane account behind vault instance {iid} (HTTP {code}) — "
-                 f"run ./bbox project-pln onboard")
+                 f"run ./dgo project-pln onboard")
     return sec["token"], sec.get("user_id") or "", sec.get("username") or ""
 
 
@@ -632,7 +632,7 @@ def main(argv: list[str]) -> int:
     said = comment or (" ".join(words) if verb == "comment" else "")
     if re.fullmatch(r"@\S+", said.strip()):
         log(f"WARNING: tasks {verb} {ref}: the comment is only «{said.strip()}» — a file that was not read, "
-            "posted as typed. Write `--comment @<file>` with a file this bbox can read; this will be refused")
+            "posted as typed. Write `--comment @<file>` with a file this dgo can read; this will be refused")
 
     if verb == "batch":
         # `tasks batch @actions.jsonl` — the hook puts the file's text where the ref would be. Each line
@@ -935,7 +935,7 @@ def main(argv: list[str]) -> int:
         return 0
 
     if verb not in ("start", "done", "comment", "take", "attach", "label", "unlabel", "link", "edit", "rm"):
-        sys.exit(f"[project-pln] unknown verb {verb!r} — see ./bbox project-pln tasks --help")
+        sys.exit(f"[project-pln] unknown verb {verb!r} — see ./dgo project-pln tasks --help")
     if not ref:
         sys.exit(f"[project-pln] tasks {verb} <REF>")
 
@@ -973,8 +973,7 @@ def main(argv: list[str]) -> int:
         return 0
     if verb == "unlabel":
         # The deliberate inverse of `label`, by name: only the labels named are taken off, never all of them.
-        # A label put on wrongly is otherwise there for good — a `בעלים` on an item the owner has nothing to
-        # do on puts it in the list he reads as his own work (the owner's order, 2026-11-02, DGO-1117).
+        # A label put on wrongly is otherwise there for good (the owner's order, 2026-11-02, DGO-1117).
         names = [n.strip() for a in more for n in a.split(",") if n.strip()]
         if not names:
             sys.exit("[project-pln] tasks unlabel <REF> <label>[,<label>…]")

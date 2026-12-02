@@ -1,5 +1,5 @@
-# slack — Slack's own Linux client wrapped as an app of the office (DGO-1264; ai/context/wrapped-official-app.md).
-# Three services and one volume, from apps/_template-wrapped:
+# slack — Slack's own Linux client wrapped as an app of the office (DGO-1264; context/dgo/wrapped-official-app.md).
+# Three services and one volume, from platform-base/app-management/templates/wrapped:
 #   slack-desktop       Slack under Selkies: the screen (routing.service in app.json). amd64 only (Dockerfile.desktop)
 #   slack-desktop-home  one shot that makes the desktop's and the adapter's folders in the volume before they mount
 #   slack               the adapter over Slack's Web API: the API and the CLI (chat.v1)

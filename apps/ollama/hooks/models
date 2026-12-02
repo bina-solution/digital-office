@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: models — the models this office's Ollama holds, with their sizes (reads; adding one is OLLAMA_PULL's):  ./bbox ollama models
+#: models — the models this office's Ollama holds, with their sizes (reads; adding one is OLLAMA_PULL's):  ./dgo ollama models
 # Runs the release's own client inside the container (`ollama list`, the same answer as GET /api/tags).
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

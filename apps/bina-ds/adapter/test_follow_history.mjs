@@ -1,6 +1,6 @@
 // The follow request never asks the harness for maxMessages 0, and «no history» still sends none.
 // Measured on Exampleu's office, 2026-11-10: the harness refuses `maxMessages: 0` («maxMessages must be a positive
-// safe integer»), and the adapter sent exactly that for every `bbox agent new -F` / `follow` without --history.
+// safe integer»), and the adapter sent exactly that for every `dgo agent new -F` / `follow` without --history.
 // The functions are read out of server.mjs itself (the server listens on import), so this tests the code that
 // runs, not a copy. Run: node test_follow_history.mjs   (exit 1 on a failed check; G72 runs it).
 import { readFileSync } from "node:fs";

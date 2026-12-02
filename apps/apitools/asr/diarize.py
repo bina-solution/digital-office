@@ -14,7 +14,7 @@ the clustering otherwise.
 WHY SEGMENT-LEVEL AND NOT FRAME-LEVEL. What this service returns is a list of segments, and the
 meeting page draws one line per segment (apps/meet/tools/flow/build_flow.py: `turns`). A label per
 segment is therefore exactly the answer to "who said this line". Frame-level diarization (pyannote's
-shape, the fallback in ai/context/research/dgo-1627-diarization.md) buys boundaries *inside* a
+shape, the fallback in context/private/docs/research/dgo-1627-diarization.md) buys boundaries *inside* a
 segment, at a CPU cost an order of magnitude larger — and this page cannot show them.
 
 NOTHING IS DOWNLOADED AT RUN TIME and nothing is asked of a person: the model is baked into the
@@ -48,7 +48,7 @@ RATE = 16000
 
 # Cosine distance above which two segments are different voices. ECAPA on 1-3 s of the same speaker
 # sits well under this and different speakers well over it; the value comes from the fixture run
-# recorded in the item (see ai/context/research/dgo-1627-diarization.md), and it is a setting so a
+# recorded in the item (see context/private/docs/research/dgo-1627-diarization.md), and it is a setting so a
 # meeting can be re-run without a build.
 THRESHOLD = float(os.environ.get("SPEECH_DIARIZE_THRESHOLD", "0.62"))
 MIN_SECONDS = float(os.environ.get("SPEECH_DIARIZE_MIN_SECONDS", "1.0"))

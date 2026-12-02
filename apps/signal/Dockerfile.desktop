@@ -1,5 +1,5 @@
 # signal-desktop — Signal Desktop, streamed into the console with Selkies (DGO-1264). Built from
-# apps/_template-wrapped (ai/context/wrapped-official-app.md); the worked example is apps/bina-claude.
+# platform-base/app-management/templates/wrapped (context/dgo/wrapped-official-app.md); the worked example is apps/bina-claude.
 #
 # The base is linuxserver's Selkies image, PINNED BY DIGEST, the same pin as the other wraps.
 FROM ghcr.io/linuxserver/baseimage-selkies:debiantrixie@sha256:51461db2f6c9ff821ba58773e989b8f83ce0a4fcaac7497649dd76c4e819e327

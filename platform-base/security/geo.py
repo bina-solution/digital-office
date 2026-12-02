@@ -12,6 +12,7 @@ office's own outbound map like any other. Nothing is sent: these are static down
 from __future__ import annotations
 
 import gzip
+import json
 import os
 import shutil
 import threading
@@ -19,6 +20,7 @@ import time
 import urllib.error
 import urllib.request
 
+import countries
 import mmdb
 
 SOURCE = os.environ.get("SECURITY_GEO_URL", "https://download.db-ip.com/free/").rstrip("/") + "/"
@@ -31,6 +33,13 @@ def _read(path: str) -> str:
             return fh.read().strip()
     except (OSError, UnicodeDecodeError):
         return ""
+
+
+def region_of(rec) -> str:
+    """A place record's first region (a state, a province) by its English name — DB-IP lite gives the name and no
+    code (Austin → «Texas»); '' when it names none."""
+    subs = (rec or {}).get("subdivisions") or []
+    return ((subs[0] or {}).get("names") or {}).get("en") or "" if subs else ""
 
 
 def _write(path: str, text: str) -> None:
@@ -134,6 +143,49 @@ class Geo:
             pass
         return False
 
+    def country_nets(self, codes, cached_only: bool = False) -> list | None:
+        """The networks the location database places in any of `codes` (ISO alpha-2), as strings, IPv4
+        then IPv6, adjacent ones merged; None while no place database is loaded. The walk takes about a
+        minute (mmdb.Reader.networks), so its answer is kept beside the database, under the edition and
+        the countries it was made for: a restart reads the file, and a new edition walks again.
+        `cached_only`: the kept answer or None, never a walk (app.py's boot, before the fence is written)."""
+        codes = sorted({str(c).strip().upper() for c in codes if str(c).strip()})
+        if not codes:
+            return []
+        with self.lock:
+            kind = "city" if "city" in self.readers else "country" if "country" in self.readers else ""
+            reader = self.readers.get(kind)
+        if not reader:
+            return None
+        made_for = {"edition": _read(self._path(kind) + ".edition"), "kind": kind, "codes": codes,
+                    "built": reader.metadata.get("build_epoch")}
+        cache = os.path.join(self.dir, f"nets-{'-'.join(codes)}.json")
+        try:
+            with open(cache, encoding="utf-8") as fh:
+                held = json.load(fh)
+            if held.get("made_for") == made_for and isinstance(held.get("nets"), list):
+                return held["nets"]
+        except (OSError, ValueError):
+            pass
+        if cached_only:
+            return None
+        # a code is a country (`IL`) or a region of one (`US-TX`, by the region's name: countries.split)
+        whole = {c for c in codes if "-" not in c}
+        regions = {countries.split(c) for c in codes if "-" in c} - {("", "")}
+        regional = {cc for cc, _ in regions}
+
+        def wanted(rec) -> bool:
+            cc = (((rec or {}).get("country") or {}).get("iso_code") or "")
+            return cc in whole or (cc in regional and (cc, region_of(rec)) in regions)
+        nets = [str(n) for n in reader.networks(wanted)]
+        try:
+            with open(cache + ".tmp", "w", encoding="utf-8") as fh:
+                json.dump({"made_for": made_for, "nets": nets}, fh)
+            os.replace(cache + ".tmp", cache)
+        except OSError:
+            pass
+        return nets
+
     def lookup(self, ip: str) -> dict | None:
         """{cc, city, lat, lon, asn, org} — an empty dict for an address no database knows (private,
         reserved), None when no database is loaded yet (the caller fills the row later)."""
@@ -147,6 +199,7 @@ class Geo:
             rec = place.get(ip) or {}
             country = rec.get("country") or {}
             out["cc"] = country.get("iso_code") or ""
+            out["region"] = region_of(rec)
             city = rec.get("city") or {}
             out["city"] = ((city.get("names") or {}).get("en")) or ""
             loc = rec.get("location") or {}

@@ -2,7 +2,7 @@
 #: project-pln — assert the instance is one a person can actually USE, not merely one that is up
 #
 # verify — Plane's own post-bring-up assertion, invoked generically by `run_app_hooks verify`
-# (`bbox baseline` P6); nothing outside this folder knows what Plane needs to be usable.
+# (`dgo baseline` P6); nothing outside this folder knows what Plane needs to be usable.
 #
 # A running container is not a working office product, and Plane is the extreme case: it can be
 # perfectly healthy while refusing every sign-in (`Instance.is_setup_done` false), and healthy again
@@ -286,7 +286,7 @@ if [ -z "${EMAIL}" ]; then
   bad "project-pln-login — no PLANE_OWNER_EMAIL (or N8N_OWNER_EMAIL) in .env, so nobody can be handed this instance"
   FAILED=1
 elif [ -z "${PASSWORD}" ]; then
-  bad "project-pln-login — no PLANE_OWNER_PASSWORD in .env; run ./bbox project-pln onboard"
+  bad "project-pln-login — no PLANE_OWNER_PASSWORD in .env; run ./dgo project-pln onboard"
   FAILED=1
 else
   # The session that a browser would get, obtained the way the page obtains it: a CSRF token, then

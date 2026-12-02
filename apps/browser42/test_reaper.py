@@ -195,5 +195,93 @@ class SurvivingTests(unittest.TestCase):
         self.assertGreater(seen["since"], 0.0)
 
 
+class AwakeReasonTests(unittest.TestCase):
+    """«כל מקביל» says WHY the browser is awake (C25): the HP's was awake 15 h behind a /view session while the app
+    listed only «browser42-browser (running)»."""
+
+    def reason(self, markers, idle=10, limit=120, task=False, now=10_000.0):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(MODULE, "ACTIVITY_DIR", Path(tmp)):
+            for name, at in markers.items():
+                f = Path(tmp) / name
+                f.write_text("")
+                import os
+                os.utime(f, (at, at))
+            return MODULE.awake_reason(idle, limit, task, now)
+
+    def test_a_live_view_is_named(self):
+        self.assertIn("/view", self.reason({"viewer": 9_990, "agent": 5_000}))
+
+    def test_a_task_wins_over_any_marker(self):
+        self.assertEqual(self.reason({"viewer": 9_990}, task=True), "משימה מפעילה אותו")
+
+    def test_no_recent_marker_says_when_it_sleeps(self):
+        said = self.reason({"agent": 1_000}, idle=40)
+        self.assertIn("40", said)
+        self.assertIn("120", said)
+
+    def test_sleep_off_is_said(self):
+        self.assertIn("BROWSER42_IDLE_SLEEP_S=0", self.reason({}, limit=0))
+
+    def test_the_span_is_pushed_with_its_reason_and_one_id(self):
+        pushed = []
+        with tempfile.TemporaryDirectory() as tmp, patch.object(MODULE, "ACTIVITY_DIR", Path(tmp)), \
+                patch.object(MODULE, "span_push", pushed.append):
+            MODULE.span_awake(MODULE.time.time() - 60, 5, 120, False)
+            MODULE.span_asleep(MODULE.time.time() - 60)
+        self.assertEqual([p["id"] for p in pushed], ["b42:awake", "b42:awake"])
+        self.assertEqual([p["status"] for p in pushed], ["running", "done"])
+        self.assertTrue(pushed[0]["label"].startswith("🌐 הדפדפן של הלשכה ער — "))
+
+
+class ReaperGiveUpTests(unittest.TestCase):
+    """A reaper that cannot connect exits for a fresh driver; a FRESH one that cannot either means Chrome is wedged
+    (the HP, 2026-11-28: 15 h, CDP's websocket stuck while /json/version answered) — it asks the graceful restart."""
+
+    def run_connect(self, tmp, fails=True):
+        class Exited(Exception):
+            pass
+
+        def connect(*_a, **_k):
+            if fails:
+                raise TimeoutError("ws preparing")
+            return "browser"
+
+        p = types.SimpleNamespace(chromium=types.SimpleNamespace(connect_over_cdp=connect))
+        with patch.object(MODULE, "GAVE_UP", Path(tmp) / ".reaper-gave-up"), \
+                patch.object(MODULE, "SLEEP_REQUEST", Path(tmp) / ".sleep-request"), \
+                patch.object(MODULE, "SLEEPING", Path(tmp) / ".sleeping"), \
+                patch.object(MODULE, "RECONNECT_GIVE_UP", 2), \
+                patch.object(MODULE.time, "sleep", lambda _s: None), \
+                patch.object(MODULE.os, "_exit", lambda _c: (_ for _ in ()).throw(Exited())):
+            try:
+                return MODULE._connect(p)
+            except Exited:
+                return "exited"
+
+    def test_a_first_give_up_exits_for_a_fresh_driver_and_leaves_chrome_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.run_connect(tmp), "exited")
+            self.assertTrue((Path(tmp) / ".reaper-gave-up").exists())
+            self.assertFalse((Path(tmp) / ".sleep-request").exists())
+
+    def test_a_fresh_driver_giving_up_again_asks_chromes_graceful_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.run_connect(tmp)
+            self.assertEqual(self.run_connect(tmp), "exited")
+            self.assertTrue((Path(tmp) / ".sleep-request").exists())
+
+    def test_an_old_give_up_is_not_counted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".reaper-gave-up").write_text("1000")
+            self.run_connect(tmp)
+            self.assertFalse((Path(tmp) / ".sleep-request").exists())
+
+    def test_a_connect_that_holds_forgets_the_give_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.run_connect(tmp)
+            self.assertEqual(self.run_connect(tmp, fails=False), "browser")
+            self.assertFalse((Path(tmp) / ".reaper-gave-up").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

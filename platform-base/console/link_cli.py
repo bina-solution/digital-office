@@ -1,11 +1,11 @@
-"""bbox console link — the ONE builder of a link a person is given (DGO-1433).
+"""dgo console link — the ONE builder of a link a person is given (DGO-1433).
 
-    bbox console link <ref> [--for <who>] [--as <user>]
+    dgo console link <ref> [--for <who>] [--as <user>]
                                             resolve <ref> on the herd's hub console, open its frame past the sign-in
                                             as <user> (default: this office's own account), and print the link — or,
                                             when it does not open, the sentence why (exit 1)
-    bbox console link check                 open every link in the ledger again; exit 1 when one no longer opens
-    bbox console link list                  the ledger: what was given, to whom, when, when last opened
+    dgo console link check                 open every link in the ledger again; exit 1 when one no longer opens
+    dgo console link list                  the ledger: what was given, to whom, when, when last opened
 
     <ref>:  DGO-1433 (a work item) · meet/exu101 (a meeting) · bina-claude.hp-laptop[/<route>] (an app on an office)
 
@@ -18,7 +18,7 @@ sentence. The host is never internal: a `.localhost`, an address, a port or a ba
 phone `localhost` is the phone).
 
 Where: the herd's hub (apps/computers/herd.yaml `hub:`) is the console the owner works from away from home, so a
-link is built THERE. Run anywhere else, the verb runs on the hub through `bbox via` (once: BBOX_VIA stops a second
+link is built THERE. Run anywhere else, the verb runs on the hub through `dgo via` (once: BBOX_VIA stops a second
 hop). The ledger is the hub console's own (its store data/console/links, app.py `links_record`): one line per link given and per
 check, never edited; the console opens every link given again every 15 minutes and writes a notice for a link that
 stopped opening (`links_recheck`).
@@ -191,10 +191,10 @@ def main(argv: list[str]) -> int:
     h = hub(me)
     if h and me != h and not os.environ.get("BBOX_VIA"):
         # built where the owner opens it: the herd's hub — the verb runs there, once
-        p = subprocess.run([os.path.join(REPO, "bbox"), "via", h, "console", "link", *argv],
+        p = subprocess.run([os.path.join(REPO, "dgo"), "via", h, "console", "link", *argv],
                            capture_output=True, text=True)
         sys.stdout.write(p.stdout)
-        if p.returncode and re.search(r"unknown: bbox console link|no such (verb|hook)", p.stdout + p.stderr):
+        if p.returncode and re.search(r"unknown: (?:dgo|bbox) console link|no such (verb|hook)", p.stdout + p.stderr):
             # the hub's checkout has no builder yet: its console does not answer /go/ either (measured 2026-11-08)
             print(f"link: בלשכת {h} עוד אין את הבונה — הקונסול שלה לא עונה /go/ (DGO-1433 עוד לא נלקח שם) — אין קישור",
                   file=sys.stderr)

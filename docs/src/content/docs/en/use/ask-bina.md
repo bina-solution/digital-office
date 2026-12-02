@@ -25,7 +25,7 @@ description: Give the office's agent, «Bina», a task and follow it, from the s
 1. **A new task, and follow it to the end:**
 
    ```bash
-   ./bbox agent new -F "Find me the file doc.pdf in Files"
+   ./dgo agent new -F "Find me the file doc.pdf in Files"
    ```
 
    `-F` stays attached until the agent's queue is done. Ctrl-C detaches, and the task continues.
@@ -33,13 +33,13 @@ description: Give the office's agent, «Bina», a task and follow it, from the s
 2. **Every conversation:**
 
    ```bash
-   ./bbox agent list
+   ./dgo agent list
    ```
 
 3. **Follow a conversation:**
 
    ```bash
-   ./bbox agent follow <id>
+   ./dgo agent follow <id>
    ```
 
    `<id>` can be the start of the id, if it is unique.
@@ -47,34 +47,34 @@ description: Give the office's agent, «Bina», a task and follow it, from the s
 4. **Add a message to a conversation:**
 
    ```bash
-   ./bbox agent send <id> "The files from last month too"
+   ./dgo agent send <id> "The files from last month too"
    ```
 
 5. **Stop:**
 
    ```bash
-   ./bbox agent cancel <id>
+   ./dgo agent cancel <id>
    ```
 
-More: `./bbox agent --help`.
+More: `./dgo agent --help`.
 
 ## With a file
 
 ```bash
-./bbox agent new -f ./doc.pdf -F "What does this file say?"
+./dgo agent new -f ./doc.pdf -F "What does this file say?"
 ```
 
 ## How to check it worked
 
 ```bash
-./bbox agent doctor
+./dgo agent doctor
 ```
 
-The command goes through every step from the terminal to the agent, with timings. When everything is healthy, `./bbox agent list` shows the conversation you opened.
+The command goes through every step from the terminal to the agent, with timings. When everything is healthy, `./dgo agent list` shows the conversation you opened.
 
 ## When something does not work
 
-The codes `bbox agent` exits with:
+The codes `dgo agent` exits with:
 
 | Code | Meaning |
 |---|---|

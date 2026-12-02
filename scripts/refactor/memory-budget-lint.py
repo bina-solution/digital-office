@@ -98,7 +98,7 @@ def read_env():
 def enabled_apps(state):
     """Apps the platform should actually RUN — the SAME reading the compiler uses.
 
-    This used to accept only `enabled: true` / `true`, while `bbox apps enable` writes
+    This used to accept only `enabled: true` / `true`, while `dgo apps enable` writes
     `{state: enabled, by: cli}` and the compiler (reconcile.disposition) treats `state:` as
     authoritative. So every app enabled the supported way was INVISIBLE to this gate: on 2026-09-23
     it reported "19 enabled apps, declared sum 41.0 GiB" for a render that actually starts 24, and
@@ -112,6 +112,20 @@ def enabled_apps(state):
     two drifted in the first place.
     """
     return {k for k, v in (state.get("apps") or {}).items() if reconcile.disposition(v) == "enabled"}
+
+
+def off_part_services(state):
+    """{(app, service)} of the PARTS of the enabled apps this office does not run (DGO-2542) — the compiler's own
+    reading (reconcile.running_parts): such a service is in no compose project here, so no budget holds its limit.
+    A new office names n8n's second worker and own Postgres, supabase's Studio and apitools' speech engine off;
+    counted, they made a fresh office's budgets 10.6 GiB and 6.8 vCPU larger than what it runs."""
+    try:
+        cat = reconcile.load_catalog()
+    except SystemExit:
+        return set()
+    order = [a for a in sorted(enabled_apps(state)) if a in cat]
+    off = reconcile.running_parts(cat, state, order)[1]          # (running, off, served)
+    return {(aid, s) for aid, svcs in reconcile.parts_off_services(cat, order, off).items() for s in svcs}
 
 
 def human(b):
@@ -193,6 +207,7 @@ def main():
     budget = int(host_mem * ratio)
 
     total, capped, uncapped, rows = 0, 0, [], []
+    skip = off_part_services(state)
     for root in ROOTS:
         for app_dir in sorted((REPO / root).iterdir()):
             cf = app_dir / "docker-compose.yml"
@@ -200,7 +215,7 @@ def main():
                 continue
             cfg = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
             for sname, svc in (cfg.get("services") or {}).items():
-                if not isinstance(svc, dict):
+                if not isinstance(svc, dict) or (app_dir.name, sname) in skip:
                     continue
                 # limits ONLY — a reservation is a floor, not a cap, and counting it double-counts.
                 lim = (((svc.get("deploy") or {}).get("resources") or {})

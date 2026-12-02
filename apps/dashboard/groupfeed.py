@@ -111,17 +111,29 @@ def write(doc, path=OUT):
     os.replace(tmp, path)
 
 
-def loop(get, door, herd, every=EVERY, sleep=time.sleep, now=time.time, once=False, office=None):
-    """Every `every` seconds: the group's newest messages into OUT. `get` is feed.get (JSON, or {"_error"})."""
+def loop(get, door, herd, every=EVERY, sleep=time.sleep, now=time.time, once=False, office=None,
+         watching=None, idle_every=600):
+    """Every `every` seconds: the group's newest messages into OUT. `get` is feed.get (JSON, or {"_error"}).
+    watching: a function saying whether somebody has the page open (feed.watched); while it says no and the group is
+    read through another office's door, it is read every `idle_every` seconds instead (DGO-2215: 248 reads an hour
+    of the HP's telegram, nobody looking). None: always read, as before."""
     if not enabled(OFFICE if office is None else office):
         return None
     doc = {"at": 0, "chat_id": None, "title": "", "link": "", "messages": [], "error": ""}
     doc.update({k: v for k, v in (last_written() or {}).items() if k in doc})
     doc["chat_id"] = None                            # found again on the first pass: the old file only lends its messages
     chat_at = 0.0
+    read_at = 0.0
     while True:
         try:
             base = telegram_base(herd, door)
+            if (watching is not None and not watching() and base != LOCAL and read_at
+                    and now() - read_at < idle_every):
+                if once:
+                    return doc
+                sleep(every)
+                continue
+            read_at = now()
             fixed = os.environ.get("DASHBOARD_GROUP_CHAT", "").strip()
             if fixed:
                 doc["chat_id"] = int(fixed)

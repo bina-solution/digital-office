@@ -10,12 +10,12 @@ description: "הסוכן המשמר: תהליכי n8n שסורקים את הלש
 היא כבויה בהתקנה חדשה. הדלקה שלה מפעילה גם את n8n.
 
 ```bash
-./bbox apps enable raphael
-./bbox run
-./bbox raphael start
+./dgo apps enable raphael
+./dgo run
+./dgo raphael start
 ```
 
-`./bbox run` כבר מעלה את התהליכים. `./bbox raphael start` מוודא שהם נמצאים ב-n8n, ומכאן הם רצים לבד. הוא צריך את n8n רץ, ומפתח `N8N_API_KEY` תקף ב-`.env`. אם אין, הוא יוצר אחד בעזרת `N8N_OWNER_EMAIL` ו-`N8N_OWNER_PASSWORD`.
+`./dgo run` כבר מעלה את התהליכים. `./dgo raphael start` מוודא שהם נמצאים ב-n8n, ומכאן הם רצים לבד. הוא צריך את n8n רץ, ומפתח `N8N_API_KEY` תקף ב-`.env`. אם אין, הוא יוצר אחד בעזרת `N8N_OWNER_EMAIL` ו-`N8N_OWNER_PASSWORD`.
 
 ## מה הוא סורק, ומתי
 

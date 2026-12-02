@@ -10,7 +10,7 @@ all read-only:
   * whether that office's own machine takes commands: its Computers app's built-in computer
     (`computer_local-local`) is `ok`, as it is on the Dell and vps1, or `no_ssh`, as it is on the HP.
     For this office the app is read at http://computers:8977; for a linked one at the link alias
-    http://computers.<office>:9005, the same door `bbox remote` uses;
+    http://computers.<office>:9005, the same door `dgo remote` uses;
   * the herd's own declaration, apps/computers/herd.yaml (mounted read-only): who belongs, under what
     label, in what role. An office declared there and missing from the map is drawn as not linked,
     never left out.
@@ -29,6 +29,7 @@ import json
 import math
 import os
 import re
+import socket
 import socketserver
 import tempfile
 import threading
@@ -52,6 +53,22 @@ PLANE_EVERY = int(os.environ.get("DASHBOARD_PLANE_EVERY", "900"))
 # every item closes in today's log»). An item whose state moved is a line of today's log at once, and the
 # topics' bars and the tiles move with it; more changed than one page holds brings the full read forward.
 PLANE_LIVE_EVERY = int(os.environ.get("DASHBOARD_PLANE_LIVE_EVERY", "30"))
+# WHO LOOKS (DGO-2215). Measured on the HP, 2026-11-24: the MacBook's dashboard read the HP through the link all day
+# with nobody at its screen — Plane 285 times an hour, the group's history 248, the computers 222 — and it and the HP's
+# asked a client's office (Exampleu) for its computers ~225 times an hour each. The page asks api/lan every 10 s while it
+# is shown (index.html), and that ask is the stamp: while it is younger than WATCH_WINDOW the pass reads as it always
+# did; otherwise the reads that cross a link run every IDLE_EVERY seconds (0: never), the fleet's SSH probe not at all,
+# and the pass keeps writing its file (the healthcheck reads its age) from what it last heard.
+WATCH_WINDOW = int(os.environ.get("DASHBOARD_WATCH_WINDOW", "90"))
+IDLE_EVERY = int(os.environ.get("DASHBOARD_IDLE_EVERY", "600"))
+IDLE_FULL_EVERY = int(os.environ.get("DASHBOARD_IDLE_FULL_EVERY", str(6 * 3600)))   # Plane's full read, through a door
+SEEN = {"at": 0.0}
+LAST_FAR = {"states": {}, "at": 0.0}
+
+
+def watched(now=None):
+    """Somebody had the page open within WATCH_WINDOW seconds."""
+    return ((now or time.time()) - SEEN["at"]) < WATCH_WINDOW
 LIVE_PAGE = 50                                     # the items changed last, asked in one page
 FULL_RETRY = 120                                   # a first full read that failed is tried again after this
 DAY_LINES = 600                                   # today's log: every line of the last 24 h, up to this many
@@ -66,7 +83,7 @@ VAULT = os.environ.get("CONNECTIONS_URL", "http://connections:8990").rstrip("/")
 KEYS = {}                                          # a base URL → the X-API-Key every request under it carries
 #: Plane counts every request that carries a key against API_KEY_RATE_LIMIT (60/minute, apps/project-pln): a full
 #: read is ~107 requests, so unpaced it was refused at the 61st and never completed — and it spent the same key's
-#: minute that `bbox project-pln` and the group's «משימה» use (the second reader, DGO-1329). Two seconds apart: a
+#: minute that `dgo project-pln` and the group's «משימה» use (the second reader, DGO-1329). Two seconds apart: a
 #: full read in ~3.5 minutes every 15, and half the key's minute left to the others. A door's request (no key) is
 #: not counted and not paced.
 KEY_PACE = float(os.environ.get("DASHBOARD_PLANE_KEY_PACE", "2.0"))
@@ -157,8 +174,9 @@ def herd_offices(path):
 LOCAL_COMPUTER = "computer_local-local"
 
 
-def local_state(url):
-    """The office's own machine as its Computers app sees it: (state, reason).
+def local_state(url, computer=LOCAL_COMPUTER):
+    """The office's own machine as its Computers app sees it: (state, reason). `computer`: another machine of that
+    app's fleet — THIS office's own connection to a linked office's machine (own_machine).
 
     A probe: without one the built-in computer carries no state at all (measured 2026-11-02 on vps1 and
     examplef, both of which take commands). The app caches a probe (COMPUTERS_PROBE_TTL, 20 s), so this
@@ -170,12 +188,33 @@ def local_state(url):
     out — answered in 17–20 s, and its own row read «the computers app did not answer» (2026-11-05). The
     machine's own route (`/status`, in every Computers app on every branch since 2026-09-29) is one probe; its
     404 is the app's own «no such machine», which the fleet said by leaving the row out."""
-    got = get(f"{url}/api/computers/{LOCAL_COMPUTER}/status", timeout=8)
+    got = get(f"{url}/api/computers/{computer}/status", timeout=8)
     if str(got.get("_error", "")).startswith("HTTP 404"):
         return "unknown", ""
     if "_error" in got:
         return "unreachable", "אפליקציית המחשבים לא ענתה"
     return got.get("state") or ("ok" if got.get("ok") else "unknown"), got.get("reason") or ""
+
+
+def own_machine(endpoint, fleet):
+    """The id of THIS office's own computer at a linked office's address, or "" (msg 2298: «אני רוצה את זה מאורגן
+    אצלנו בhp במחשבים ובמרכז הבקרה … ממש מעכב שאין לנו עדיין את השליטה הזאת»). A linked office that does not lend
+    its Computers app over the link read «המחשבים שלו לא משותפים למחשב הזה» — measured 2026-11-29 for examplef,
+    examplek, exampleu, vps1 and examplex — while this office's own Computers app held a working SSH connection to
+    each of those very machines (their link endpoints resolve to the computers' hosts). That connection IS control
+    from here, so it is used. Matched by the endpoint's name or its address; a lent machine (`shared`) and the
+    built-in one never count, and no match keeps the row as it was."""
+    if not endpoint or not isinstance(fleet, list):
+        return ""
+    hosts = {endpoint}
+    try:
+        hosts.add(socket.gethostbyname(endpoint))
+    except OSError:
+        pass
+    for c in fleet:
+        if isinstance(c, dict) and not c.get("builtin") and not c.get("shared") and c.get("host") in hosts:
+            return c.get("id") or ""
+    return ""
 
 
 _warming = threading.Lock()
@@ -199,7 +238,7 @@ def warm_fleet(url):
 
 def door(office, alias="computers"):
     """http://<alias>.<office>:<port> — the port the SERVING office published for that app, from the
-    compiler's own record (.generated/registry/remote.<office>.<alias>.json), as `bbox remote` reads it.
+    compiler's own record (.generated/registry/remote.<office>.<alias>.json), as `dgo remote` reads it.
     Each linked office has its own port: a fixed one reaches whichever office owns it (measured: 9005 is
     the HP's, so vps1 and examplef read as the HP)."""
     try:
@@ -211,17 +250,36 @@ def door(office, alias="computers"):
     return f"http://{alias}.{office}:{port}" if port else ""
 
 
+def plane_through_door():
+    """Is Plane read through another office's door (herd.yaml puts project-pln elsewhere and its door is open)?
+    Kept a minute: asked on every turn of plane_loop."""
+    now = time.time()
+    if now - _DOOR.get("at", 0) > 60:
+        try:
+            m = re.search(r"^apps:\s*$.*?^\s+project-pln:\s*([A-Za-z0-9_-]+)",
+                          open(HERD, encoding="utf-8").read(), re.M | re.S)
+        except OSError:
+            m = None
+        office = m.group(1) if m else ""
+        _DOOR.update(at=now, via=bool(office) and any(
+            door(o, "plane") for o in [office] + herd_offices(HERD).get(office, {}).get("aliases", [])))
+    return _DOOR["via"]
+
+
+_DOOR = {"at": 0.0, "via": False}
+
+
 def plane_base():
     """Plane's API through the door of the office that runs it (herd.yaml puts project-pln on the HP).
     No token: that office's door signs the request as the identity it declared for this one (the same
-    contract `bbox project-pln` relies on, apps/project-pln/tasks.py token_for). A Plane of this office's
+    contract `dgo project-pln` relies on, apps/project-pln/tasks.py token_for). A Plane of this office's
     own is http://plane:80.
 
     WHICH office is herd.yaml's to say (`apps: project-pln: <office>`): a client's office serves its own
     Plane over the link too, and the first registry file is EXF's (measured: 401 there).
 
     On the office that runs Plane there is no door: its own Plane is http://project-pln:80, asked with the
-    office's key from the vault (`plane_local_api_token-local`, the key `bbox project-pln` itself uses). This
+    office's key from the vault (`plane_local_api_token-local`, the key `dgo project-pln` itself uses). This
     used to be http://plane:80 with no key — a name nothing answers to on the HP (measured 2026-11-05 from its
     office network: «Name or service not known») — so the one office whose feed the group's work-item lines
     come from could never read Plane (DGO-1329). The key is read again at every full read: a rotated key is
@@ -344,7 +402,7 @@ WHO = {}          # a Plane user id → the name the group reads (members(), at 
 def members(base):
     """{user id: name} of the workspace's members — who opened or closed an item, said in its line (the owner,
     2026-11-03: «כל פעם שסוכן פותח / סוגר משימה זה שולח פה עדכון» — and which agent did it, DGO-1329). An agent that
-    acts with its own Plane account (`bbox project-pln tasks … --as azaria`) is named; one that acts with the office's
+    acts with its own Plane account (`dgo project-pln tasks … --as azaria`) is named; one that acts with the office's
     key is the office's account. {} when the list is not readable: the lines go on without a name."""
     try:
         rows = pages(base, "/members/")
@@ -510,10 +568,22 @@ def plane_loop():
     PLANE["live"] = saved_live_lines(SAVED)
     PLANE.update(saved_plane(SAVED))
     last_full, early, failed = -float(PLANE_EVERY), False, ""
+    last_idle = 0.0
     while True:
         doing = "live"
+        # Plane read through ANOTHER office's door (the MacBook's dashboard reads the HP's) while nobody looks: one live
+        # ask every IDLE_EVERY, no full read (DGO-2215). The office that runs Plane itself is never idle here — the
+        # group's work-item lines come from its feed (group.py).
+        if not watched() and plane_through_door() and PLANE.get("_live") is not None:
+            if not IDLE_EVERY or time.time() - last_idle < IDLE_EVERY:
+                time.sleep(PLANE_LIVE_EVERY)
+                continue
+            last_idle = time.time()
         try:
             since = time.time() - last_full
+            if (not watched() and plane_through_door() and since < IDLE_FULL_EVERY
+                    and PLANE.get("_live") is not None):   # no full read yet: it is still retried every FULL_RETRY
+                since = 0.0                         # idle through a door: the full read (~80 asks) waits for a look
             # a full read comes every PLANE_EVERY; sooner (but never within FULL_RETRY of the last, so a long plan
             # sync cannot chain them) when the live ask overflowed or no full read has succeeded yet
             if since >= PLANE_EVERY or ((early or PLANE.get("_live") is None) and since >= FULL_RETRY):
@@ -623,20 +693,33 @@ def heard_by_all(down, rows, reach):
     return by
 
 
-def collect():
+def collect(far=True, fleet=True):
+    """One pass. far: the other offices are asked through the link (their machines, the second eyes); otherwise each
+    keeps what it said the last time it was asked. fleet: this office's machines are probed (SSH). The defaults are
+    the pass as it always was; the loop passes False for both while nobody looks (WATCH_WINDOW)."""
     now = time.time()
     m = get(f"{EXTEND}/api/map")
     # one round for everything that needs only the map, read at once: the link history (its default is 50 rows,
     # heartbeats among them — an outage of some hours would have its fall out of the window), this office's own
     # machine, and every linked office's own machine — so a pass is the map, this round and the second eyes
     ups = [it.get("office") or "" for it in m.get("items") or [] if it.get("state") == "up"]
-    doors = {oid: door(oid) for oid in ups}
+    asked = ups if far else []
+    doors = {oid: door(oid) for oid in ups}          # the registry's word (no network): the second eyes use them too
     unshared = ("unshared", "המחשבים שלו לא משותפים למחשב הזה")
-    reads = [("history", None), ("home", COMPUTERS)] + [("office", oid) for oid in ups]
-    warm_fleet(COMPUTERS)
+    # an office that lends no Computers app is reached through THIS office's own connection to its machine, where
+    # one exists (own_machine) — the fleet's list without a probe, once a pass
+    lent = [oid for oid in asked if not doors[oid]]
+    mine = get(f"{COMPUTERS}/api/computers?probe=0&shared=0") if lent else []
+    mine = mine if isinstance(mine, list) else (mine.get("computers") or mine.get("items") or [])
+    ends = {it.get("office"): it.get("endpoint") or "" for it in m.get("items") or []}
+    own = {oid: own_machine(ends.get(oid, ""), mine) for oid in lent}
+    reads = [("history", None), ("home", COMPUTERS)] + [("office", oid) for oid in asked]
+    if fleet:
+        warm_fleet(COMPUTERS)
     got = at_once(lambda r: (get(f"{EXTEND}/api/link/history?limit=2000") if r[0] == "history"
                              else local_state(r[1]) if r[0] == "home"
-                             else local_state(doors[r[1]]) if doors[r[1]] else unshared),
+                             else local_state(doors[r[1]]) if doors[r[1]]
+                             else local_state(COMPUTERS, own[r[1]]) if own.get(r[1]) else unshared),
                   reads, None, STATE_DEADLINE, "state reads")
     # not back in time is None; an empty history ({}) is an answer, kept as one
     hist = got[0] if got[0] is not None else {"_error": "the link history did not answer in time"}
@@ -644,7 +727,12 @@ def collect():
         hist = {"items": hist}
     late = ("unreachable", "אפליקציית המחשבים לא ענתה בזמן")
     home_state = got[1] if got[1] is not None else late
-    states = {oid: s if s is not None else late for oid, s in zip(ups, got[2:])}
+    states = {oid: s if s is not None else late for oid, s in zip(asked, got[2:])}
+    if far:
+        LAST_FAR.update(states=dict(states), at=now)
+    for oid in ups:                                  # not asked this pass: what it said last time it was
+        if oid not in states:
+            states[oid] = LAST_FAR["states"].get(oid) or unshared
     # when each office last fell off this office's link, by the link's own history — a row that is down
     # says SINCE WHEN from what was recorded, never "now" (21:19 on the owner's screen was the minute he looked).
     # The FIRST fall after its last recovery: extend writes a change row on every (ok, hop) change, so a fall at
@@ -691,6 +779,8 @@ def collect():
                "link": f"/a/computers/c/{oid}/res", "facts": facts}
         if up:
             url = doors.get(oid, "")
+            if not url and own.get(oid):              # read through this office's own connection: open that one
+                row["link"] = f"/a/computers/c/{own[oid]}/res"
             st, why = states.get(oid) or ("unreachable", "אפליקציית המחשבים לא ענתה")
             if st not in ("unreachable", "unshared"):
                 reach[oid] = url
@@ -818,9 +908,11 @@ class LanApi(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.split("?")[0] == "/api/snapshot":      # «מצב» / «קדימה»: read-only (snapshot.py, DGO-1339)
+            SEEN["at"] = time.time()                        # somebody asked: the next passes read the links again
             return self._send(200, snapshot_now())
         if self.path.split("?")[0] != "/api/lan":
             return self._send(404, {"error": "not here"})
+        SEEN["at"] = time.time()                     # the page is open (it asks this every 10 s while shown)
         # the console's NAME on the LAN (DGO-1126, apps/lan-console): .env's LAN_DOMAIN, or "" and the page
         # takes the same default as the compiler, the address as a name. `remote`: asked through a linked office's
         # door, where PUT is refused — the page shows the switch as read-only instead of a switch that fails (DGO-1321)
@@ -920,7 +1012,7 @@ def group_live():
     """The owner's group, live on the page (groupfeed.py beside this file, DGO-1329): its own thread and its own file,
     data/group-live.json, so the computers' pass never waits for Telegram."""
     import groupfeed
-    groupfeed.loop(get, door, HERD)
+    groupfeed.loop(get, door, HERD, watching=watched, idle_every=IDLE_EVERY or 10 ** 9)
 
 
 def write(state, out=OUT):
@@ -943,7 +1035,10 @@ if __name__ == "__main__":
         except Exception as e:
             print(f"dashboard-feed: power: {e!r}", flush=True)
         try:
-            write(collect())
+            look = watched()
+            far = look or bool(IDLE_EVERY and time.time() - LAST_FAR["at"] >= IDLE_EVERY)
+            # the fleet's probe is also what colours the console's account bar (AGENT.md): with every far pass
+            write(collect(far=far, fleet=far))
         except Exception as e:                      # keep the last good file; say why in the log
             print(f"dashboard-feed: {e!r}", flush=True)
         time.sleep(EVERY)

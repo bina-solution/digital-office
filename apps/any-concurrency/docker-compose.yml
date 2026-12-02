@@ -85,6 +85,9 @@ services:
     # while n8n's store waits on that volume, the engine's wait file keeps this read there too).
     # Read-only is the whole safety story — this service never writes into n8n's state.
     - ../../data/n8n/home:/n8n-data:ro
+    # the compiled registries, READ-ONLY: every app's own name (office.apps.json), so a lane or a row the
+    # screen holds no word for is named by its app, never by its raw id (app_names.py, DGO-1885)
+    - ../../.generated/registry:/registry:ro
     healthcheck:
       test:
       - CMD-SHELL

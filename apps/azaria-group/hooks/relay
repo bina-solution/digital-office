@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+#: relay — every new message in ONE group, handed to ONE agent session (by hand, to read or replay):  ./dgo azaria-group relay --chat "<group>" --session <id> [--once]
+# The reader is apps/azaria-group/relay/relay_group.py (its header is the whole argument, DGO-1339, DGO-2501); the office
+# runs it as this app's service (relay/run.py). `./dgo telegram relay-group` is the same verb.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+# Who may command and «only approved» (azg-401) are the office's settings, in the app's data home, which only its own
+# containers see: a run here reads a COPY of them (read-only, gone when it ends). Without one it says so, never reading
+# this machine's /data instead (the second reader: it used to read nothing, and keep nobody out, without a word).
+if [ -z "${AZARIA_GROUP_DATA:-}" ]; then
+  AZG_COPY="$(mktemp -d)"
+  trap 'rm -rf "${AZG_COPY}"' EXIT
+  if ! { dcx exec -T azaria-group cat /data/settings.json </dev/null > "${AZG_COPY}/settings.json" 2>/dev/null \
+         && [ -s "${AZG_COPY}/settings.json" ]; }; then
+    rm -f "${AZG_COPY}/settings.json"          # a half copy is never read as the office's settings
+    echo "[relay] the office's settings could not be read (is azaria-group up?) — «only approved» and the people who" \
+         "command are NOT applied in this run" >&2
+  fi
+  export AZARIA_GROUP_DATA="${AZG_COPY}"
+fi
+python3 "$(npath "${SCRIPT_DIR}/../relay/relay_group.py")" "$@"      # no exec: the copy goes when it ends

@@ -17,12 +17,12 @@ ONE project); `deploy_token`/`generic` (code only); `git_forge_local` (our forge
 
 ## The local forge, and its credential
 
-Nobody types a token for it: `apps/git/hooks/prepare` (`./bbox app git prepare`, and it runs during
-`bbox run`) creates the admin user, mints a token and stores it in the vault as one `git_forge_local`
+Nobody types a token for it: `apps/git/hooks/prepare` (`./dgo app git prepare`, and it runs during
+`dgo run`) creates the admin user, mints a token and stores it in the vault as one `git_forge_local`
 instance. Re-running is free — it verifies first — and it is THE recovery command.
 
 ```bash
-./bbox app git prepare                 # idempotent: admin user + token → vault
+./dgo app git prepare                 # idempotent: admin user + token → vault
 curl -s http://git:8978/api/overview   # forge, repos, accounts, mirrors — each half names its own failure
 ```
 
@@ -80,7 +80,7 @@ a token** — there is none to find (contract §5a).
   drops it, GitHub answers a bare `HTTP 400` with an EMPTY body, and the failure is size-dependent —
   small repos clone, large ones cannot. Do not "tidy" that loop in `proxy.py`.
 - **Forgejo splits file create/update**: `POST …/contents/<path>` creates, `PUT` updates and needs the
-  blob `sha`. **`deleteRepo` on the forge is IMMEDIATE** — ask the owner first.
+  blob `sha`. **`deleteRepo` on the forge is IMMEDIATE** — say it in a line first and keep a mirror of the repository before.
 - Asymmetries: `draft` is GitHub-only (Forgejo: a `Draft:` prefix, `approximated`); merge method is
   per-call on GitHub/Forgejo but a project SETTING on GitLab; `deleteRelease` never deletes the tag.
 - A read-only account refuses writes with 403 (a decision, not a bug); on 429 wait, don't loop.

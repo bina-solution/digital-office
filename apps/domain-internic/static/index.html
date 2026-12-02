@@ -22,8 +22,17 @@
      sky    what is in motion, what only informs · a link
      lime   look here — a warning, something waiting
      plum   a person must act — a failure, a removal, the one final action
+   THE BRAND IS THE LOGO'S GREEN, AND OLIVE IS ONE HUE AMONG THE FOUR (the owner, 2026-11-12, group msg 918:
+   «תציע צביעה מחדש לפי הצבעים של הלשכה ולא רק ירוק חייב שזה יהיה בכל מקום»; DGO-1593). The proposal he was sent
+   on 11-17 (msgs 1174-1177) led with «חורש עמוק»: the accent, the side bar and the brand's pattern in the logo's
+   own colours (its tile on the light ground, its mint on the dark one), the dark ground the logo's deep green
+   instead of olive's, and every app in a hue of its own. That is what the accent tokens below say; olive keeps
+   «what is well» and its place among the hues, and every screen that names the accent follows by itself.
    Contrast, measured (WCAG): ink on the ground 13.7 · muted 4.65 · light text on olive 5.51 and on
    plum 9.54 · ink on lime 6.88 · its ink on sky 6.32 · sky-d 4.61 · lime-d 4.70 · violet 5.32 ·
+   the logo's glyph on its tile (the accent's ink) 7.44 · the accent's text step, the tile a shade deeper so a
+   hover or a press still moves: on the ground 8.88, on a card 9.71, on its own tint 7.90 · on the side bar its
+   ink 7.00, its muted 6.15 ·
    on the desk: its ink 6.32 (dark: 13.96), and 11.2 where the sky pales (dark: 5.12). */
 :root,:root[data-theme="light"]{
   color-scheme:light;
@@ -37,13 +46,13 @@
   --sky:#7baae3; --sky-d:#2a6fc4; --sky-soft:#edf3fb; --sky-line:#cddff4; --sky-ink:#13263f;
   --lime:#a9b84c; --lime-d:#69732e; --lime-soft:#f3f5e6; --lime-line:#dee4bb; --lime-ink:#1f2a17;
   --plum:#5b3349; --plum-d:#4a303b; --plum-soft:#e8e2e6; --plum-line:#c1b1ba; --plum-ink:#f3f5f7;
-  --accent:var(--olive); --accent-d:var(--olive-d); --accent-soft:var(--olive-soft); --accent-ink:var(--olive-ink);
+  --accent:var(--mark-tile); --accent-d:#164d3d; --accent-soft:#d3eee2; --accent-line:#c4e9d8; --accent-ink:var(--mark-glyph);
   --blue:var(--sky-d); --amber:var(--lime-d); --red:var(--plum);
   --violet:#7c5c6d;   /* plum, lifted a fifth toward white: someone has to look — nothing has failed */
   --ok:var(--olive); --warn:var(--lime-d); --danger:var(--plum); --info:var(--sky-d);
   --ok-soft:var(--olive-soft); --warn-soft:var(--lime-soft); --danger-soft:var(--plum-soft); --info-soft:var(--sky-soft);
   --red-soft:var(--plum-soft); --amber-soft:var(--lime-soft); --blue-soft:var(--sky-soft); --violet-soft:var(--plum-soft);
-  --side:var(--olive); --side-ink:#f3f5f7; --side-mut:#dce1da; --side-line:#788765;
+  --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
@@ -75,20 +84,22 @@
 [data-office-hue="plum"]   { --office-hue:var(--plum); }
 [data-office-hue="blue"]   { --office-hue:var(--blue); }
 [data-office-hue="violet"] { --office-hue:var(--violet); }
-/* the dark ground is the same four hues on the palette's own ink, and the SAME legend. Olive on that
-   ink is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.14
-   on a card, 4.82 on its own tint) — and the brand, the main action and «it is well» take that step.
+/* the dark ground is the same four hues on the logo's deep green, and the SAME legend. Olive on that
+   ground is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.49
+   on a card, 4.82 on its own tint) — and «it is well» takes that step; the brand and the main action
+   take the logo's mint (8.55 on a card, 5.89 on its own tint, the card on it 8.55). The ground itself,
+   measured: ink 16.42 on it and 14.40 on a card · muted 8.54 and 7.49.
    Lime stays «look here» and the sky «in motion», as on the light ground: were lime the accent here
    (it was, for a day), a warning, a selection and «it is well» were one colour. Each «-d» on its
    own «-soft» there, measured: olive 4.82 · sky 4.62 · lime 4.63 · plum 4.71. */
 @media (prefers-color-scheme:dark){
   :root{ color-scheme:dark;
-         --bg:#141b0f; --surface:#1f2a17; --surface-2:#192213; --ink:#f3f5f7; --muted:#a2a8a2; --line:#414a3b;
+         --bg:#0f1915; --surface:#172620; --surface-2:#13201b; --ink:#f3f5f7; --muted:#a9b6af; --line:#2d4239;
          --olive-d:#a5ba8c; --olive-soft:#384629; --olive-line:#56693f;
          --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
          --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
          --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
-         --accent:var(--olive-d); --accent-ink:var(--surface);
+         --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
          --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
          --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
          --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.3);
@@ -96,12 +107,12 @@
 }
 :root[data-theme="midnight"]{
   color-scheme:dark;
-  --bg:#141b0f; --surface:#1f2a17; --surface-2:#192213; --ink:#f3f5f7; --muted:#a2a8a2; --line:#414a3b;
+  --bg:#0f1915; --surface:#172620; --surface-2:#13201b; --ink:#f3f5f7; --muted:#a9b6af; --line:#2d4239;
   --olive-d:#a5ba8c; --olive-soft:#384629; --olive-line:#56693f;
   --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
   --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
   --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
-  --accent:var(--olive-d); --accent-ink:var(--surface);
+  --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
   --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
   --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
   --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.3);
@@ -153,16 +164,28 @@ button{font:inherit;border-radius:var(--radius-sm);border:1px solid var(--line);
 button.main{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 button:disabled{opacity:.55;cursor:default}
 input{font:inherit;border:1px solid var(--line);border-radius:var(--radius-sm);padding:7px 10px;background:var(--surface);color:var(--ink);min-width:0}
-table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{text-align:start;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:600}
-td.mono{font-family:var(--mono);direction:ltr;text-align:left;word-break:break-all}
+/* the domains and the zone's records are rows of their own, never a table: on a phone a table's three columns broke
+   every domain and name server in the middle of a word (the owner's phone, group msg 2185) */
+.list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.item{display:grid;gap:4px;width:100%;text-align:start;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px 12px}
+button.item:hover{border-color:var(--accent)}
+/* the name, then its expiry on a line of its own — one shape for every domain, however long its name (msg 2185) */
+.item .top{display:grid;gap:6px;justify-items:start}
+.ltr{font-family:var(--mono);direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere}
+.item .name{font-weight:600}
+.item .small{font-size:13px;color:var(--muted)}
+.item .ns{display:grid}
+.item .val{font-size:13px}
+#domains > p{margin:0 0 8px}
 .muted{color:var(--muted)}
 .empty{color:var(--muted);padding:6px 0}
-.events li{margin:0 0 6px}
-.events{margin:0;padding-inline-start:18px}
+/* what happened: the time on a line of its own (LTR, as the rows' dates), the event under it — mixed into one
+   Hebrew line, «04:21 2026-11-28 · TXT @ ב-digital-office.co.il: unknown_error» read out of order (msg 2185) */
+.events{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.events li{display:grid;gap:2px;margin:0;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.events li:last-child{border-bottom:0;padding-bottom:0}
+.events .when{font-size:13px;color:var(--muted);direction:ltr;unicode-bidi:isolate;justify-self:start}
 a{color:var(--sky-d)}
-@media (max-width:560px){th:nth-child(4),td:nth-child(4){display:none}}
 </style>
 </head>
 <body>
@@ -228,9 +251,16 @@ async function refresh() {
   const s = st.session || {};
   const cred = (st.credential || {}).rows || [];
   const w = st.write || {};
-  $("session").innerHTML = chip(s.authenticated ? "ok" : (s.state || st.state), s.url || "") +
+  // the portal by its name, not the page the browser stands on (…/dashboard/main took a line of its own on a phone)
+  let host = "";
+  try { host = s.url ? new URL(s.url).host : ""; } catch (e) { host = ""; }
+  $("session").innerHTML = chip(s.authenticated ? "ok" : (s.state || st.state)) +
+    (host ? ` <span class="ltr muted">${esc(host)}</span>` : "") +
     ` <span class="chip ${cred.length ? "ok" : "warn"}">${cred.length ? "פרטי כניסה שמורים" : "אין פרטי כניסה"}</span>` +
     ` <span class="chip ${w.enabled ? "ok" : "warn"}">${w.enabled ? "הלשכה כותבת רשומות לבד" : "כתיבה ראשונה דורשת אישור"}</span>`;
+  // signed in, signing in is not the page's main action any more
+  $("btn-login").classList.toggle("main", !s.authenticated);
+  $("btn-login").textContent = s.authenticated ? "התחברות מחדש" : "התחברות לפורטל";
   $("session-why").textContent = s.authenticated ? "" : (s.reason || st.error || "");
   $("session-why").title = st.detail || "";
   loadEvents();
@@ -238,9 +268,20 @@ async function refresh() {
 async function loadEvents() {
   const f = await api("api/flow?n=15");
   const ev = f.events || [];
-  $("events").innerHTML = ev.length ? ev.map((e) => `<li><span class="muted">${esc((e.at || "").replace("T", " ").slice(0, 16))}</span> · ${esc(e.title)}</li>`).join("")
+  $("events").innerHTML = ev.length ? ev.map((e) => `<li><span class="when">${when(e.at)}</span><span>${isolated(e.title)}</span></li>`).join("")
     : `<li class="empty">אין אירועים עדיין</li>`;
 }
+// an event's moment as the rows say a date: 29.11.2026 10:15
+function when(at) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d:\d\d)/.exec(at || "");
+  return m ? `${m[3]}.${m[2]}.${m[1]} ${m[4]}` : esc(at || "");
+}
+// a Hebrew line with Latin pieces in it (a record type, a domain, a code): each piece kept whole in its own direction,
+// and the portal's codes said in Hebrew
+const SAID = {unknown_error: "שגיאה לא ידועה"};
+// (a piece ends on a letter or digit: a «:» after a domain stays in the Hebrew line, beside it, not inside its box)
+const isolated = (t) => String(t || "").split(/([A-Za-z0-9](?:[A-Za-z0-9@._:\/_-]*[A-Za-z0-9])?)/)
+  .map((p, i) => (i % 2 ? `<bdi>${esc(SAID[p] || p)}</bdi>` : esc(p))).join("");
 $("btn-refresh").onclick = refresh;
 $("btn-login").onclick = async () => {
   $("btn-login").disabled = true; $("session-why").textContent = "מתחבר — עד שתי דקות אם הפורטל שולח קוד במייל…";
@@ -250,15 +291,35 @@ $("btn-login").onclick = async () => {
   $("session-why").title = r.ok ? "" : (r.detail || "");
   refresh();
 };
+// one is said as one (G89): «דומיין אחד», «עוד יום» — never «1 דומיינים»
+const one = (n, single, many) => (Number(n) === 1 ? single : `${n} ${many}`);
 $("btn-domains").onclick = async () => {
   $("domains").textContent = "קורא מהפורטל…";
   const r = await api("api/domains");
   if (!r.ok) { $("domains").innerHTML = chip(r.state, r.error || r.reason); return; }
-  const rows = r.domains || [];
-  $("domains").innerHTML = rows.length ? `<table><thead><tr><th>דומיין</th><th>תוקף</th><th>שרתי שמות</th></tr></thead><tbody>` +
-    rows.map((d) => `<tr><td class="mono">${esc(d.name)}</td><td>${esc(d.expiry_iso || d.expiry || "")}</td><td class="mono">${esc((d.nameservers || []).join(" "))}</td></tr>`).join("") + `</tbody></table>`
+  // the one that lapses first goes first
+  const rows = (r.domains || []).slice().sort((a, b) => String(a.expiry_iso || "~").localeCompare(String(b.expiry_iso || "~")));
+  $("domains").innerHTML = rows.length ? `<p class="muted">${one(rows.length, "דומיין אחד", "דומיינים")} · הקשה על דומיין קוראת את אזור ה-DNS שלו</p><ul class="list">` +
+    rows.map((d) => `<li><button type="button" class="item" data-zone="${esc(d.name)}"><span class="top"><span class="ltr name">${esc(d.name)}</span>${expiry(d)}</span>` +
+      `<span class="ns small">${(d.nameservers || []).map((n) => `<span class="ltr">${esc(n)}</span>`).join("")}</span></button></li>`).join("") + `</ul>`
     : `<div class="empty">אין דומיינים בחשבון</div>`;
 };
+// the expiry as a date and how far it is: lime within two months, plum once it lapsed
+function expiry(d) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(d.expiry_iso || "");
+  if (!m) return d.expiry ? `<span class="small">${esc(d.expiry)}</span>` : "";
+  const days = Math.round((Date.UTC(+m[1], m[2] - 1, +m[3]) - Date.now()) / 86400000);
+  const say = days < 0 ? `פג לפני ${one(-days, "יום", "ימים")}` : `עוד ${one(days, "יום", "ימים")}`;
+  return `<span class="chip ${days < 0 ? "bad" : days <= 60 ? "warn" : "ok"}">${m[3]}.${m[2]}.${m[1]} · ${say}</span>`;
+}
+// a domain's row reads its zone: the same read as the form's, and the page goes to it
+$("domains").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-zone]");
+  if (!b) return;
+  $("zone-domain").value = b.dataset.zone;
+  $("zone-form").requestSubmit();
+  $("h-zone").scrollIntoView({behavior: "smooth", block: "start"});
+});
 $("zone-form").onsubmit = async (ev) => {
   ev.preventDefault();
   const d = $("zone-domain").value.trim();
@@ -271,8 +332,10 @@ $("zone-form").onsubmit = async (ev) => {
   const r = await api("api/zones/" + encodeURIComponent(d));
   if (!r.ok) { $("zone").innerHTML = chip(r.state, r.error || r.reason); return; }
   const recs = r.records || [];
-  $("zone").innerHTML = `<table><thead><tr><th>סוג</th><th>שם</th><th>ערך</th><th>TTL</th></tr></thead><tbody>` +
-    recs.map((x) => `<tr><td>${esc(x.type)}</td><td class="mono">${esc(x.name)}</td><td class="mono">${esc(x.content ?? x.value)}</td><td>${esc(x.ttl)}</td></tr>`).join("") + `</tbody></table>`;
+  $("zone").innerHTML = recs.length ? `<ul class="list">` + recs.map((x) => `<li class="item"><span class="top"><span><span class="chip">${esc(x.type)}</span> ` +
+      `<span class="ltr name">${esc(x.name)}</span></span>${x.ttl != null && x.ttl !== "" ? `<span class="small">TTL ${esc(x.ttl)}</span>` : ""}</span>` +
+      `<span class="ltr val">${esc(x.content ?? x.value)}</span></li>`).join("") + `</ul>`
+    : `<div class="empty">אין רשומות באזור</div>`;
 };
 refresh();
 // a link to one domain's zone (`?zone=<domain>`) opens on that zone: the same read as the form's

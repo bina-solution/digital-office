@@ -28,7 +28,7 @@ import (
 // THE SHAPE: before the office starts, the app's prepare hook mints a one-time setup code and writes
 // ONLY ITS SHA-256 next to the users file (`setup`). The code itself goes to one place: the office's
 // own console output — on Android the VM's serial console, which lives in the app's private storage,
-// so no other app on the phone can read it; on a server, the terminal of whoever ran `bbox run`.
+// so no other app on the phone can read it; on a server, the terminal of whoever ran `dgo run`.
 // `/setup?code=<code>` then asks for a name and a password, writes the users file, deletes the code,
 // and signs the browser in. Without the code there is no form. Once a user exists there is no setup
 // at all — the endpoint answers 404 — so this is a door that exists exactly once, for exactly the
@@ -387,6 +387,7 @@ func (s *server) doSetup(w http.ResponseWriter, r *http.Request) {
 		s.live.reload()
 	}
 	s.sign.set(w, f.User, s.secureCookie, s.cookieDomain)
+	s.setDevice(w, time.Now()) // the owner's first browser is an approved device (device.go, v040-107)
 	if rd == "" {
 		rd = s.external + "/"
 	}

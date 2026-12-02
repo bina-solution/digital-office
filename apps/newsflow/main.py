@@ -9,7 +9,7 @@ browser to keep alive. Everything else is the office's shape: a store on its own
 
 FOUR CHANNELS, one contract:
   view  — /a/newsflow/ in the console (static/index.html, Hebrew, RTL)
-  CLI   — ./bbox newsflow collect|list|categories|status (apps/newsflow/hooks/*)
+  CLI   — ./dgo newsflow collect|list|categories|status (apps/newsflow/hooks/*)
   API   — http://newsflow:8991/api/{news,categories,collect,status,review/queue,review,site,competitors}   (newsflow.v1)
   flow  — dgo:flow:newsflow, one `article.new` per new article (flow.v1)
 
@@ -128,6 +128,16 @@ CATEGORIES = [
 OPPORTUNITY_CUES = ("מכרז", "מענק", "מענקים", "קול קורא", "מסלול", "קרן", "קרנות", "מימון", "גיוס",
                     "השקעה", "הנפקה", "רשות החדשנות", "תוכנית", "תכנית", "פטור", "הטבה", "חוק",
                     "תקנות", "רגולציה", "ממשלה", "grant", "funding", "tender", "call for", "raise")
+#: What makes a headline SPEECH news from whichever source read it (msg 1986, 2026-11-26: an Israeli speech-to-text
+#: model, Yoob, topped Hugging Face's Open ASR leaderboard, and the owner asked «לקבל חדשות כאלה ביישום חדשות»). Such
+#: a story reaches the office through geektime, ctech or the-decoder, filed under their category — so «דיבור וקול» is
+#: its own sources AND every headline that names the craft, the way «הזדמנויות» is computed. No bare "ASR": SQLite's
+#: LIKE ignores ASCII case, and "%asr%" is half of every "Nasrallah".
+SPEECH_CUES = ("תמלול", "מתמלל", "זיהוי דיבור", "זיהוי הדיבור", "זיהוי קולי", "דיבור לטקסט", "קול לטקסט", "טקסט לדיבור", "הקראה",
+               "עוזר קולי", "סוכן קולי", "סוכני קול", "שיבוט קול", "speech recognition", "speech-to-text",
+               "speech to text", "text-to-speech", "text to speech", "transcription", "transcribe", "Whisper",
+               "voice AI", "voice agent", "voice model", "voice clon", "Open ASR", "ASR model", "ivrit.ai",
+               "ElevenLabs", "Deepgram", "AssemblyAI", "Speechmatics", "Soniox", "Yoob")
 CAT_NAME = dict(CATEGORIES)
 
 #: The site's sections (the owner's list for bina-solutions.co.il/news/, 2026-11-04) and the section a category
@@ -285,7 +295,7 @@ SOURCES = [
     # domains: 9 domains were already followed above (bleepingcomputer, venturebeat, the-decoder, calcalist,
     # globes, timesofisrael, innovationisrael, vccafe, github), 15 are left out because they hold no news (a
     # shop, a copied README, a forum thread, a defunct company, a personal feed link — each named with why in
-    # research_notes/Bina recognition partnerships and investment 2026-11-09/README.md), and the other 124
+    # context/private/research/Bina recognition partnerships and investment 2026-11-09/README.md), and the other 124
     # domains became these 108 sources at their news page — a few merged (the MCP docs and its blog,
     # fosdem.org and its list archive). Measured from the MacBook with curl, a plain client: 77 answer 200,
     # 17 answer 403 (bot protection — this app reads through browser42, a real browser), 11 addresses were
@@ -400,6 +410,14 @@ SOURCES = [
     ("ynetnews-business", "https://www.ynetnews.com/business", "israel"),
     ("yourstory-ai", "https://yourstory.com/ai-story", "ai"),
     ("zima-blog", "https://shop.zimaspace.com/blogs/zima-campaign-hub", "hardware"),
+    # ── speech: where a new speech-to-text model shows up first (msg 1986). «דיבור וקול» had one source, whisper's
+    # release page, and the owner learned of Yoob from a photo, not from this app. A model is on the leaderboards
+    # and among the trending ASR models before the press writes it; Hebrew has its own maker (ivrit.ai, whose model
+    # is the office's own transcription).
+    ("hf-asr-trending", "https://huggingface.co/models?pipeline_tag=automatic-speech-recognition&sort=trending", "speech"),
+    ("ivrit-ai-hf", "https://huggingface.co/ivrit-ai", "speech"),
+    ("aa-speech-to-text", "https://artificialanalysis.ai/speech-to-text", "speech"),
+    ("open-asr-leaderboard-prs", "https://github.com/huggingface/open_asr_leaderboard/pulls", "speech"),
 ]
 
 #: What «ראשי» puts first. The taxonomy the owner wrote leads with AI and technology, and an item that is
@@ -785,7 +803,7 @@ def runner_token(fresh: bool = False) -> str:
 
 
 def b42(*argv: str, timeout: float = 90):
-    """One browser42 task verb (`./bbox b42 task …`) over its agent door, with the runner's token (DGO-1152), and
+    """One browser42 task verb (`./dgo b42 task …`) over its agent door, with the runner's token (DGO-1152), and
     its JSON answer. A 401 asks the vault once more (a token the runner rotated), then stands."""
     body = json.dumps({"argv": list(argv)}, ensure_ascii=False).encode()
     for attempt in (1, 2):
@@ -1114,6 +1132,9 @@ def news(category: str = "", limit: int = 60, source: str = "") -> dict:
     if category == "opportunities":
         where.append("(" + " or ".join("title like ?" for _ in OPPORTUNITY_CUES) + ")")
         args.extend(["%" + c + "%" for c in OPPORTUNITY_CUES])
+    elif category == "speech":
+        where.append("(category=? or " + " or ".join("title like ?" for _ in SPEECH_CUES) + ")")
+        args.extend(["speech"] + ["%" + c + "%" for c in SPEECH_CUES])
     elif category:
         where.append("category=?")
         args.append(category)
@@ -1147,7 +1168,10 @@ def categories() -> dict:
         counts = dict(c.execute("select category, count(*) from articles group by category").fetchall())
         opp = c.execute("select count(*) from articles where " + " or ".join(
             "title like ?" for _ in OPPORTUNITY_CUES), ["%" + cue + "%" for cue in OPPORTUNITY_CUES]).fetchone()[0]
-    return {"categories": [{"id": i, "he": h, "articles": opp if i == "opportunities" else counts.get(i, 0)}
+        speech = c.execute("select count(*) from articles where category='speech' or " + " or ".join(
+            "title like ?" for _ in SPEECH_CUES), ["%" + cue + "%" for cue in SPEECH_CUES]).fetchone()[0]
+    computed = {"opportunities": opp, "speech": speech}
+    return {"categories": [{"id": i, "he": h, "articles": computed.get(i, counts.get(i, 0))}
                            for i, h in CATEGORIES],
             "total": sum(counts.values())}
 
@@ -1343,6 +1367,24 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, {"error": str(e)[:300]})
 
 
+def quiet() -> None:
+    """A scheduled pass waits for a quiet machine: the load under its cores, asked every 2 minutes, for at most
+    NEWSFLOW_QUIET_WAIT_MIN (180) — then it runs anyway. A pass asked for by hand never waits.
+
+    The owner, 2026-11-27 (DGO-2622): «אני לא משתמש בדפדפן בכלל ועם זה מופעל בגלל זרימת חדשות … צריך לראות איך אנחנו
+    מתזמנים את זה בזמנים שהמחשב לא עמוס». Measured that morning: the pass that followed WSL's restart drove the office's
+    Chromium at 150 % CPU for half an hour with the load at 19 on 6 cores."""
+    cores = os.cpu_count() or 1
+    end = time.time() + 60 * float(os.environ.get("NEWSFLOW_QUIET_WAIT_MIN", "180") or 0)
+    said = False
+    while time.time() < end and os.getloadavg()[0] >= cores:
+        if not said:
+            print(f"[newsflow] the machine is busy (load {os.getloadavg()[0]:.1f} on {cores} cores) — "
+                  "the scheduled pass waits for a quiet minute", flush=True)
+            said = True
+        time.sleep(120)
+
+
 def schedule() -> None:
     """Routine collection: one pass every NEWSFLOW_EVERY_MIN minutes (0 = only when asked).
 
@@ -1368,6 +1410,7 @@ def schedule() -> None:
             pass
     time.sleep(45)                      # let the edge and the office browser settle after a restart
     while True:
+        quiet()
         try:
             out = collect(None)
             print(f"[newsflow] scheduled pass {out['run']}: +{out['added']} · "

@@ -165,7 +165,7 @@ return rows.length ? rows : [{ json: { KEY: null, LABEL: null } }];`,
 // Blueprint has already loaded by the time this builder runs.
 const INSTANCE='incoming-documents-main';
 const __i = String(($('Parse Blueprint').first().json || {}).instance || '');
-if (!/^[a-z][a-z0-9_]*$/.test(__i)) { throw new Error('IndoxInjectDemo01: the demo blueprint names no valid instance — pass --instance to bbox indox demo run'); }
+if (!/^[a-z][a-z0-9_]*$/.test(__i)) { throw new Error('IndoxInjectDemo01: the demo blueprint names no valid instance — pass --instance to dgo indox demo run'); }
 return [{ json: { INLINE_ACTION: 'TABLE_GET', table: 'settings', instance: INSTANCE, __instance: __i } }];`,
     };
 
@@ -228,7 +228,7 @@ return [{ json: { bp: sc, labels, gdocFolder: fid(sv.GeneralDocsSourceFolder1), 
 // throws without it since the 2026-08-31 cutover; it rides the demo blueprint json.
 const INSTANCE='incoming-documents-main';
 const __i = String(($('Parse Blueprint').first().json || {}).instance || '');
-if (!/^[a-z][a-z0-9_]*$/.test(__i)) { throw new Error('IndoxInjectDemo01: the demo blueprint names no valid instance — pass --instance to bbox indox demo run'); }
+if (!/^[a-z][a-z0-9_]*$/.test(__i)) { throw new Error('IndoxInjectDemo01: the demo blueprint names no valid instance — pass --instance to dgo indox demo run'); }
 // blueprint-driven: seed EXACTLY the blueprint's companies (keeps the sequential chain alive).
 const bp=(()=>{try{return $('Plan').first().json.bp||{}}catch(e){return {}}})();
 const arr=bp.companies||(bp.company?[bp.company]:[]);

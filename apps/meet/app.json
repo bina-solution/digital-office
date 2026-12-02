@@ -77,7 +77,7 @@
       "url_env": "MEET_START_BASE_URL",
       "module": {
         "group": "תקשורת",
-        "icon": "monitor",
+        "icon": "video",
         "embed": true,
         "alias": "meet",
         "id": "meet",

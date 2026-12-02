@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: items — the business's items (what it sells):  ./bbox my-docs items
+#: items — the business's items (what it sells):  ./dgo my-docs items
 # Pipes the app's own CLI (apps/my-docs/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -15,9 +15,12 @@
 #   ./bbox engine provision [--apply]   engine.yaml's provision blocks this engine was made without; --apply
 #                              runs the ones marked `# bbox: live-apply` in the running guest (start does too)
 #   ./bbox engine power [status|start|stop]   the Mac-side keep-awake agent (policy: console settings)
-#   ./bbox engine health       one line: is the guest's systemd (PID 1) alive, or frozen so nothing can start
+#   ./bbox engine health       one line: is the guest's systemd (PID 1) alive, or frozen so nothing can start, or
+#                              alive over a home share that stalled (tasks pile up in D waiting on it)
 #   ./bbox engine recover [--force]   boot a FROZEN engine again: dockerd stopped gently, the disk synced, the VM
 #                              stopped and started (the power agent does this by itself; --force: any engine)
+#   ./bbox engine freeze-for-recovery   a STALLED engine's systemd frozen on purpose (kill -ABRT 1), so `recover`
+#                              boots it (the power agent does this by itself)
 #   ./bbox engine destroy --force   delete the guest and EVERYTHING in it (images, volumes)
 #
 # `./bbox <anything else>` on macOS is handed here as `engine.sh exec -- ./bbox …` by bbox itself
@@ -276,7 +279,7 @@ PY
 # `limactl shell` every command already goes through, and only when BOTH hold: the guest then
 # declares the office as dialable (apps/dgo-extend/hooks/prepare). Without them it stays
 # `engine-guest` — a guest that claims an address nothing routes to is worse than one that says it
-# can only dial (ai/context/dgo-pairing-contract.md §C).
+# can only dial (context/dgo/dgo-pairing-contract.md §C).
 lan_addr() {   # this Mac's LAN IPv4 — the interface its default route uses, never a guess
   local iface
   iface="$(route -n get default 2>/dev/null | awk '/interface:/{print $2}')"
@@ -557,7 +560,9 @@ guest_shell() {   # shellcheck disable=SC2086
   case "${guest_limit:-}" in ''|*[!0-9]*) ;; *) set -- timeout -k 5 "${guest_limit}" "$@" ;; esac
   "${LIMACTL}" shell --workdir "${REPO_ROOT}" "${INSTANCE}" -- \
     sudo --preserve-env=OVERLAYS,BBOX_DOCKER_HOST,BBOX_WITH_BROWSER42,FORCE,PERFORMANCE_PROFILE \
-      env BBOX_IN_GUEST=1 ${udp_env} ${DGO_GIT_OVERRIDE:+DGO_GIT_OVERRIDE=${DGO_GIT_OVERRIDE}} "$@"
+      env DGO_IN_GUEST=1 ${udp_env} ${DGO_GIT_OVERRIDE:+DGO_GIT_OVERRIDE=${DGO_GIT_OVERRIDE}} \
+        ${DGO_OWNER_EMAIL:+DGO_OWNER_EMAIL=${DGO_OWNER_EMAIL}} ${DGO_MANAGER_EMAIL:+DGO_MANAGER_EMAIL=${DGO_MANAGER_EMAIL}} \
+        ${DGO_OWNER_TELEGRAM:+DGO_OWNER_TELEGRAM=${DGO_OWNER_TELEGRAM}} "$@"
 }
 
 # After the one command that can DECLARE the tunnel's published port (.env, written inside the guest
@@ -595,7 +600,8 @@ cmd_exec() {
   console_door_start
   # root in the guest, like bbox.cmd's `-u root`: the engine is root's, the drop-in it may rewrite
   # is root's, and the mount maps writes back to the host user regardless of the guest uid.
-  # BBOX_IN_GUEST stops bbox from handing itself across a second time. --workdir is this repo,
+  # DGO_IN_GUEST stops dgo from handing itself across a second time (BBOX_IN_GUEST before cli-105, which every reader
+  # still takes for one release: a shell in the guest started before the update has it). --workdir is this repo,
   # visible in the guest at the same path through the home mount.
   local udp_env; udp_env="$(handoff_env)"
   # `bbox run` is the one hand-off whose RESULT matters to the host, so it runs to completion here
@@ -615,7 +621,7 @@ cmd_exec() {
 # The two host facts ride along here too — a hand-off is a hand-off, and a `bbox run` typed inside an
 # interactive shell must see exactly what bbox itself hands across, or the guest's answer to "can
 # this office be dialed" would depend on which door was used.
-cmd_shell()  { ensure_runtime; [ "$(state)" = Running ] || cmd_start >&2; local udp_env; udp_env="$(handoff_env)"; exec "${LIMACTL}" shell --workdir "${REPO_ROOT}" "${INSTANCE}" -- sudo -H env BBOX_IN_GUEST=1 HOME=/root ${udp_env} bash -c "cd '${REPO_ROOT}'; ${*:-exec bash}"; }
+cmd_shell()  { ensure_runtime; [ "$(state)" = Running ] || cmd_start >&2; local udp_env; udp_env="$(handoff_env)"; exec "${LIMACTL}" shell --workdir "${REPO_ROOT}" "${INSTANCE}" -- sudo -H env DGO_IN_GUEST=1 HOME=/root ${udp_env} bash -c "cd '${REPO_ROOT}'; ${*:-exec bash}"; }
 cmd_stop()   { ensure_runtime; power_agent_stop; lan_door_stop; case "$(state)" in Running) lima stop "${INSTANCE}"; ok "engine stopped (state kept)";; "") say "engine not created";; *) ok "engine already stopped";; esac; }
 cmd_status() { ensure_runtime; local st; st="$(state)"; echo "${st:-not created}"; [ "${st}" = Running ]; }
 cmd_socket() { host_socket; }
@@ -638,17 +644,39 @@ cmd_destroy() {
 # Every call into the guest here runs from / (`limactl shell` otherwise first cd's to the caller's folder, which is on
 # the home mount — the mount whose stall began the freeze of 11-14) and under a time limit in the guest, so a stalled
 # mount or a hung guest says «unknown» and leaves no session behind (the second reader of DGO-1964).
-pid1_state() {   # → "ok: …" | "frozen: …" (status 3) | "unknown: …" (status 1)
+# A live PID 1 over a home share that stopped answering reads «stalled» (2026-11-27, DGO-1838): a walk from `computers
+# exec` reached ~/Desktop, macOS held the share behind a privacy prompt from 11:11Z, and every read of it waited — 2,338
+# tasks in D by 02:05 local, ~180 more an hour — while systemd lived, so this said «ok» all night and the office waited
+# for a person. The same one call counts, from /proc only, the tasks in D whose wait is FUSE's (the guest's kernel
+# shows `request_wait_answer`, under fuse_lookup_name / fuse_do_getattr): a task's stat and wchan are the kernel's own,
+# so reading them never waits on the share (a stat or a walk of the share would hang, and join the pile).
+# A share that answers holds a task in its wait for milliseconds, so a look finds a few at most, even under the office's
+# own bursts of reads; the stall of 11-27 had 73 at 24 minutes and 2,338 after 13 hours. 50 is past any burst and is
+# reached within about 20 minutes of a stall, and the power agent wants it at two checks in a row, 300 s apart.
+SHARE_STALL_TASKS=50
+pid1_state() {   # → "ok: …" | "frozen: …" (status 3) | "stalled: …" (status 4) | "unknown: …" (status 1)
   [ "$(state)" = Running ] || { echo "unknown: the engine is not running"; return 1; }
-  local out fds wchan
-  out="$(lima shell --workdir / "${INSTANCE}" sudo timeout -k 5 20 sh -c 'echo "$(ls /proc/1/fd | wc -l) $(cat /proc/1/wchan)"' 2>/dev/null || true)"
-  fds="${out%% *}"; wchan="${out##* }"
+  # `read` is the shell's own, so the walk of /proc starts no process per task (thousands, in a guest already loaded),
+  # and the one line «<files> <wchan> <tasks>» is printed at the end: a probe the limit cuts says nothing («unknown»).
+  local probe='n=0; for p in /proc/[0-9]*; do read -r s 2>/dev/null < "$p/stat" || continue; s="${s##*) }"; '\
+'[ "${s%% *}" = D ] || continue; w=; read -r w 2>/dev/null < "$p/wchan"; '\
+'case "$w" in (*fuse*|request_wait_answer) n=$((n + 1)) ;; esac; done; '\
+'echo "$(ls /proc/1/fd | wc -l) $(cat /proc/1/wchan) $n"'
+  local out fds wchan stuck rest
+  out="$(lima shell --workdir / "${INSTANCE}" sudo timeout -k 5 20 sh -c "${probe}" 2>/dev/null || true)"
+  read -r fds wchan stuck rest <<< "${out}" || true
   case "${fds}" in ''|*[!0-9]*) echo "unknown: the guest did not answer"; return 1 ;; esac
   if [ "${fds}" -lt 8 ] && [ "${wchan}" = do_wait ]; then
     echo "frozen: the guest's systemd (PID 1) holds ${fds} open files and waits in ${wchan}; no container can start until the engine boots again"
     return 3
   fi
-  echo "ok: the guest's systemd holds ${fds} open files and waits in ${wchan}"
+  # a count the guest did not give never makes a live systemd «stalled», as «unknown» never makes it «frozen»
+  case "${stuck}" in ''|*[!0-9]*) echo "ok: the guest's systemd holds ${fds} open files and waits in ${wchan}"; return 0 ;; esac
+  if [ "${stuck}" -ge "${SHARE_STALL_TASKS}" ]; then
+    echo "stalled: ${stuck} tasks in the guest wait in state D on its home share (FUSE/virtiofs) while its systemd lives (${fds} open files, waits in ${wchan}); nothing that reads the checkout finishes until the share answers or the engine boots again"
+    return 4
+  fi
+  echo "ok: the guest's systemd holds ${fds} open files and waits in ${wchan}; ${stuck} tasks wait on the home share"
 }
 cmd_health() { ensure_runtime; pid1_state; }
 
@@ -715,6 +743,7 @@ cmd_recover() {
   why="$(pid1_state)" || rc=$?
   if [ "${rc}" != 3 ] && [ "${1:-}" != --force ]; then
     [ "${rc}" = 0 ] && { ok "nothing to recover — ${why#ok: } (--force boots it anyway)"; return 0; }
+    [ "${rc}" = 4 ] && die "${why} — nothing done: \`bbox engine freeze-for-recovery\` makes it the freeze this boots (--force boots it anyway)"
     die "${why#unknown: } — nothing done (--force boots it anyway)"
   fi
   # Whatever happens below, the office's host helpers come back: a start that dies half-way must not leave this Mac
@@ -757,6 +786,49 @@ SH
   why="$(pid1_state)" || true
   say "after the boot: ${why}"
   case "${why}" in ok:*) return 0 ;; *) return 1 ;; esac
+}
+
+# freeze-for-recovery: a STALLED engine (above: its home share does not answer, its systemd lives) made the one state
+# `recover` boots, as the prep of 2026-11-27 did it by hand (context/private/notes/shabbat/2026-11-27/prep/mac-engine-recovery.md
+# §2, §5). SIGABRT is systemd's own crash path: it dumps core (into core_pattern's /bin/false) and goes into freeze(),
+# every file of its own closed and waiting in waitid — the «frozen» above — and `recover` (by hand, or the power agent at
+# its next two checks) boots the VM. No signal or systemctl reaches the pile in D, and a `recover --force` stops a live
+# systemd the ordinary way, whose shutdown may wait on that share too. Only an engine that reads «stalled» at this verb's
+# own look is touched, and never one whose systemd is set to reboot or open a shell on a crash (CrashReboot=,
+# CrashShell=, CrashAction=, or systemd.crash_* on the kernel's command line): a guest that reboots ends the VM, and
+# nothing starts it again (prep §2). The power agent runs this by itself after «stalled» twice in a row, at most once
+# per ENGINE_RECOVER_GAP_S and only when a recovery may follow (power-agent.py). The guest's files read here are on its
+# own disk, never the share.
+cmd_freeze_for_recovery() {
+  ensure_runtime
+  local why rc=0 out
+  why="$(pid1_state)" || rc=$?
+  case "${rc}" in
+    4) ;;
+    3) ok "already frozen — \`bbox engine recover\` boots it (${why#frozen: })"; return 0 ;;
+    0) ok "nothing to freeze — ${why#ok: }"; return 0 ;;
+    *) die "${why#unknown: } — nothing done" ;;
+  esac
+  say "freezing the guest's systemd for the recovery (kill -ABRT 1) — ${why}"
+  local freeze='if grep -qsE "systemd[.]crash_(reboot|shell|action)" /proc/cmdline || '\
+'grep -qsiE "^[[:space:]]*Crash(Reboot|Shell|Action)[[:space:]]*=[[:space:]]*[^[:space:]fn0]" /etc/systemd/system.conf '\
+'/etc/systemd/system.conf.d/*.conf /run/systemd/system.conf.d/*.conf /usr/lib/systemd/system.conf.d/*.conf; '\
+'then echo refused; else kill -ABRT 1 && echo sent; fi'
+  # [^fn0]: a setting that is no, false, 0 or freeze leaves the freeze; anything else (yes, reboot, poweroff…) refuses
+  out="$(lima shell --workdir / "${INSTANCE}" sudo timeout -k 5 20 sh -c "${freeze}" 2>/dev/null || true)"
+  case "${out}" in
+    sent) ;;
+    refused) die "the guest's systemd is set to reboot or open a shell on a crash, and a guest that reboots ends the engine — nothing done" ;;
+    *) die "the guest did not take the signal (${out:-no answer}) — nothing done" ;;
+  esac
+  sleep 3
+  rc=0; why="$(pid1_state)" || rc=$?
+  if [ "${rc}" = 3 ]; then
+    ok "${why} — \`bbox engine recover\` boots it (the power agent does at its next two checks)"
+    return 0
+  fi
+  say "${cy}the signal was sent, and PID 1 does not read frozen yet: ${why}${c0}"
+  return 1
 }
 cmd_doctor() {
   ensure_runtime
@@ -873,7 +945,8 @@ case "${cmd}" in
   power)   cmd_power "$@" ;;
   health)  cmd_health ;;
   recover) cmd_recover "$@" ;;
+  freeze-for-recovery) cmd_freeze_for_recovery ;;
   destroy) cmd_destroy "$@" ;;
-  ""|-h|--help|help) sed -n '2,20p' "$0" ;;
-  *) die "unknown: bbox engine ${cmd}  (start|stop|status|shell|socket|doctor|forwards|power|health|recover|destroy)" ;;
+  ""|-h|--help|help) sed -n '2,24p' "$0" ;;
+  *) die "unknown: bbox engine ${cmd}  (start|stop|status|shell|socket|doctor|forwards|power|health|recover|freeze-for-recovery|destroy)" ;;
 esac

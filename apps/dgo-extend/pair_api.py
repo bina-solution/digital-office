@@ -86,13 +86,13 @@ DIAL_ONLY_HE = {
     # (The version is one unbreakable unit: a line that ended in "Windows" and the next that began
     # with "11 22H2" was read off the first screenshot.)
     "wsl-nat": ("Windows מריץ אותה ברשת פנימית, ומחשב אחר ברשת לא מגיע אליה.",
-                "כדי שתהיה נגישה: מריצים במחשב הזה `bbox.cmd dialable` ואחריו `bbox.cmd run`. "
+                "כדי שתהיה נגישה: מריצים במחשב הזה `dgo.cmd dialable` ואחריו `dgo.cmd run`. "
                 "הפקודה שואלת לפני שהיא משנה משהו: היא כותבת `networkingMode=mirrored` בקובץ `.wslconfig` "
                 "של המשתמש ומפעילה מחדש את `WSL`. נדרש Windows 11 22H2 ומעלה."),
     "engine-guest": ("ב-Mac היא רצה בתוך מנוע שמכניס פנימה רק גלישה, ומחשב אחר ברשת לא מגיע אליה.",
                      "לשכות שאפשר לחייג אליהן: על שרת, על מחשב Linux, ועל מחשב Windows שהוגדר לכך."),
     "declared": ("כך הוגדר לה.",
-                 "כדי שתהיה נגישה: מוחקים את השורה `DGO_WG_AUTO=0` מהקובץ `.env` ומריצים `bbox run`."),
+                 "כדי שתהיה נגישה: מוחקים את השורה `DGO_WG_AUTO=0` מהקובץ `.env` ומריצים `dgo run`."),
     "undeclared": ("לא הוצהרה לה כתובת.",
                    "כדי שתהיה נגישה: מגדירים `DGO_WG_ENDPOINT` ו-`DGO_WG_PUBLISH_PORT` בקובץ `.env` שלה "
                    "ופותחים את הפורט בחומת האש של המחשב."),
@@ -287,7 +287,7 @@ class Pairing:
         if not pairing.OFFICE_RE.match(str(home.get("id") or "")):
             raise PairError(f"מזהה הלשכה הזאת ({home.get('id')!r}) אינו תקין לצימוד — הגדירו DGO_OFFICE_ID", 409)
         if not (home.get("identity") or {}).get("ed25519"):
-            raise PairError("אין זהות ללשכה הזאת — הריצו `bbox dgo identity mint`", 409)
+            raise PairError("אין זהות ללשכה הזאת — הריצו `dgo link identity mint`", 409)
         return home
 
     def _dialed_on(self, port: int, except_id: str = "") -> str:
@@ -1291,9 +1291,9 @@ def selftest() -> list[str]:
         def __init__(self, reason, action=""):
             super().__init__(reason)
             self.reason, self.action = reason, action
-    said = [worded_refusal(x) for x in (_Below("אין זהות ללשכה הזאת.", "הרץ `bbox dgo identity mint`."),
+    said = [worded_refusal(x) for x in (_Below("אין זהות ללשכה הזאת.", "הרץ `dgo link identity mint`."),
                                         _Below("אין זהות"), ValueError("boom"), KeyError("id"))]
-    if said != ["אין זהות ללשכה הזאת. הרץ `bbox dgo identity mint`.", "אין זהות", "", ""]:
+    if said != ["אין זהות ללשכה הזאת. הרץ `dgo link identity mint`.", "אין זהות", "", ""]:
         problems.append(f"a worded refusal from below is its reason and its action; a crash is not one: {said}")
     # the host listens, the joiner cannot: the joiner dials
     c = Pairing(_MemoryPorts("office-c", "C", 1, listen={"endpoint": "vps.example.org", "port": 51820}))
@@ -1341,7 +1341,7 @@ def selftest() -> list[str]:
     if listen_now(said, {"macbook": "192.168.16.100\n:51830"}) != said:
         problems.append("a reported host that ends in a line break is not an address: the declaration stands")
     named = {"endpoint": "office.example.org", "port": 51830}
-    if listen_now(named, {"hp-laptop": "93.184.216.5:51830"}) != named:
+    if listen_now(named, {"hp-laptop": "93.184.216.1:51830"}) != named:
         problems.append("a declared NAME is a decision, not a lease: the number it resolves to does not replace it")
     # …and WHO says that address: the office that dials the pair, from its tunnel's own reading —
     # never the dialed end (what it measures is the dialer's own source), never a dead tunnel.

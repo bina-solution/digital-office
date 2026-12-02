@@ -2,7 +2,7 @@
 #: first-run: restore the newest state dump into an empty profile
 # onboard — restore the latest browser42 state dump (Google logins etc.) into a fresh, empty
 # profile, so re-auth and agentic tasks work without signing in again. Invoked generically by
-# `bbox run` (every run) and `bbox onboarding` via run_app_hooks; the platform does not name this
+# `dgo run` (every run) and `dgo onboarding` via run_app_hooks; the platform does not name this
 # app. Safe to call unconditionally — see the empty-profile gate below.
 #
 # This was ~20 lines inline in scripts/onboarding, which meant layer 0 knew this app's archive
@@ -14,10 +14,10 @@
 # LOUD + VERIFIED: a silently-missed restore looks identical to a successful one until someone
 # needs a Google session, which is usually days later.
 #
-# ALREADY ONBOARDED, DO NOTHING. This hook now runs unconditionally on every `bbox run` (see
-# `run_app_hooks onboard` in `bbox`'s `run)` case), not just the occasional manual `bbox onboarding`.
+# ALREADY ONBOARDED, DO NOTHING. This hook now runs unconditionally on every `dgo run` (see
+# `run_app_hooks onboard` in `bbox`'s `run)` case), not just the occasional manual `dgo onboarding`.
 # Restoring on every run would overwrite the LIVE profile with the last dump on every bring-up,
-# silently discarding any session activity since the last `bbox b42 dump`. So: only restore into a
+# silently discarding any session activity since the last `dgo b42 dump`. So: only restore into a
 # profile that is still empty (a true first run for this container) — a non-empty profile means
 # either a prior restore already happened or a live session exists, and either way this hook has
 # nothing to do.
@@ -44,7 +44,7 @@ esac
 DUMP="$(bash "${SCRIPT_DIR}/state" newest || true)"
 
 if [ -z "${DUMP}" ]; then
-  say "[browser42] no state dump under data/ — skipping (create one with 'bbox b42 dump')"
+  say "[browser42] no state dump under data/ — skipping (create one with 'dgo b42 dump')"
   exit 0
 fi
 
@@ -53,9 +53,9 @@ if sh "${B42_SH}" load "${DUMP}"; then          # NOT suppressed — show what h
   SZ="$(sh "${B42_SH}" info 2>/dev/null | sed -n 's/^size *: *//p' | tr -d ' ')"
   case "${SZ}" in
     # a profile measured in KB (or zero, or unreadable) means the archive unpacked to nothing
-    *K|0*|"") say "${cr}[browser42] ⚠ restore looks EMPTY (profile=${SZ:-none}) — logins may NOT be preserved. Re-run 'bbox b42 load', or re-dump.${c0}" ;;
+    *K|0*|"") say "${cr}[browser42] ⚠ restore looks EMPTY (profile=${SZ:-none}) — logins may NOT be preserved. Re-run 'dgo b42 load', or re-dump.${c0}" ;;
     *)        say "${cg}[browser42] state restored${c0} (profile ${SZ})" ;;
   esac
 else
-  say "${cr}[browser42] ⚠ state load FAILED${c0} (passphrase / container?) — logins NOT preserved. Fix, then: bbox b42 load"
+  say "${cr}[browser42] ⚠ state load FAILED${c0} (passphrase / container?) — logins NOT preserved. Fix, then: dgo b42 load"
 fi

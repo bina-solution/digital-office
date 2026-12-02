@@ -2,10 +2,10 @@
 """client_repo — the commit a client's private apps repository takes, cut from the line by a script (DGO-1924).
 
 A client's office takes code only from the public release, which holds the client's own apps back
-(scripts/release/public/exclude.txt); `bbox client-apps pull` places them from the client's private repository
+(scripts/release/public/exclude.txt); `dgo client-apps pull` places them from the client's private repository
 (scripts/client-apps.sh). This builds that repository's next commit from a line commit, never from a working copy:
 
-    client_repo.py --git <dir> --line <ref> --app examplex [--context "research_notes/Examplex v1 2026-11-12"]
+    client_repo.py --git <dir> --line <ref> --app examplex [--context "context/private/research/Examplex v1 2026-11-12"]
                    [--exclude <path>…] [--redact REGEX] [--parent <commit>] [--ref refs/heads/examplex-apps]
 
 - apps/<id>/ is the line's tree AS IS (the same tree id: `git rev-parse <line>:apps/<id>`) — or, with --redact, the
@@ -23,8 +23,8 @@ import subprocess
 import sys
 
 OTHER = "[לקוח אחר]"
-WHO = {"GIT_AUTHOR_NAME": "DGO client-move", "GIT_AUTHOR_EMAIL": "person97@example.com",
-       "GIT_COMMITTER_NAME": "DGO client-move", "GIT_COMMITTER_EMAIL": "person97@example.com"}
+WHO = {"GIT_AUTHOR_NAME": "DGO client-move", "GIT_AUTHOR_EMAIL": "person71@example.com",
+       "GIT_COMMITTER_NAME": "DGO client-move", "GIT_COMMITTER_EMAIL": "person71@example.com"}
 
 
 def git(d, *args, data=None, env=None):

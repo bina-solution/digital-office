@@ -11,12 +11,12 @@ uses — one login serves both). **watched chat** = a chat a person switched on;
 ## What you can do from here
 
 ```bash
-./bbox telegram flow                 # the last 10 events, then live (== dgo telegram flow); --json for machines
-./bbox telegram status               # connected? as whom? which chats? is the stream written?
-./bbox telegram chats [query] [N]    # the account's chats, each with `watched`
-./bbox telegram history <chat_id> [N]  # a listened-to chat's last N messages (200), oldest first; tokens masked
-./bbox telegram chat "<title|id>" history all          # the whole thread — a group and the supergroup it became, merged
-./bbox telegram chat <id> message <msg_id> mark 👀      # a reaction from the ACCOUNT ("" takes it off); refusals in Telegram's words
+./dgo telegram flow                 # the last 10 events, then live (== dgo telegram flow); --json for machines
+./dgo telegram status               # connected? as whom? which chats? is the stream written?
+./dgo telegram chats [query] [N]    # the account's chats, each with `watched`
+./dgo telegram history <chat_id> [N]  # a listened-to chat's last N messages (200), oldest first; tokens masked
+./dgo telegram chat "<title|id>" history all          # the whole thread — a group and the supergroup it became, merged
+./dgo telegram chat <id> message <msg_id> mark 👀      # a reaction from the ACCOUNT ("" takes it off); refusals in Telegram's words
 curl -s http://telegram:8984/api/flow?last=20
 curl -s "http://telegram:8984/api/media?chat_id=-100…&message_id=…" -o file   # a watched message's file (≤20 MiB)
 curl -s -X POST http://telegram:8984/api/send  -H 'content-type: application/json' -d '{"chat_id":-100…,"text":"…"}'
@@ -40,19 +40,21 @@ his arrives as `TG: … msg N …` (+ `↩ msg M …` = the message he replied t
 (`relay/desk.py`, redis `dgo:desk:requests`, a `desk.request` event per change); the marks on his message follow it:
 
 ```bash
-./bbox telegram say-group --for N "<answer>"     # an answer is a reply to msg N
-./bbox telegram desk take N DGO-123              # ✍ worked on, under that item
-./bbox telegram desk promise N "<as said>" --hours 4
-./bbox telegram desk done N --proof "<what he opens or sees>"   # 👌 only when he can see it live
-./bbox telegram desk close N                      # 🏆 · desk reopen N · desk drop N "<why>" · desk list
+./dgo telegram say-group --for N "<answer>"     # an answer is a reply to msg N
+./dgo telegram desk take N DGO-123              # ✍ worked on, under that item
+./dgo telegram desk promise N "<as said>" --hours 4
+./dgo telegram desk done N --proof "<what he opens or sees>"   # 👌 only when he can see it live
+./dgo telegram desk close N                      # 🏆 · desk reopen N · desk drop N "<why>" · desk list
 ```
 
-The relay hands the answerer «DESK SWEEP» with what is still open every 10 min when it is idle.
+The relay hands the answerer «DESK SWEEP» with what is still open every 10 min when it is idle. A session that can
+no longer take a message (a full composer 10 min, or idle and silent 60 min) is replaced by itself (relay/BRIEF.md,
+DGO-2501). `./dgo telegram channel status` grades the whole channel (exit 0/1/2) — a health round reads it.
 
 ## Traps
 
-- **Connecting the account is the OWNER's act, in the screen** (`/a/telegram/`): QR or phone + code. Never
-  log in for him, never ask him for a code or a token in chat, never handle the session string.
+- **Connecting the account happens in the screen** (`/a/telegram/`): QR or phone + code. Never ask for a
+  code or a token in chat, never handle the session string.
 - **Switching a chat on publishes its messages to every agent of the office**, including its earlier history
   through `history` (DGO-1300). A private chat is switched on only when the owner asks for it. The group in `TELEGRAM_WATCH_DEFAULT` is suggested on the first connection.
 - **`/api/send` writes as the OWNER**, under his name, and only into a watched chat (403 otherwise; never BotFather). Write only what he asked to be written, in that chat.

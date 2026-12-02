@@ -13,5 +13,5 @@ reaches_people: false
 link: false
 check: the workflows line (how many, how many active) and each line marked with !
 ---
-1. `./bbox n8n status` — exactly that.
+1. `./dgo n8n status` — exactly that.
 2. Answer with its workflows, credentials and sync lines, and each line it marks with `!`, one line each.

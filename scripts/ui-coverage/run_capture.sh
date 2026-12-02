@@ -61,7 +61,7 @@ APPS="${UI_MAP_APPS-console connections incoming-documents mailview drive machin
 SHARDS="${UI_MAP_SHARDS:-4}"
 SHARD_TIMEOUT="${UI_SHARD_TIMEOUT:-900}"
 
-# SIGNED IN THROUGH THE EDGE (DGO-1813): with UI_STORAGE_STATE (the Playwright state `bbox flow-qa-session` mints
+# SIGNED IN THROUGH THE EDGE (DGO-1813): with UI_STORAGE_STATE (the Playwright state `dgo flow-qa-session` mints
 # through the office's own sign-in) and UI_CONSOLE_URL (the office's REAL console host), each shard loads the state and
 # reaches the real address through traefik — which writes the identity itself and routes the root paths itself — so
 # there is no in-shard proxy, no `*.localhost` resolver rule and no forged identity. Without them, the direct path
@@ -83,7 +83,7 @@ if [ -n "${UI_STORAGE_STATE:-}" ] || [ -n "${UI_CONSOLE_URL:-}" ]; then
 fi
 
 # The browser image — where Playwright + Chromium are declared — is built in ONE place next door, so
-# this capture and the flow suite (`bbox flow-qa`) can never drift on what "the office's browser" is.
+# this capture and the flow suite (`dgo flow-qa`) can never drift on what "the office's browser" is.
 # ensure_capture_image sets IMAGE (${UI_CAPTURE_IMAGE:-ui-capture:latest}).
 . "${SCRIPT_DIR}/capture-image.sh"
 ensure_capture_image "ui-map" || exit 1
@@ -178,7 +178,7 @@ cp "${SCRIPT_DIR}/capture.py" "${DATA}/ui-capture.py"
 # [2026-09-28] AND THE PROFILE NAME HAS TO REACH THE CONTAINER TOO. The copy below fixed half
 # of this bug and hid the other half: capture.py's _load_profile() reads UI_MAP_PROFILE from the
 # environment FIRST and only then falls back to the file's `default` — and the docker run above
-# never passed it. Measured: `UI_MAP_PROFILE=mobile bbox ui-map` printed "view profile: mobile"
+# never passed it. Measured: `UI_MAP_PROFILE=mobile dgo ui-map` printed "view profile: mobile"
 # on the host and "[ui-map] view profile: desktop (1440x900 @1x)" inside the shard, wrote every
 # screenshot at 1440x900, and filed them under ci-artifacts/ui-map/mobile/. Every non-desktop
 # artifact this pipeline has ever produced was a desktop shot in a mobile-named directory, and

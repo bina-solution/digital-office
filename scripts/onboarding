@@ -3,9 +3,9 @@ set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 # onboarding — first-run REPORT for a fresh host/clone. All the actual work — bringing up
 # containers, restoring every enabled app's n8n blueprint (incl. the platform schema), and each
-# app's own first-run seeding — is `bbox run`'s job now (ensure_converged + run_app_hooks onboard,
+# app's own first-run seeding — is `dgo run`'s job now (ensure_converged + run_app_hooks onboard,
 # both idempotent and safe to call unconditionally). This script does no seeding of its own: it
-# calls `bbox run`, waits for n8n to actually answer, and prints a readiness report.
+# calls `dgo run`, waits for n8n to actually answer, and prints a readiness report.
 # The one thing it adds to the bring-up is the SERVER half (DGO-1556): a machine that answers on a
 # public address declares the security app before the run and applies scripts/ops/host-baseline.sh
 # after it. A laptop, a phone and a WSL VM are untouched by both.
@@ -25,7 +25,7 @@ wait_n8n_rest(){ local t="${1:-60}" i; for i in $(seq 1 "$t"); do docker exec "$
 # `host_is_server` (scripts/lib.sh) asks one question — does this machine hold a PUBLIC address on an
 # interface? — and the answer decides two things at install, neither of them optional on a server:
 #   · the security app (platform-base/security): who reaches the office, what it calls out to, and the
-#     fail2ban that goes with it. Enabled here so the `bbox run` below starts it, in this same install;
+#     fail2ban that goes with it. Enabled here so the `dgo run` below starts it, in this same install;
 #   · scripts/ops/host-baseline.sh: the HOST's own posture — sshd keys-only, no LLMNR/mDNS, and on
 #     that interface only the office's own doors (DGO-1495; live on Exampleu as
 #     /usr/local/sbin/dgo-host-baseline). It is a DEPENDENCY and is called by its own interface
@@ -34,7 +34,7 @@ wait_n8n_rest(){ local t="${1:-60}" i; for i in $(seq 1 "$t"); do docker exec "$
 #     the item names. A laptop, a phone and a WSL VM hold private addresses only and skip both — the
 #     owner's «very light» core (2026-11-01). BBOX_HOST_SERVER=1|0 overrides the test.
 # The Ubuntu 26.04 AppArmor condition that hangs every postgres-backed app (DGO-1604) is named by
-# `bbox run` itself, before it starts anything — one implementation, at the door every install walks
+# `dgo run` itself, before it starts anything — one implementation, at the door every install walks
 # through, so it is not repeated here.
 HOST_BASELINE="${REPO_ROOT}/scripts/ops/host-baseline.sh"
 
@@ -73,7 +73,7 @@ server_host_baseline(){  # LAST: after the stack answers, so the revert window i
     say "  A server office without it answers on the internet with sshd's defaults, LLMNR and mDNS on,"
     say "  and every docker-published port open on that interface (DGO-1495 / DGO-1556)."
     say "  It is a dependency of this install, not a copy: bring the commit that carries"
-    say "  scripts/ops/host-baseline.sh onto this office's branch, then re-run 'bbox onboarding'."
+    say "  scripts/ops/host-baseline.sh onto this office's branch, then re-run 'dgo onboarding'."
     say "  Everything else in the office is up; only the host's own posture is missing."
     exit 1
   fi
@@ -84,7 +84,7 @@ server_host_baseline(){  # LAST: after the stack answers, so the revert window i
     say "  The office is up; the HOST is not baselined. Two commands, in this order:"
     say "    1. sudo bash '${HOST_BASELINE}' apply"
     say "    2. log in again over SSH (a NEW connection), then: sudo bash '${HOST_BASELINE}' confirm"
-    say "  then re-run 'bbox onboarding' — it reports the end state without changing it."
+    say "  then re-run 'dgo onboarding' — it reports the end state without changing it."
     exit 1
   fi
   local rc=0 out=""
@@ -97,7 +97,7 @@ server_host_baseline(){  # LAST: after the stack answers, so the revert window i
        say "  This install read ${addrs:-BBOX_HOST_SERVER=${BBOX_HOST_SERVER:-}} as this host's public"
        say "  address; the script reads the default route's interface and disagrees. A disagreement about"
        say "  WHICH interface is the internet is not something to average out."
-       say "  Nothing else is missing — only the host's own posture. Cured, re-run 'bbox onboarding'."
+       say "  Nothing else is missing — only the host's own posture. Cured, re-run 'dgo onboarding'."
        exit 1 ;;
     *) say "${cr}✗ host-baseline check could not run (exit ${rc}):${c0}"
        printf '%s\n' "${out}" | tail -3 | sed 's/^/    /'
@@ -126,51 +126,51 @@ server_host_baseline(){  # LAST: after the stack answers, so the revert window i
 }
 
 if [ "${1:-}" = "--auth-state" ]; then
-  say "auth-state check only"; exec bash "${REPO_ROOT}/bbox" app n8n verify
+  say "auth-state check only"; exec bash "${REPO_ROOT}/dgo" app n8n verify
 fi
 
 # 1) prereqs
-command -v docker >/dev/null 2>&1 || { echo "docker not found — 'bbox install <debian|windows>'"; exit 1; }
+command -v docker >/dev/null 2>&1 || { echo "docker not found — 'dgo install <debian|windows>'"; exit 1; }
 docker info >/dev/null 2>&1 || { echo "docker daemon not reachable — start Docker"; exit 1; }
-# No .env: NOT a copy of the template any more — `bbox run` below makes the local office itself (no .env → scripts/
+# No .env: NOT a copy of the template any more — `dgo run` below makes the local office itself (no .env → scripts/
 # ci-env.sh, never over data), and a copy here named no office and blocked exactly that (the third reader,
 # DGO-1782). An office with a domain brings its own .env.
 [ -f "${REPO_ROOT}/.env" ] || [ -f "${REPO_ROOT}/.env.ex" ] || { echo "no .env / .env.ex"; exit 1; }
 if [ ! -f "${REPO_ROOT}/.env" ]; then
-  # …but never over data, and said HERE: `bbox run` refuses it too, but its failure is only a warning below, and a
+  # …but never over data, and said HERE: `dgo run` refuses it too, but its failure is only a warning below, and a
   # server office would first declare its apps and apply its host baseline (the fourth reader, DGO-1782)
   _held=0; office_holds_data || _held=$?   # the form that survives `set -e`, as in bbox
   if [ "${_held}" != 1 ]; then
     echo "no .env, and this checkout's office ($(office_project)) $([ "${_held}" = 0 ] && echo "already has containers, volumes or stores in data/ — its .env is missing, not new: restore it (a backup's .env, or the office's vault)" || echo "may have data — the engine did not say"). Nothing is generated over it."
     exit 1
   fi
-  say "no .env — 'bbox run' below makes a LOCAL office (every app at <name>.localhost); an office with a domain brings its own .env"
+  say "no .env — 'dgo run' below makes a LOCAL office (every app at <name>.localhost); an office with a domain brings its own .env"
 fi
-# A .env whose name is empty (a copy of the template, BUSINESS_NAME empty since DGO-1802) is refused by `bbox run`
+# A .env whose name is empty (a copy of the template, BUSINESS_NAME empty since DGO-1802) is refused by `dgo run`
 # below. Said HERE, before the run: the run's failure is only a warning further down, so this used to end, minutes
 # later, at «n8n REST not ready» with the reason scrolled away (the second reader, DGO-1782).
 if [ -f "${REPO_ROOT}/.env" ] && office_unnamed; then
-  echo "no office name in .env — write your business's name there (BUSINESS_NAME=…, one line), then run 'bbox onboarding' again. No domain? Move .env aside and run 'bbox run': a local office makes itself."
+  echo "no office name in .env — write your business's name there (BUSINESS_NAME=…, one line), then run 'dgo onboarding' again. No domain? Move .env aside and run 'dgo run': a local office makes itself."
   exit 1
 fi
-ensure_network   # scripts/lib.sh — one implementation, shared with `bbox run`
+ensure_network   # scripts/lib.sh — one implementation, shared with `dgo run`
 
-# 2) bring up — delegate to `bbox run`, the single canonical bring-up (authentik head start,
+# 2) bring up — delegate to `dgo run`, the single canonical bring-up (authentik head start,
 #    `up --wait` gating on the SSO sentinel, blueprint convergence, per-app first-run seeding).
 #    One mechanism, no duplication; generous timeout for a cold first boot.
 server_office_declare   # every app a server needs declares itself (hooks/server-office)
 say "bringing up the stack (cold/first-run boot — authentik migrations + blueprint restore can take a few min)…"
-BBOX_WAIT_TIMEOUT="${BBOX_WAIT_TIMEOUT:-600}" bash "${REPO_ROOT}/bbox" run \
-  || say "${cy}⚠ bring-up reported issues — continuing; check 'bbox status' / 'bbox logs authentik-bootstrap'${c0}"
+BBOX_WAIT_TIMEOUT="${BBOX_WAIT_TIMEOUT:-600}" bash "${REPO_ROOT}/dgo" run \
+  || say "${cy}⚠ bring-up reported issues — continuing; check 'dgo status' / 'dgo logs authentik-bootstrap'${c0}"
 
-# 3) wait for n8n REST to actually serve (not just container health) — `bbox run` above may have
+# 3) wait for n8n REST to actually serve (not just container health) — `dgo run` above may have
 #    restarted n8n internally while restoring its blueprint, so this is the real readiness gate.
 say "waiting for n8n REST to be ready…"
-wait_n8n_rest 80 && say "${cg}n8n REST ready${c0}" || say "${cy}n8n REST not ready yet${c0} (continuing — check 'bbox status')"
+wait_n8n_rest 80 && say "${cg}n8n REST ready${c0}" || say "${cy}n8n REST not ready yet${c0} (continuing — check 'dgo status')"
 
 # 4) verify readiness + re-auth links
 say "verifying credentials & keys…"
-bash "${REPO_ROOT}/bbox" app n8n verify || true
+bash "${REPO_ROOT}/dgo" app n8n verify || true
 
 echo ""
 # Final readiness assertion — surface a broken instance instead of a cheerful "done".
@@ -183,21 +183,21 @@ for _ in 1 2 3; do
   sleep 5
 done
 if [ "${SETUP}" = "yes" ]; then
-  say "${cr}⚠ NOT READY — n8n has NO owner account.${c0} Set N8N_OWNER_EMAIL/PASSWORD in .env, then re-run 'bbox onboarding'."
+  say "${cr}⚠ NOT READY — n8n has NO owner account.${c0} Set N8N_OWNER_EMAIL/PASSWORD in .env, then re-run 'dgo onboarding'."
 elif [ "${SETUP}" = "?" ]; then
-  say "${cy}⚠ could not reach n8n to confirm readiness — check 'bbox status' / 'docker logs ${N8N}'.${c0}"
+  say "${cy}⚠ could not reach n8n to confirm readiness — check 'dgo status' / 'docker logs ${N8N}'.${c0}"
 else
   say "${cg}onboarding done — owner is set.${c0} Log in to n8n with N8N_OWNER_EMAIL / N8N_OWNER_PASSWORD (.env)."
   say "If any Google credential shows NOT connected: open http://127.0.0.1:5678 and reconnect it (OAuth)."
-  say "Fill any PLACEHOLDER keys in .env (GEMINI_API_KEY, GOOGLE_VISION_API_KEY) then re-run 'bbox n8n push'."
+  say "Fill any PLACEHOLDER keys in .env (GEMINI_API_KEY, GOOGLE_VISION_API_KEY) then re-run 'dgo n8n push'."
 
   # Per-app first-run seeding (browser42 state restore, INDOX Reset + Setup, ...) already happened
-  # inside `bbox run` above (step 2) — every ENABLED app's own hooks/onboard, run once schema and
+  # inside `dgo run` above (step 2) — every ENABLED app's own hooks/onboard, run once schema and
   # blueprint are live. Nothing left for this script to trigger; it only reports readiness.
   #
   # This used to be ~55 lines here that knew two apps intimately: browser42's dump filename format
   # and container name, INDOX's two n8n workflow ids, and a third hand-rolled copy of the n8n
-  # login-and-run dance. Onboarding is a report now, not an orchestrator — `bbox run` IS the
+  # login-and-run dance. Onboarding is a report now, not an orchestrator — `dgo run` IS the
   # orchestrator, for this script and for every other caller alike.
 
   # 5) the performance profile's settings half USED TO BE APPLIED HERE. It is gone, and the reason
@@ -208,7 +208,7 @@ else
   #    The mechanism that DOES apply these knobs is node substitution at push time
   #    (`perf-profile-apply --stage`, driven by apps/n8n/perf-manifest.json), and it was
   #    broken too: it read the pre-refactor `production/n8n/` path and returned silently when the
-  #    file was absent, so every `bbox n8n push` since commit 16b92ecd staged workflows at their
+  #    file was absent, so every `dgo n8n push` since commit 16b92ecd staged workflows at their
   #    defaults. Both are fixed in perf-profile-apply; neither belongs in onboarding.
 fi
 

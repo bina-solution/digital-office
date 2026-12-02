@@ -11,7 +11,7 @@ MECHANICALLY — by a gate, not by `grep`. The caller list here is the set of RO
 office's own state, and the interface being tightened is the link: with `serve: {"*": {}}` a linked
 office reaches this office's app plane, and the door stamps every request it delivers with the
 link's own header (`X-DGO-Office`, `apps/dgo-extend/link-proxy.py:76,528`). §9 of the pairing
-contract (`ai/context/dgo-pairing-contract.md`, «E — the trust boundary of a paired office») says a
+contract (`context/dgo/dgo-pairing-contract.md`, «E — the trust boundary of a paired office») says a
 request that crossed a link cannot write this office's OWN state, and names the routes.
 
 MEASURED 2026-10-09/10-11 (DGO-49). Two routes had the guard (`PUT /api/remote`,

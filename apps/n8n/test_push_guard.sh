@@ -3,11 +3,11 @@
 #
 #     bash apps/n8n/test_push_guard.sh
 #
-# DGO-531's neighbour, and it is a near-miss rather than a theory: on 2026-10-11 `bbox n8n push indox`
+# DGO-531's neighbour, and it is a near-miss rather than a theory: on 2026-10-11 `dgo n8n push indox`
 # on the HP office — where platform.state.yaml says `indox: disabled` — created SIXTY-NINE workflows in
 # the live instance and activated sixty-one of them (the INDOX scheduler, every extractor, the sync
 # engines). The office was handed automations its own declaration says are not part of it, and the
-# undo was a delete of every workflow whose createdAt was that minute. `bbox n8n push all` never had
+# undo was a delete of every workflow whose createdAt was that minute. `dgo n8n push all` never had
 # the hole (the compiler filters by enablement); the SCOPED verb asks "where are this app's
 # blueprints", which is not the same question as "should they run here".
 #

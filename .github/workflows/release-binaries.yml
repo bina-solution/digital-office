@@ -9,8 +9,9 @@
 # can re-derive from the tag on a laptop (the script proves its own reproducibility on every run).
 #
 # Three triggers, two meanings:
-#   * a version tag (v1.4.0) is the owner's release button: the binaries are attached to a DRAFT release
-#     of that tag, which is published once the release page (r030-108) is checked — never by this job;
+#   * a version tag (v1.4.0) is the release button the office presses when scripts/release/pre-tag.sh passes:
+#     the binaries are attached to a DRAFT release of that tag, which is published once the release page
+#     (r030-108) is checked — never by this job;
 #   * a push to mac-dgo whose head commit says "[release-binaries]", or workflow_dispatch, is a dry run:
 #     the same build, attached to a draft `binaries-dev-<run>` (not a workflow artifact: the account's
 #     Actions storage is what its due payment holds back, DGO-1116).
@@ -53,18 +54,18 @@ jobs:
       group: release-binaries-${{ github.ref }}
       cancel-in-progress: false   # a build cancelled mid-upload would leave a half-filled draft
     runs-on: [self-hosted, portable, ssd]
-    timeout-minutes: 65   # 20 for the build, up to 45 that ops/prejob_waitfree.sh may hold it
+    timeout-minutes: 80   # 15 for the four modules' tests, 20 for the build, up to 45 that apps/ci-runner/prejob.sh may hold it
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # the whole history: a signed build checks that HEAD sits on an origin branch and that the
           # committed roots.txt is the one on disk (build-binaries.sh, DGO-595) — a shallow clone has
           # neither, and every signed v* build would be refused
           fetch-depth: 0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.22'
+          go-version: '1.27.4'   # a supported Go: 1.22 and 1.23 get no security fixes, and govulncheck found 22-47 advisories each module reaches on 1.22.12, none on 1.27.4 (DGO-2520)
           cache: false   # stdlib-only modules: no go.sum, nothing to cache
 
       # The oracles' interpreter, pinned as go-test.yml pins it: the Go twin's tests compare dgo with
@@ -73,7 +74,7 @@ jobs:
       # drops a chunk's trailing space, json says "Illegal trailing comma", json.loads no longer crashes
       # past its nesting limit, Unicode 16 has new digits (DGO-1038). The image pin above did this by
       # accident; this does it on purpose.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
 
@@ -124,6 +125,23 @@ jobs:
             echo "SIGN_ARGS=" >> "$GITHUB_ENV"
             echo "::warning::not a signed release (it needs a v* tag, the DGO_RELEASE_KEY secret and DGO_KEYS_JSON) — manifests are UNSIGNED drafts and dgo-install is the inert template; nothing here is installable"
           fi
+
+      # WHAT A RELEASE BUILDS, SIGNS AND SHIPS IS TESTED FIRST (DGO-2123's plan, landed by DGO-2511). The line's
+      # go-test steps aside for every next proof and green never waits for it, so packaging/*'s verdict is the
+      # release's: until here a release ran only installer's TestReleaseTree and no vet, and built what compiled.
+      # packaging/dgo could join once it was green (the serve route table, the engine's quotations).
+      - name: vet + test — what a release ships (packaging/trust, installer, relsign, dgo)
+        env:
+          DGO_ORACLE_REQUIRED: "1"
+        run: |
+          set -uo pipefail
+          red=()
+          for m in packaging/trust packaging/installer packaging/relsign packaging/dgo; do
+            echo "::group::${m}"
+            (cd "${m}" && go vet ./... && go test -p 2 -count=1 -timeout 20m ./...) || red+=("${m}")
+            echo "::endgroup::"
+          done
+          if [ "${#red[@]}" -gt 0 ]; then echo "::error::red before the build: ${red[*]}"; exit 1; fi
 
       - name: Build, test, prove reproducible
         env:
@@ -177,8 +195,8 @@ jobs:
           echo "${d}/bin" >> "${GITHUB_PATH}"
           "${d}/bin/gh" --version | head -1
 
-      # The owner's button is a tag; a dry run gets a draft of its own. Either way a DRAFT: the release is
-      # published by hand once its page is checked (r030-108), so nothing half-proven ever shows.
+      # The release button is a tag; a dry run gets a draft of its own. Either way a DRAFT: the office publishes
+      # the release once its page is checked (r030-108), so nothing half-proven ever shows.
       - name: Attached to a draft release
         env:
           GH_TOKEN: ${{ github.token }}

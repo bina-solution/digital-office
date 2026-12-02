@@ -68,6 +68,10 @@ REMOTE = bool(os.environ.get("PLANE_API_URL")) and not re.match(
 VAULT = (os.environ.get("CONNECTIONS_URL") or "http://connections:8990").rstrip("/")
 TOKEN_INSTANCE = os.environ.get("PLANE_TOKEN_INSTANCE") or "plane_local_api_token-local"
 DRY = os.environ.get("PLANE_PLAN_DRY_RUN") == "1"
+#: `--progress` (v04c-101, DGO-2484): READ the plan's state instead of applying it — per module, how many of its items
+#: are done, closed, in progress, open, and missing from Plane. Nothing is written.
+PROGRESS = os.environ.get("PLANE_PLAN_PROGRESS") == "1"
+PROGRESS_ROWS: list[dict] = []
 
 created: list[str] = []
 updated: list[str] = []
@@ -216,7 +220,7 @@ def api_key() -> str:
     tok = ((out or {}).get("secret") or {}).get("token") if code == 200 else ""
     if not tok:
         sys.exit(f"[project-pln] no Plane API key: the credential plane answered HTTP {code} for "
-                 f"{TOKEN_INSTANCE} — run `bbox project-pln onboard` first ({out.get('error', '')})")
+                 f"{TOKEN_INSTANCE} — run `dgo project-pln onboard` first ({out.get('error', '')})")
     return tok
 
 
@@ -382,16 +386,16 @@ def main() -> None:
     if not ident:
         sys.exit("[project-pln] the plan needs project.identifier")
 
-    # people — plan names → Plane user ids (each resolved once)
-    people = {name: p.user_id_of(name, spec) for name, spec in (plan.get("people") or {}).items()}
+    # people — plan names → Plane user ids (each resolved once); a count assigns nobody, so it asks the vault nothing
+    people = {} if PROGRESS else {name: p.user_id_of(name, spec) for name, spec in (plan.get("people") or {}).items()}
     def uid(name):
         if not name:
             return ""
         if name not in people:
             people[name] = p.user_id_of(name, {})
         return people[name]
-    default_assignee = uid((plan.get("defaults") or {}).get("assignee"))
-    lead = uid(decl.get("lead"))
+    default_assignee = "" if PROGRESS else uid((plan.get("defaults") or {}).get("assignee"))
+    lead = "" if PROGRESS else uid(decl.get("lead"))
     if ONLY:
         unknown = ONLY - {it["key"] for m in plan.get("modules") or [] for it in m.get("items") or []}
         if unknown:
@@ -410,6 +414,12 @@ def main() -> None:
     if proj is None and not read:
         projects = cached(f"{slug}:projects", project_rows, fresh=True)
         proj = next((x for x in projects if x.get("identifier") == ident), None)
+    if PROGRESS:                      # a read: it returns before anything below can write
+        if proj is None:
+            sys.exit(f"[project-pln] project {ident} does not exist — nothing of this plan to count")
+        progress(p, plan, proj)
+        finish(project=proj)
+        return
     body = {"name": decl.get("name"), "identifier": ident, "description": decl.get("description") or "",
             "network": int(decl.get("network", 0)), "module_view": True, "cycle_view": True}
     if lead:
@@ -635,12 +645,70 @@ def main() -> None:
     finish(project=proj, items=n_items)
 
 
+#: The groups Plane gives a state (states.group): what is finished, what was closed without the work, what moves.
+DONE, CLOSED, MOVING = "completed", "cancelled", "started"
+
+
+def progress(p, plan: dict, proj: dict) -> None:
+    """How much of this plan is done, module by module — read only (v04c-101, DGO-2484).
+
+    Each module of the plan is read ONCE, by its members (one GET a module, as an apply asks who is in it), and each
+    plan key is found by its identity (external_source dgo-plan, external_id = the key). Not key by key — 0.4's three
+    files would be 252 requests — and not the project's whole page: on the HP under load its first page of 100 timed
+    out (2026-11-25, the read DGO-2201 measured). An API that answers a module with link rows (an item's id only)
+    gets the whole page once instead. An item closed as a duplicate (cancelled) counts as closed, apart from done.
+    A key with no item in its module is `missing`: a plan written and not applied (or an item a person moved out of
+    the module)."""
+    P = f"/projects/{proj['id']}"
+    pid = proj["id"]
+
+    def kinds(kind: str, fresh: bool = False) -> list:
+        return cached(f"{pid}:{kind}", lambda: p.page(f"{P}/{kind}/"), fresh=fresh)
+    groups = {s["id"]: s["group"] for s in kinds("states")}
+    modules = {m["name"]: m for m in kinds("modules")}
+    # The cache lives 30 minutes: a module an apply made elsewhere (through the hub) or a state a person added since
+    # is read once more, fresh, before it is called missing or unknown (as main() does for the project list).
+    if any(m.get("name") not in modules for m in plan.get("modules") or []):
+        modules = {m["name"]: m for m in kinds("modules", fresh=True)}
+    seen: dict = {}                       # module key → {plan key → state group}, from THAT module's own members
+
+    def groups_of(rows) -> dict:
+        nonlocal groups
+        if any(it.get("state") and it["state"] not in groups for it in rows):
+            groups = {s["id"]: s["group"] for s in kinds("states", fresh=True)}
+        return {it["external_id"]: groups.get(it.get("state"), "unknown")
+                for it in rows if it.get("external_source") == SOURCE and it.get("external_id")}
+    whole = None
+    for m in plan.get("modules") or []:
+        mod = modules.get(m.get("name"))
+        if mod is None:                   # never applied: its keys are missing
+            seen[m.get("key")] = {}
+            continue
+        rows = p.page(f"{P}/modules/{mod['id']}/module-issues/")
+        if any("external_id" not in x for x in rows):     # a link row: an item always carries its external fields
+            whole = groups_of(p.page(f"{P}/issues/"))     # membership unknown here: every module reads the project's
+            break
+        seen[m.get("key")] = groups_of(rows)
+    for m in plan.get("modules") or []:
+        items = m.get("items") or []
+        by_key = whole if whole is not None else seen.get(m.get("key"), {})
+        g = [by_key.get(it["key"], "missing") for it in items]
+        PROGRESS_ROWS.append({
+            "key": m.get("key"), "name": m.get("name"), "items": len(items),
+            "completed": g.count(DONE), "cancelled": g.count(CLOSED), "started": g.count(MOVING),
+            "open": sum(1 for x in g if x not in (DONE, CLOSED, MOVING, "missing")), "missing": g.count("missing"),
+        })
+
+
 def finish(project=None, items: int = 0) -> None:
     timing = {"reads": READS, "writes": WRITES, "seconds": round(time.time() - T0, 1)}
     log(f"{timing['reads']} reads, {timing['writes']} writes, {timing['seconds']} s")
-    print("RESULT|" + json.dumps({"created": created, "updated": updated, "kept": kept, "problems": problems, "warnings": warnings,
-                                  "project": {"id": (project or {}).get("id"), "identifier": (project or {}).get("identifier")},
-                                  "items": items, "dry_run": DRY, "only": sorted(ONLY), "timing": timing}, ensure_ascii=False), flush=True)
+    out = {"created": created, "updated": updated, "kept": kept, "problems": problems, "warnings": warnings,
+           "project": {"id": (project or {}).get("id"), "identifier": (project or {}).get("identifier")},
+           "items": items, "dry_run": DRY, "only": sorted(ONLY), "timing": timing}
+    if PROGRESS:
+        out["progress"] = PROGRESS_ROWS
+    print("RESULT|" + json.dumps(out, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":

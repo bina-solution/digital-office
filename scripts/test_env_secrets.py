@@ -88,7 +88,7 @@ class EnvSecrets(unittest.TestCase):
     @unittest.skipUnless(getattr(os, "geteuid", lambda: 1)() == 0, "only root writes a file another user owns")
     def test_a_rewrite_by_root_never_takes_the_file_from_the_office_user(self):
         # The HP, 2026-11-12 18:36Z (DGO-1863): the follow cycle (root) left .env root:root 0600, and the office's
-        # own user — who owns the checkout and runs bbox as itself — could read no .env from then on.
+        # own user — who owns the checkout and runs dgo as itself — could read no .env from then on.
         user, other = (4321, 4322), (1234, 1235)
         for checkout, old, want in ((user, (4321, 4325), (4321, 4325)),  # the user's file: stays exactly as it was
                                     (user, (0, 0), user),                # root's file in the user's checkout: the user's
@@ -179,7 +179,7 @@ class EnvSecrets(unittest.TestCase):
             os.chmod(vault, 0o755)
 
     def test_moved_data_answers_lib_sh(self):
-        """`--moved-data`, lib.sh's office_holds_data's last question (bbox run's no-.env guard): 0 and the old
+        """`--moved-data`, lib.sh's office_holds_data's last question (dgo run's no-.env guard): 0 and the old
         volume's name when a store that moved to data/ holds data, 10 (MOVED_NONE) when none does, 2 when a manifest
         cannot be read — never 1, which is what any crash exits with."""
         app = os.path.join(self.dir, "platform-base", "connections")
@@ -729,7 +729,7 @@ class RotateN8nCopy(RotateToken):
         self.reseed_rcs = [0, 3, 3]
         code, said = self.rotate()
         self.assertEqual((code, self.value()), (1, self.old), said)
-        self.assertIn("could NOT be re-seeded with the old one: run `bbox n8n push all --reseed-only` now", said)
+        self.assertIn("could NOT be re-seeded with the old one: run `dgo n8n push all --reseed-only` now", said)
 
     def test_with_no_reader_container_the_copy_still_follows_and_is_still_undone(self):
         self.state = {"n8n": "running"}                                # chat has no container: no up at all
@@ -818,7 +818,7 @@ class RotateN8nCopy(RotateToken):
         with contextlib.redirect_stderr(err), self.assertRaises(KeyboardInterrupt):
             self.rotate()
         self.assertEqual(self.value(), self.old)
-        self.assertIn("could NOT be re-seeded with the old one: run `bbox n8n push all --reseed-only` now",
+        self.assertIn("could NOT be re-seeded with the old one: run `dgo n8n push all --reseed-only` now",
                       err.getvalue())
         self.assertNotIn(self.reseeds[1], err.getvalue())
 
@@ -828,7 +828,7 @@ class RotateN8nCopy(RotateToken):
         code, said = self.rotate()
         self.assertEqual((code, self.value(), self.settles), (1, self.old, 1), said)
         self.assertIn("no answer in 1200 s — stopped", said)
-        self.assertIn("could not be seen to end inside n8n: run `bbox n8n push all --reseed-only` again", said)
+        self.assertIn("could not be seen to end inside n8n: run `dgo n8n push all --reseed-only` again", said)
 
     def test_a_key_n8n_itself_reads_goes_with_the_full_push(self):
         with open(os.path.join(self.dir, "apps", "n8n", "docker-compose.yml"), "w") as fh:
@@ -839,7 +839,7 @@ class RotateN8nCopy(RotateToken):
         before = open(self.env).read()
         code, said = self.rotate()
         self.assertEqual((code, open(self.env).read(), self.reseeds), (2, before, []), said)
-        self.assertIn("that is `bbox n8n push all`'s", said)
+        self.assertIn("that is `dgo n8n push all`'s", said)
 
     def test_an_n8n_service_that_loads_the_whole_env_goes_with_the_full_push_too(self):
         with open(os.path.join(self.dir, "apps", "n8n", "docker-compose.yml"), "w") as fh:
@@ -851,7 +851,7 @@ class RotateN8nCopy(RotateToken):
         before = open(self.env).read()
         code, said = self.rotate()
         self.assertEqual((code, open(self.env).read(), self.reseeds), (2, before, []), said)
-        self.assertIn("that is `bbox n8n push all`'s", said)
+        self.assertIn("that is `dgo n8n push all`'s", said)
 
     def test_n8n_under_another_project_is_refused(self):
         del self.state["n8n"]
@@ -911,7 +911,7 @@ class RotateN8nCopy(RotateToken):
         code, said = self.rotate()
         self.assertEqual((code, self.reseeds), (0, []), said)
         self.assertNotEqual(self.value(), self.old)
-        self.assertIn("`bbox n8n push all --reseed-only` gives its credentials the new value", said)
+        self.assertIn("`dgo n8n push all --reseed-only` gives its credentials the new value", said)
 
     def test_only_the_overrides_block_is_read_as_the_hook_reads_it(self):
         self.assertEqual(ES.n8n_overrides(self.dir), {"chatAuth0000001": {"CHAT_USER_X", "EXAMPLEM_API_TOKEN"}})
@@ -979,6 +979,7 @@ class RotateSigning(unittest.TestCase):
         self.events, self.ups, self.reseeds, self.leases = [], [], [], []
         self.reseed_rcs, self.up_rcs, self.cut_reseed_at, self.lease_rcs = [], [], None, []
         self.foreign, self.lease_pending = [], False
+        self.vault_answer, self.vault_asked = "", []   # what `dc exec -T connections` answers; the keys it was asked
 
     def tearDown(self):
         shutil.rmtree(self.dir, ignore_errors=True)
@@ -1007,6 +1008,9 @@ class RotateSigning(unittest.TestCase):
                           and self.reads(s) != self.deployed[s])
             if self.lease_pending and self.LEASED in args:          # undeployed work of its own, not the key
                 err += f"Container {self.LEASED}-local  Recreate\n"
+        elif args[:5] == ["exec", "-T", "connections", "python3", "-c"]:   # the vault's sources (VAULT_SOURCE_ASK)
+            self.vault_asked.append((args[6:], len(self.events), self.now()["SUPABASE_JWT_SECRET"]))
+            out = self.vault_answer
         return subprocess.CompletedProcess(cmd, rc, out, err)
 
     def popen(self):
@@ -1064,6 +1068,36 @@ class RotateSigning(unittest.TestCase):
         self.assertIn("drive-local leased it again from connections", said)                                  # n8n
         for v in [new[k] for k in ES.SIGNING] + list(self.old.values()):
             self.assertNotIn(v, said)
+
+    def test_the_source_of_each_vault_row_is_asked_before_the_write_and_said(self):
+        # stage 1 of issues/a-connections-vault-override-wins-over-a-rotated-key-for-its-lease-readers.yaml: a value SAVED
+        # in the vault (source db) wins over .env for the lease readers — said with the outcome, not yet refused
+        self.vault_answer = "noise\n" + json.dumps({"ok": True, "rows": [
+            {"id": "supabase-service-key", "env": "SUPABASE_SERVICE_KEY", "source": "db"},
+            {"id": "supabase-anon-key", "env": "SUPABASE_ANON_KEY", "source": "env"},
+            {"id": "x; rm -rf /", "env": "SUPABASE_ANON_KEY", "source": "env"},         # not an id: never repeated
+            {"id": "other-row", "env": "NOT_ASKED", "source": "db"}]}) + "\n"
+        code, said = self.rotate("SUPABASE_SERVICE_KEY")
+        self.assertEqual(code, 0, said)
+        # asked once, for the three, before anything moved: no event yet, and .env still on the old secret
+        self.assertEqual(self.vault_asked, [(list(ES.SIGNING), 0, self.secret)])
+        self.assertIn("connections' row(s): supabase-service-key (source db), supabase-anon-key (source env)", said)
+        self.assertIn("WARNING: supabase-service-key hold(s) a value SAVED in connections' vault", said)
+        self.assertNotIn("rm -rf", said)
+        self.assertNotIn("other-row", said)
+        self.vault_answer = json.dumps({"ok": True, "rows": [{"id": "supabase-service-key",
+                                                              "env": "SUPABASE_SERVICE_KEY", "source": "env"}]})
+        code, said = self.rotate("SUPABASE_JWT_SECRET")
+        self.assertEqual(code, 0, said)
+        self.assertIn("supabase-service-key (source env)", said)
+        self.assertNotIn("WARNING", said)
+        self.vault_answer = json.dumps({"ok": False, "error": "URLError"})
+        self.assertIn("connections did not say which of its rows hold it", self.rotate()[1])
+        self.state["connections"] = None                     # no connections here: nothing to ask (and nothing leases)
+        self.state.pop(self.LEASED)
+        self.vault_asked.clear()
+        self.rotate()
+        self.assertEqual(self.vault_asked, [])
 
     def test_readers_that_do_not_come_back_put_all_three_back(self):
         self.up_rcs = [1, 0]
@@ -1193,6 +1227,151 @@ class RotateSigning(unittest.TestCase):
             self.assertEqual(ES.rotation_class(k), "signing", k)
 
 
+class TakeFromALinkedOffice(unittest.TestCase):
+    """C21 (DGO-1330): `--take KEY --from OFFICE [--move]` writes KEY's .env line from the copy of its row that OFFICE
+    gave this vault — the office's own checkout (a copy of the script, its .env, a compose that reads the key), the
+    office's connections a fake vault on loopback, reached through a stand-in `scripts/dc exec -T connections` that runs
+    the verb's own in-container script against it. What holds: the line is written and .env backed up first; nothing is
+    recreated and only fingerprints and readers are said; an encryption-class key is refused without --move, as is a
+    copy that is absent, from another office, or a connections that predates row copies — writing nothing; and no
+    value, old or new, ever reaches stdout or stderr."""
+
+    OLD = "Zq9-old-THISOFFICESKEY-" + "0" * 12
+    NEW = "Zq9-new-THEHOLDERSKEY-" + "7" * 12
+    WARN = "החלפת מפתח ההצפנה תנתק את כל אישורי ה-OAuth"
+
+    def setUp(self):
+        import http.server
+        import threading
+        self.dir = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.dir, "scripts"))
+        shutil.copy(SCRIPT, os.path.join(self.dir, "scripts", "env-secrets.py"))
+        dc = os.path.join(self.dir, "scripts", "dc")
+        with open(dc, "w") as fh:
+            fh.write('#!/bin/sh\n[ "$1 $2 $3 $4 $5" = "exec -T connections python3 -c" ] || exit 9\nshift 5\n'
+                     'exec "$FAKE_PY" -c "$@"\n')
+        os.chmod(dc, 0o755)
+        for rel, text in (("apps/n8n/docker-compose.yml",
+                           "services:\n  n8n:\n    environment:\n      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:?x}\n"),
+                          ("platform-base/connections/docker-compose.yml",
+                           "services:\n  connections:\n    env_file:\n      - ../../.env\n")):
+            os.makedirs(os.path.dirname(os.path.join(self.dir, rel)), exist_ok=True)
+            with open(os.path.join(self.dir, rel), "w") as fh:
+                fh.write(text)
+        subprocess.run(["git", "init", "-q", self.dir], check=True)
+        subprocess.run(["git", "-C", self.dir, "add", "-A"], check=True)
+        self.env = os.path.join(self.dir, ".env")
+        with open(self.env, "w") as fh:
+            fh.write(f"DEPLOYMENT_NAME=hp\nN8N_ENCRYPTION_KEY={self.OLD}\nEXAMPLEM_API_TOKEN=tok{'Q' * 20}\n")
+        test = self
+
+        class Vault(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def answer(self, code, doc):
+                body = json.dumps(doc).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                if self.path == "/api/copies" and not test.old:
+                    return self.answer(200, {"copies": test.copies})
+                self.answer(404, {"error": "not found"})
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                cid = self.path.rsplit("/", 1)[1]
+                if self.path.startswith("/api/reveal/") and cid in test.values:
+                    return self.answer(200, {"id": cid, "source": "db", "value": test.values[cid],
+                                             "revealed": True, "copy_of": test.given_by})
+                self.answer(404, {"error": "unknown connection"})
+        self.old, self.given_by = False, "vps1"
+        self.copies = [{"id": "n8n-encryption-key", "office": "vps1", "env": "N8N_ENCRYPTION_KEY", "at": 1,
+                        "rotate_warn": self.WARN}]
+        self.values = {"n8n-encryption-key": self.NEW}
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Vault)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def take(self, *args):
+        env = dict(os.environ, PORT=str(self.server.server_address[1]), FAKE_PY=sys.executable)
+        r = subprocess.run([sys.executable, os.path.join(self.dir, "scripts", "env-secrets.py"), "--env", self.env,
+                            *args], capture_output=True, text=True, env=env, cwd=self.dir)
+        for v in (self.OLD, self.NEW, self.OLD[:12], self.NEW[-12:]):
+            self.assertNotIn(v, r.stdout + r.stderr, "a value reached the output")
+        return r.returncode, r.stdout, r.stderr
+
+    def text(self):
+        with open(self.env, encoding="utf-8") as fh:
+            return fh.read()
+
+    def backups(self):
+        return [f for f in os.listdir(self.dir) if f.startswith(".env.bak-")]
+
+    def test_the_line_is_taken_from_the_copy_and_env_is_backed_up_first(self):
+        code, out, err = self.take("--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", "--move")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(values(self.env)["N8N_ENCRYPTION_KEY"], self.NEW)
+        self.assertEqual(values(self.env)["EXAMPLEM_API_TOKEN"], "tok" + "Q" * 20, "another line moved")
+        (bak,) = self.backups()
+        self.assertEqual(values(os.path.join(self.dir, bak))["N8N_ENCRYPTION_KEY"], self.OLD)
+        self.assertEqual(stat.S_IMODE(os.stat(self.env).st_mode), 0o600)
+        fp = lambda v: hashlib.sha256(v.encode()).hexdigest()[:16]   # noqa: E731
+        self.assertIn(f"{fp(self.OLD)} → {fp(self.NEW)}", out)
+        self.assertIn(bak, out)
+        for reader in ("apps/n8n/docker-compose.yml: n8n", "platform-base/connections/docker-compose.yml: connections"):
+            self.assertIn(reader, out)
+        self.assertIn("nothing was recreated", out)
+        self.assertIn("orphaned", out)
+        self.assertIn(self.WARN, out)
+        # a second take finds it there: nothing written
+        code, out, _ = self.take("--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", "--move")
+        self.assertEqual((code, len(self.backups())), (0, 1), out)
+        self.assertIn("nothing written", out)
+
+    def test_an_encryption_key_is_refused_without_move_and_nothing_is_written(self):
+        before = self.text()
+        code, out, err = self.take("--take", "N8N_ENCRYPTION_KEY", "--from", "vps1")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("--move", err)
+        self.assertIn("orphaned", err)
+        self.assertEqual((self.text(), self.backups()), (before, []))
+
+    def test_a_copy_that_is_absent_from_another_office_or_unanswered_is_refused_untouched(self):
+        before = self.text()
+        self.copies[0]["office"] = "macbook"                     # the vault holds macbook's copy, not vps1's
+        code, _, err = self.take("--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", "--move")
+        self.assertEqual(code, 2, err)
+        self.assertIn("no copy", err)
+        self.assertIn("macbook", err)
+        self.copies[0]["office"], self.given_by = "vps1", ""      # listed as vps1's, but its value is no copy now
+        self.assertEqual(self.take("--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", "--move")[0], 2)
+        self.given_by, self.old = "vps1", True                    # a connections that predates row copies
+        code, _, err = self.take("--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", "--move")
+        self.assertEqual(code, 1, err)
+        self.assertIn("404", err)
+        self.assertEqual((self.text(), self.backups()), (before, []))
+
+    def test_only_its_own_words_are_taken_and_none_is_repeated(self):
+        before = self.text()
+        for args in (["--take", f"N8N_ENCRYPTION_KEY={self.NEW}", "--from", "vps1", "--move"],
+                     ["--take", "N8N_ENCRYPTION_KEY", "--move"],                         # from no office
+                     ["--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", self.NEW],      # a stray word
+                     ["--take", "N8N_ENCRYPTION_KEY", "--from", "VPS1;rm", "--move"],
+                     ["--take", "N8N_ENCRYPTION_KEY", "--from", "vps1", "--rotate"]):   # two modes
+            code, out, err = self.take(*args)
+            self.assertEqual(code, 2, args)
+        self.assertEqual((self.text(), self.backups()), (before, []))
+
+
 class RecreatesReadsComposesLines(unittest.TestCase):
     """_recreates on compose's own shapes — v2.40.3's prefixed lines (the Recreate, Running and error lines as captured
     on the MacBook 2026-11-11, the herd lane's ci-artifacts/king-2026-11-10/lanes/herd-agents/dryrun-2-40-3.txt; the
@@ -1220,6 +1399,264 @@ class RecreatesReadsComposesLines(unittest.TestCase):
 
     def test_a_dry_run_that_failed_is_could_not_tell_never_nothing(self):
         self.assertIsNone(ES._recreates(self.answer(self.V2_40, rc=1), "dc", ["x"]))
+
+
+class VaultSourceAsk(unittest.TestCase):
+    """The in-container question a rotation asks connections (VAULT_SOURCE_ASK), against a fake `/api/connections` on
+    loopback: the rows whose env is asked, by id and source — and never the masked preview each row carries."""
+
+    def test_only_ids_and_sources_leave_the_container(self):
+        import http.server
+        import threading
+        masked = "abc•••" + "Zq9x"
+
+        class Vault(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                body = json.dumps({"connections": [
+                    {"id": "chat-auth", "env": "CHAT_AUTH_PASS", "source": "db", "masked": masked, "clear": None},
+                    {"id": "mcp-auth-token", "env": "MCP_AUTH_TOKEN", "source": "env", "masked": masked},
+                    {"id": "openai-key", "env": "OPENAI_API_KEY", "source": "unset", "masked": None}]}).encode()
+                self.send_response(200 if self.path == "/api/connections" else 404)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Vault)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            env = dict(os.environ, PORT=str(server.server_address[1]))
+            r = subprocess.run([sys.executable, "-c", ES.VAULT_SOURCE_ASK, "CHAT_AUTH_PASS", "MCP_AUTH_TOKEN"],
+                               capture_output=True, text=True, env=env, timeout=60)
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertNotIn(masked, r.stdout + r.stderr)
+        self.assertNotIn("Zq9x", r.stdout + r.stderr)
+        self.assertEqual(json.loads(r.stdout), {"ok": True, "rows": [
+            {"id": "chat-auth", "env": "CHAT_AUTH_PASS", "source": "db"},
+            {"id": "mcp-auth-token", "env": "MCP_AUTH_TOKEN", "source": "env"}]})
+        rows = ES.vault_sources(lambda cmd, **_: subprocess.CompletedProcess(cmd, 0, r.stdout, ""), "dc",
+                                ["CHAT_AUTH_PASS", "MCP_AUTH_TOKEN"])
+        self.assertEqual(rows, [("chat-auth", "db"), ("mcp-auth-token", "env")])
+        self.assertIsNone(ES.vault_sources(lambda cmd, **_: subprocess.CompletedProcess(cmd, 1, r.stdout, ""), "dc",
+                                           ["CHAT_AUTH_PASS"]))
+
+
+class Retire(unittest.TestCase):
+    """C8 (DGO-2640): `--retire KEY… [--plan]` takes a dead key's lines out of the office's .env only when NOTHING reads
+    it — against a temporary checkout and .env, the scans a stand-in (`scan`) where the verb is tested, and the scans
+    themselves against a small tracked tree and a fake compose and engine. What holds: an unread key's lines go, in one
+    write whose backup is made first at 0600 and whose .env is 0600 whatever its old mode; a read key is refused, its
+    readers named; a key not in .env is skipped, one the generator makes is refused; --plan writes nothing; an office
+    that cannot be asked is never «nothing reads it»; and no value ever reaches the output."""
+
+    DEAD = "dead" + "Vx7Qp2Lm9Rz4Kw"
+    READ = "read" + "Hy3Nc8Tb1Sd6Fj"
+    TOKEN = "tok" + "Gm5Wq0Ze2Xa7Pu"
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        subprocess.run(["git", "init", "-q", self.dir], check=True)
+        self.env = os.path.join(self.dir, ".env")
+        self.text = (f"DEPLOYMENT_NAME=local\n# a comment stays\nDEAD_API_KEY={self.DEAD}\nREAD_API_KEY={self.READ}\n"
+                     f"EXAMPLEM_API_TOKEN={self.TOKEN}\nDEAD_API_KEY={self.DEAD}\n")
+        with open(self.env, "w") as fh:
+            fh.write(self.text)
+        os.chmod(self.env, 0o744)                     # as the HP's .env stood on its 9p mount
+        self.asked = []
+        for cache in (ES._TREES, ES._INDEX, ES._RETIRE):
+            cache.clear()
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+        for cache in (ES._TREES, ES._INDEX, ES._RETIRE):
+            cache.clear()
+
+    def scan(self, keys):
+        self.asked.append(list(keys))
+        return {k: ((["apps/chat/docker-compose.yml: chat", "running container chat-hp"], []) if k == "READ_API_KEY"
+                    else ([], ["named only in a comment or docstring (not a reader): apps/x/hook.py"])) for k in keys}
+
+    def retire(self, *keys, plan=False, scan=None):
+        code, said = ES.retire(self.env, list(keys), plan=plan, root=self.dir, scan=scan or self.scan)
+        out = "\n".join(said)
+        for v in (self.DEAD, self.READ, self.TOKEN):
+            self.assertNotIn(v, out, "a value reached the output")
+        return code, out
+
+    def backups(self):
+        return [os.path.join(self.dir, f) for f in os.listdir(self.dir) if f.startswith(".env.bak-")]
+
+    def test_an_unread_key_is_removed_and_env_is_backed_up_first_at_0600(self):
+        code, out = self.retire("DEAD_API_KEY")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.asked, [["DEAD_API_KEY"]])
+        with open(self.env) as fh:
+            self.assertEqual(fh.read(), "DEPLOYMENT_NAME=local\n# a comment stays\n"
+                                        f"READ_API_KEY={self.READ}\nEXAMPLEM_API_TOKEN={self.TOKEN}\n")
+        self.assertIn("DEAD_API_KEY: removed — 2 line(s), nothing reads it", out)
+        self.assertIn("named only in a comment or docstring (not a reader): apps/x/hook.py", out)
+        (bak,) = self.backups()
+        self.assertIn(f".env backed up to {bak}", out)
+        with open(bak) as fh:
+            self.assertEqual(fh.read(), self.text)
+        self.assertEqual(stat.S_IMODE(os.stat(bak).st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(os.stat(self.env).st_mode), 0o600, ".env is 0600 whatever its old mode")
+
+    def test_a_read_key_is_refused_and_its_readers_named(self):
+        code, out = self.retire("READ_API_KEY", "DEAD_API_KEY")
+        self.assertEqual(code, 2, out)
+        self.assertIn("READ_API_KEY: refused — 2 reader(s):\n    apps/chat/docker-compose.yml: chat\n"
+                      "    running container chat-hp", out)
+        v = values(self.env)
+        self.assertEqual(v.get("READ_API_KEY"), self.READ)
+        self.assertNotIn("DEAD_API_KEY", v, "the unread key still goes")
+        self.assertIn("1 key(s) removed, 1 refused", out)
+
+    def test_plan_writes_nothing(self):
+        before = os.stat(self.env)
+        code, out = self.retire("DEAD_API_KEY", "READ_API_KEY", plan=True)
+        self.assertEqual(code, 2, out)
+        self.assertIn("DEAD_API_KEY: would be removed — 2 line(s), nothing reads it", out)
+        self.assertIn("READ_API_KEY: refused", out)
+        self.assertIn("--plan: 1 key(s) would be removed, 1 refused; nothing written", out)
+        with open(self.env) as fh:
+            self.assertEqual(fh.read(), self.text)
+        self.assertEqual((os.stat(self.env).st_mtime_ns, stat.S_IMODE(os.stat(self.env).st_mode)),
+                         (before.st_mtime_ns, 0o744))
+        self.assertEqual(sorted(os.listdir(self.dir)), [".env", ".git"], "no backup, no lock: nothing touched")
+
+    def test_a_key_not_in_env_is_skipped_and_one_the_generator_makes_is_refused(self):
+        code, out = self.retire("ABSENT_API_KEY", "EXAMPLEM_API_TOKEN")
+        self.assertEqual(code, 2, out)
+        self.assertIn("ABSENT_API_KEY: not in .env — skipped", out)
+        self.assertIn("EXAMPLEM_API_TOKEN: refused — the generator makes it (TABLE)", out)
+        self.assertEqual(self.asked, [], "nothing to ask about")
+        self.assertEqual(self.backups(), [])
+        self.assertEqual(self.retire("ABSENT_API_KEY")[0], 0)
+
+    def test_an_office_that_cannot_be_asked_is_never_nothing_reads_it(self):
+        code, out = self.retire("DEAD_API_KEY", scan=lambda keys: None)
+        self.assertEqual(code, 1, out)
+        self.assertIn("could not be asked who reads them; nothing written", out)
+        with open(self.env) as fh:
+            self.assertEqual(fh.read(), self.text)
+        self.assertEqual(self.backups(), [])
+        code, out = ES.retire(os.path.join(self.dir, "other.env"), ["DEAD_API_KEY"], root=self.dir, scan=self.scan)
+        self.assertEqual(code, 2)
+        self.assertIn("compose reads the office's own .env", out[0])
+
+    def test_no_value_is_printed_by_the_command_either(self):
+        import contextlib
+        import io
+        saved = (ES.ROOT, ES.retire_scan)
+        ES.ROOT, ES.retire_scan = self.dir, lambda keys, root=None: self.scan(keys)
+        try:
+            for args in (["--retire", "DEAD_API_KEY", "READ_API_KEY", "--plan"], ["--retire", "READ_API_KEY"],
+                         ["--retire", "DEAD_API_KEY"]):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = ES.main(["--env", self.env, *args])
+                for v in (self.DEAD, self.READ, self.TOKEN):
+                    self.assertNotIn(v, out.getvalue() + err.getvalue(), args)
+                self.assertIn("env-secrets: ", out.getvalue())
+            self.assertEqual(code, 0)
+        finally:
+            ES.ROOT, ES.retire_scan = saved
+        for args in (["--retire", f"DEAD_API_KEY={self.DEAD}"], ["--retire", "--plan"], ["--retire", "--rotate", "X"]):
+            r = subprocess.run([sys.executable, SCRIPT, "--env", self.env, *args], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 2, args)
+            self.assertNotIn(self.DEAD, r.stdout + r.stderr)
+        self.assertNotIn(f"DEAD_API_KEY={self.DEAD}", open(self.env).read())
+
+    def tree(self, files):
+        for rel, text in files.items():
+            os.makedirs(os.path.dirname(os.path.join(self.dir, rel)) or self.dir, exist_ok=True)
+            with open(os.path.join(self.dir, rel), "w") as fh:
+                fh.write(text)
+        subprocess.run(["git", "-C", self.dir, "add", "-A"], check=True)
+
+    def test_the_tree_scan_reads_code_and_leaves_out_prose_comments_and_templates(self):
+        self.tree({
+            "apps/chat/docker-compose.yml": "services:\n  chat:\n    environment:\n      - A=${READ_API_KEY:-}\n"
+                                            "  quiet:\n    image: x\n    # ${DEAD_API_KEY} in a comment\n",
+            "apps/chat/hook.sh": "#!/bin/sh\n# DEAD_API_KEY is gone\ncurl -H \"X: $SHELL_API_KEY\"\n",
+            "apps/chat/app.py": '"""DEAD_API_KEY was read by nothing."""\nimport os  # DEAD_API_KEY\n'
+                                'X = os.environ.get("PY_API_KEY")\n\n\ndef f():\n    """PY_DOC_KEY"""\n',
+            "apps/chat/static/app.js": "// DEAD_API_KEY\n/* DEAD_API_KEY\n   still a comment */ const k = 'JS_API_KEY';\n",
+            "apps/chat/AGENT.md": "READS DEAD_API_KEY\n",
+            "apps/project-pln/plans/p.yaml": "- DEAD_API_KEY\n",
+            "issues/i.yaml": "DEAD_API_KEY\n", "docs/d.json": "\"DEAD_API_KEY\"\n",
+            "digital-office/tool.json": "{\"k\": \"ROOT_API_KEY\"}\n",
+            "bbox": "#!/usr/bin/env bash\n# DEAD_API_KEY\necho \"$BBOX_API_KEY\"\n",
+            ".env.ex": "DEAD_API_KEY=\n",
+            ".gitignore": ".env\n.env.bak-*\n.env.rotate.lock\n",      # .env is the office's, never tracked
+        })
+        os.chmod(os.path.join(self.dir, "apps/chat/hook.sh"), 0o000)   # one this user may not open: read from git
+        t = ES._retire_tree
+        self.assertEqual(t("READ_API_KEY", self.dir)[0], ["apps/chat/docker-compose.yml: chat"])
+        readers, quiet, templates = t("DEAD_API_KEY", self.dir)
+        self.assertEqual(readers, [])
+        self.assertEqual(quiet, ["apps/chat/app.py", "apps/chat/docker-compose.yml", "apps/chat/hook.sh",
+                                 "apps/chat/static/app.js", "bbox"])
+        self.assertEqual(templates, [".env.ex"])
+        for key, where in (("SHELL_API_KEY", "apps/chat/hook.sh"), ("PY_API_KEY", "apps/chat/app.py"),
+                           ("JS_API_KEY", "apps/chat/static/app.js"), ("ROOT_API_KEY", "digital-office/tool.json"),
+                           ("BBOX_API_KEY", "bbox")):
+            self.assertEqual(t(key, self.dir)[0], [where], key)
+        self.assertEqual(t("PY_DOC_KEY", self.dir)[:2], ([], ["apps/chat/app.py"]))
+        self.assertEqual(ES._retire_index(self.dir)["unread"], [])
+
+    def live(self, containers, cfg=None, rc=0):
+        office = os.path.join(self.dir, ".env")
+        cfg = cfg or {"name": "proj", "services": {
+            "connections": {"env_file": [{"path": office, "required": True}], "environment": ["PORT=8990"]},
+            "chat": {"environment": {"A": "${READ_API_KEY}", "DEAD": "literal"}},
+            "web": {"command": ["sh", "-c", "echo $$CMD_API_KEY"], "environment": ["DECLARED_API_KEY"]}},
+            "secrets": {"s1": {"environment": "SECRET_SRC_KEY"}}}
+        calls = []
+
+        def run(cmd, **_):
+            calls.append(cmd)
+            if cmd[0] == "docker" and cmd[1] == "ps":
+                return subprocess.CompletedProcess(cmd, 0, "\n".join(c[0] for c in containers), "")
+            if cmd[0] == "docker":
+                return subprocess.CompletedProcess(cmd, rc, "".join(
+                    f"{json.dumps('/' + c[0])}\t{json.dumps(c[1])}\t{json.dumps(c[2])}\n" for c in containers), "")
+            self.assertEqual(cmd[1:], ["config", "--no-interpolate", "--format", "json"])
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(cfg), "")
+        keys = ["READ_API_KEY", "CMD_API_KEY", "DECLARED_API_KEY", "SECRET_SRC_KEY", "DEAD_API_KEY", "ELSE_API_KEY"]
+        return ES._retire_live(keys, self.dir, run), calls
+
+    def test_the_live_scan_names_compose_and_running_readers_and_not_a_whole_env_loader(self):
+        connections = ("connections-hp", {"com.docker.compose.project": "proj", "com.docker.compose.service": "connections"},
+                       [f"DEAD_API_KEY={self.DEAD}", f"READ_API_KEY={self.READ}", "ELSE_API_KEY=x"])
+        stray = ("stray-1", {"com.docker.compose.project": "other", "com.docker.compose.service": "connections"},
+                 [f"ELSE_API_KEY={self.TOKEN}"])
+        said, _ = self.live([connections, stray])
+        self.assertEqual(said, {"READ_API_KEY": ["compose service chat (interpolates it)"],
+                                "CMD_API_KEY": ["compose service web (interpolates it)"],
+                                "DECLARED_API_KEY": ["compose service web (its environment)"],
+                                "SECRET_SRC_KEY": ["compose secret s1"],
+                                "DEAD_API_KEY": [],                        # connections holds every line: not a read
+                                "ELSE_API_KEY": ["running container stray-1"]})   # another project's: a read
+        self.assertNotIn(self.DEAD, json.dumps(said))
+        self.assertIsNone(self.live([connections], rc=1)[0], "an engine that does not answer is never «none»")
+        none, calls = self.live([])
+        self.assertEqual(none["DEAD_API_KEY"], [])
+        self.assertEqual([c[:2] for c in calls if c[0] == "docker"], [["docker", "ps"]])
+
+    def test_the_retired_keys_have_a_class_of_their_own_and_are_not_rotated(self):
+        for key in ("SUPABASE_POSTGRES_PASSWORD", "SUPABASE_AUTHENTICATOR_PASSWORD", "JINA_API_KEY"):
+            self.assertEqual(ES.rotation_class(key), "retired", key)
+        self.assertNotIn("SUPABASE_POSTGRES_PASSWORD", ES.ROTATION["db-role"])
+        self.assertNotIn("SUPABASE_AUTHENTICATOR_PASSWORD", ES.ROTATION["db-role"])
+        self.assertFalse(set(ES.ROTATION["retired"]) & set(ES.TABLE), "a retired key the generator still makes")
+        code, said = ES.rotate(self.env, "SUPABASE_POSTGRES_PASSWORD", self.dir)
+        self.assertEqual(code, 2)
+        self.assertIn("class retired", said)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 """dgo-extend.firewall — what ONE link allows, rendered from the declaration, enforced where the
 packet ARRIVES.
 
-Decision 9 of `ai/context/dgo-extend-plan.md` in one sentence: **a token proves who is calling, not
+Decision 9 of `context/private/docs/dgo-extend-plan.md` in one sentence: **a token proves who is calling, not
 what they may do** — so the direction of a link is enforced on the RECEIVING side, in the tunnel
 container's firewall and in the edge's router rules, and never by trusting the caller.
 

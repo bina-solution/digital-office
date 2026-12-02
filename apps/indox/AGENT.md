@@ -31,11 +31,11 @@ The screen is `/a/incoming/` (`/i/<instance>/dashboard|documents|sync|actions|se
 ## From the server's shell
 
 ```bash
-./bbox indox sync state --instance=<id>          # the syncs, read (note the =)
-./bbox indox doc-trace <id> …                    # one document's whole path (read)
-./bbox indox ui-qa                               # the screens, read-only
-./bbox indox test [suite] [--junit]              # the suites, always against instance `test`
-./bbox indox apply-schema <id>|--all --dry-run   # schema, dry run first
+./dgo indox sync state --instance=<id>          # the syncs, read (note the =)
+./dgo indox doc-trace <id> …                    # one document's whole path (read)
+./dgo indox ui-qa                               # the screens, read-only
+./dgo indox test [suite] [--junit]              # the suites, always against instance `test`
+./dgo indox apply-schema <id>|--all --dry-run   # schema, dry run first
 ```
 
 **`sync state` and `sync reset` do not require an instance:** with none named they pick the sole
@@ -54,12 +54,12 @@ production instance. Name it every time.
 - **Never call `POST /config/stop-all`.** It switches the drain, the sync and INDOX off, stops EVERY
   n8n execution in the office (not only INDOX's), and flushes the shared queue.
 - `indoxSourceFeedbackOn` (moves Drive files, labels mail) and `activePrioritySync` (posts to the
-  client's ERP) reach outside the office. Both are off by default; only the owner turns them on.
-- **Destructive, the owner's words only, for an instance he named:**
+  client's ERP) reach outside the office. Both are off by default, and stay off unless the item you work on turns one on.
+- **Destructive — only for the instance the request names, said in a line first:**
   - `POST /dashboard/actions/purge` and `DELETE /repos/<repo>`;
   - `DELETE /sync/registry/<name>`, which deletes the pipe and purges its rows;
   - `DELETE /config/companies/<id>` and `POST /account/remove`;
-  - `bbox indox reset --instance <id>`, which clears the instance. The hook supplies its own
+  - `dgo indox reset --instance <id>`, which clears the instance. The hook supplies its own
     `RESET-INSTANCE:<id>` confirmation, so nothing else stops it.
   - `sync reset` (with no `--sync-name` it re-drives every pipe) and `sync-reset --purge`;
   - `demo run … [--reset]`: `--reset` truncates that instance's documents and clears the office's

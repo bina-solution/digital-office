@@ -165,7 +165,89 @@ def delivered_link(url):
     return False
 
 
+#: The app's own words for its main view (main.log): loaded, and given up on. Exampleu, 2026-11-26 17:40–17:42Z: the host's
+#: memory guard killed the view's renderer four times in two minutes, the app logged «Recovery reload cap reached; not
+#: reloading again» and has shown its crash page («Claude keeps crashing» · Reload · Restart Claude) ever since. The main
+#: process lived, the window kept its name, every click landed on a blank page and every send answered «not-sent» —
+#: 69 rounds, 15 hours, the group deaf, and nothing in the office noticed (DGO-2620).
+VIEW_LOADED, VIEW_GIVEN_UP = b"Loaded https://claude.ai", b"Recovery reload cap reached"
+CRASH_CEILING = 30 * 60   # the crash page this long and the app is restarted even with a session mid-turn
+
+
+def view_crashed(path=MAIN_LOG, tail=4 << 20):
+    """When the app gave its main view up, if that is the last thing its log says about the view: the epoch seconds
+    of the line (the app's local time), else None. Read from the log's tail only."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, os.path.getsize(path) - tail))
+            data = f.read()
+    except OSError:
+        return None
+    gave_up = data.rfind(VIEW_GIVEN_UP)
+    if gave_up < 0 or gave_up < data.rfind(VIEW_LOADED):
+        return None
+    line = data[data.rfind(b"\n", 0, gave_up) + 1:gave_up].decode("utf-8", "replace")
+    try:
+        return time.mktime(time.strptime(line[:19], "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return time.time()
+
+
+def app_main_pid(proc="/proc"):
+    """The app's main process: claude-desktop without `--type=` (renderers, GPU and utilities carry one)."""
+    for d in os.listdir(proc):
+        if not d.isdigit():
+            continue
+        try:
+            with open(os.path.join(proc, d, "cmdline"), "rb") as f:
+                argv = f.read().split(b"\0")
+        except OSError:
+            continue
+        # a process that rewrote its title keeps ONE argument, its words joined by spaces (Exampleu's main process,
+        # 2026-11-28: «/usr/lib/claude-desktop/claude-desktop --no-sandbox --disable-gpu …») — read it word by word
+        words = [w for a in argv for w in a.split(b" ") if w]
+        if words and words[0].endswith(b"/claude-desktop") and not any(w.startswith(b"--type=") for w in words):
+            return int(d)
+    return None
+
+
+def mid_turn():
+    """The sessions in a turn now (busy, or waiting on the owner), by their live files."""
+    out_ = []
+    for p in glob.glob(LIVE):
+        try:
+            with open(p, encoding="utf-8") as f:
+                j = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if j.get("status") in ("busy", "waiting") and alive(j):
+            out_.append(j.get("hostSessionId") or "?")
+    return out_
+
+
+def heal_view(since, now=None, kill=os.kill):
+    """The crash page is the app's dead end: it never reloads by itself. The main process is ended, and autostart's
+    loop starts the app again in 3 s with a fresh view — once no session is mid-turn (their turns are the app's
+    children), or CRASH_CEILING after the crash whatever runs: a door dead for longer costs more than a turn. Returns
+    what it did, for the answer."""
+    now = time.time() if now is None else now
+    busy = mid_turn()
+    if busy and now - since < CRASH_CEILING:
+        return "the app restarts once %d session(s) end their turn (or %d min after the crash)" % (
+            len(busy), CRASH_CEILING // 60)
+    pid = app_main_pid()
+    if pid is None:
+        return "no app process to restart"
+    kill(pid, 15)
+    return "the app is being restarted (pid %d)" % pid
+
+
 def window():
+    crashed = view_crashed()
+    if crashed is not None:
+        # nothing is pressed on a crash page: the click would land on blank space and the send would read «not-sent»
+        sys.exit(out(False, code="view-crashed", error="the Claude app shows its crash page since %s; nothing was "
+                     "sent — %s" % (time.strftime("%H:%M", time.localtime(crashed)), heal_view(crashed))))
     ids = run("xdotool", "search", "--name", "^Claude$").stdout.decode().split()
     if not ids:
         sys.exit(out(False, code="no-window", error="the Claude window is not on the display"))
@@ -330,7 +412,7 @@ def not_idle(sid, left_behind=""):
     if st == "waiting":
         return out(False, code="waiting", id=sid, error="the session waits on the owner"
                    + (f" ({why})" if why else "") + f"; nothing was sent{left_behind} — it is answered on its screen")
-    return out(False, code="busy", id=sid, error=f"the session is mid-turn ({st}); nothing was sent{left_behind} — send when it is idle (bbox agent wait)")
+    return out(False, code="busy", id=sid, error=f"the session is mid-turn ({st}); nothing was sent{left_behind} — send when it is idle (dgo agent wait)")
 
 
 def transcript(rec):
@@ -376,11 +458,62 @@ def said(path, text, since_ms):
     return False
 
 
-def new(text):
+def mode_first(want, ours):
+    """The New page's MODE, set while its composer is EMPTY, so a key that missed the menu can only be a digit of ours in
+    an empty box — cleared here. The composer may hold `ours` (the text the link just put there, read back whole): that
+    is cleared first, and fill() pastes it again after the mode. None, or why nothing may be sent.
+
+    Pressed after the text, as it was, the digit of a mode the menu did not offer (a prompt that came by a link opens
+    under «Use caution before running this prompt», measured on the HP 2026-11-27) stayed inside the brief, and the
+    read-back refused every lane start of the group's desk from 08:23Z («the composer the link filled did not give the
+    text back», DGO-2622). The answer still says the mode the session really started with (as_set)."""
+    click_composer()
+    here = selection()
+    if here and words(here) != words(ours):
+        press("End")
+        return "the composer is not empty (a draft of the owner's, or the click did not land in it)"
+    if here:
+        press("Delete")                           # exactly our own text, selected by the read-back's select-all
+    menu_keys(want)
+    press("Escape"); time.sleep(0.3)              # a menu or its confirmation still open (measured: «Bypass all p…»)
+    click_composer()
+    if selection():
+        # the box was read EMPTY and only our own keys came since: whatever it holds now is theirs — a digit, or a
+        # menu's words the copy took — never the owner's
+        press("Delete")
+    return None
+
+
+def ready_to_send(text, meta, mode_set=False):
+    """Between a composer that holds the text and Return: the settings a new session asked for, then its files; the
+    text read back again after them. None, or why nothing may be sent.
+
+    On the New page only the MODE is set (its own key, Ctrl+Shift+M, whatever the page): that page's Tab order is not
+    measured yet — it may hold the folder and environment chips — so its model and effort stay the app's, and the
+    answer says what the session started with (as_set). `mode_set`: mode_first already set it, before the text."""
+    if not meta or not any(meta.values()):        # a plain message: nothing read, nothing pressed beyond the text's own
+        return None
+    want = {} if mode_set else {k: v for k, v in want_of(meta).items() if k == "mode"}
+    files = [f for f in (meta.get("files") or []) if isinstance(f, str)]
+    if want:
+        menu_keys(want)
+    if files:
+        why = attach(files)
+        if why:
+            return why
+    if want or files:
+        click_composer()
+        return fill(text, True)
+    return None
+
+
+def new(text, meta=None):
     global typed
+    meta = meta or {}
     before = set(records())
     t0 = int(time.time() * 1000)
     q = urllib.parse.quote(text)
+    mode = {k: v for k, v in want_of(meta).items() if k == "mode"}
     prefilled = len(q) <= Q_MAX
     # No `folder=`: the app asks «Trust this workspace?» for EVERY folder a link hands it, trusted or not
     # (measured on Exampleu 2026-11-09, DGO-1684). The session opens in the folder the app itself has selected
@@ -388,7 +521,12 @@ def new(text):
     if not delivered_link("claude://code/new" + (f"?q={q}" if prefilled else "")):
         return out(False, code="dropped", error=f"the app kept dropping the link (its view was loading; {MAIN_LOG})")
     typed = typed or prefilled                    # the link it followed put the text in the New page's composer
+    # the link's text replaces whatever an earlier start left on the New page; a mode asked for is then set on the
+    # EMPTY composer (mode_first) and the text pasted again — never a mode key over the text
     why = fill(text, prefilled)
+    if not why and mode:
+        why = mode_first(mode, text) or fill(text, False)
+    why = why or ready_to_send(text, meta, mode_set=bool(mode))
     if why:
         return out(False, code="not-sent", error=f"nothing was sent: {why}")
     enter()
@@ -396,11 +534,12 @@ def new(text):
         time.sleep(1)
         for sid, rec in records().items():
             if sid not in before and said(transcript(rec), text, t0):
-                return out(True, id=sid)
+                return out(True, id=sid, **as_set(rec))
     return out(False, code="not-confirmed", error="Return pressed, but no new session shows the text yet — look at the app's screen")
 
 
-def send(sid, text):
+def send(sid, text, meta=None):
+    meta = {"files": (meta or {}).get("files")}   # a going session's settings are `drive model|mode`, never a message's
     rec = records().get(sid)
     if not rec:
         return out(False, code="no-session", error=f"the app has no session {sid}")
@@ -413,7 +552,7 @@ def send(sid, text):
     refused = not_idle(sid) or not_shown(sid, "sent")   # a turn begun meanwhile, or another page up
     if refused is not None:
         return refused
-    why = fill(text, False)
+    why = fill(text, False) or ready_to_send(text, meta)
     if why:
         return out(False, code="not-sent", id=sid, error=f"nothing was sent: {why}")
     refused = not_idle(sid, " (the text stays in its composer, unsent)") or not_shown(sid, "sent")
@@ -425,6 +564,181 @@ def send(sid, text):
         if said(transcript(rec), text, t0):
             return out(True, id=sid)
     return out(False, code="not-confirmed", id=sid, error="Return pressed, but the transcript does not show the text yet — look at the app's screen")
+
+
+# ── the composer's own menus and «add files» (DGO-2575; measured on the HP's app 2026-11-25, COMPOSER-MAP.md) ──
+# From the text box, Tab goes to «+», the mic, the MODEL button, the mode button; the mode menu has its own key,
+# Ctrl+Shift+M. In an open menu a number picks (the main models 1–4, the modes 1–5); «Effort ›» and «More models ›»
+# open with → and are walked with ↓ from Home. A menu here is opened and chosen in with SPACE, never Return: a focus
+# that missed lands in the text box, where Space is only a letter (the read-back then refuses to send), and Return
+# would send. Nothing here presses Esc (it would stop a running turn). Every setting is confirmed in the app's own
+# record of the session, never assumed.
+ENVELOPE = "⁣bina-envelope⁣"
+MODE_KEYS = {"auto": "1", "default": "2", "acceptEdits": "3", "plan": "4", "bypassPermissions": "5"}
+EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+CATALOGS = os.path.join(HOME, ".claude", "cache", "model-catalog", "*-ccd.json")
+
+
+def unwrap(raw):
+    """A message that carries more than its words: `ENVELOPE{json}\\n<text>` — {"files": [paths under HOME]} to attach,
+    {"set": {model, effort, mode}} for a new session's composer. Plain text is plain text, as before."""
+    if not raw.startswith(ENVELOPE):
+        return raw, {}
+    head, _, text = raw[len(ENVELOPE):].partition("\n")
+    try:
+        meta = json.loads(head)
+    except ValueError:
+        meta = {}
+    return text.strip(), (meta if isinstance(meta, dict) else {})
+
+
+def catalog():
+    """The model picker's two lists, in its order: its main models (keys 1–4) and «More models»."""
+    def mtime(f):
+        try:
+            return os.path.getmtime(f)
+        except OSError:                           # the cache rewritten between the glob and the stat
+            return 0
+    files = sorted(glob.glob(CATALOGS), key=mtime)
+    for f in reversed(files):
+        try:
+            with open(f, encoding="utf-8") as fh:
+                models = json.load(fh)["catalog"]["config"]["models"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        mine = [m for m in models if "first_party" in (m.get("offered_on") or ["first_party"])]
+        return [m["id"] for m in mine if m.get("section") == "main"], [m["id"] for m in mine if m.get("section") != "main"]
+    return [], []
+
+
+def menu_keys(want):
+    """The keys that make the composer's menus say `want` ({model, effort, mode}); the text box has the focus."""
+    main, more = catalog()
+    # the model menu first, the mode last: Tab ×3 is a measured count, not a check — had it landed on the mode button,
+    # the mode's own key (Ctrl+Shift+M, a sure path) sets the mode asked for over it (second reader, DGO-2575)
+    for k in ("model", "effort"):
+        if not want.get(k):
+            continue
+        press("Tab", "Tab", "Tab"); time.sleep(0.2)
+        press("space"); time.sleep(0.7)
+        press("Home"); time.sleep(0.2)
+        if k == "model" and want["model"] in main:
+            press(str(main.index(want["model"]) + 1))
+        elif k == "model":
+            press(*(["Down"] * (len(main) + 1)), "Right"); time.sleep(0.6)
+            press("Home", *(["Down"] * more.index(want["model"])), "space")
+        else:
+            press(*(["Down"] * len(main)), "Right"); time.sleep(0.6)
+            press("Home", *(["Down"] * EFFORTS.index(want["effort"])), "space")
+        time.sleep(0.7)
+        click_composer()                          # a menu still open closes on a click outside it; the box has the focus
+    if want.get("mode"):
+        press("ctrl+shift+m"); time.sleep(0.7)
+        press(MODE_KEYS[want["mode"]]); time.sleep(0.7)
+        click_composer()
+
+
+def want_of(meta):
+    """What a caller asked of the composer, kept to what its menus offer."""
+    main, more = catalog()
+    s = meta.get("set") if isinstance(meta.get("set"), dict) else meta
+    w = {}
+    if s.get("model") in main + more:
+        w["model"] = s["model"]
+    if s.get("effort") in EFFORTS:
+        w["effort"] = s["effort"]
+    if s.get("mode") in MODE_KEYS:
+        w["mode"] = s["mode"]
+    return w
+
+
+def as_set(rec):
+    return {"model": rec.get("model"), "effort": rec.get("effort"), "mode": rec.get("permissionMode")}
+
+
+UPLOADED = os.path.realpath(os.path.join(HOME, ".claude", "uploads", "bina-door"))
+
+
+def attach(paths):
+    """Each file through the app's own «Add files or photos» (Ctrl+U): its file chooser, the path typed in its location
+    box. Nothing is typed until that chooser is SHOWN to be up: a NEW window of the app's own process, named, not its
+    main window, raised with --sync — a key meant for it would otherwise land in the composer (second reader). Only a
+    file the door took is attached (under .claude/uploads/bina-door/), and the clipboard is put back after each."""
+    main = window()
+    pid = run("xdotool", "getwindowpid", main).stdout.decode().strip()
+    for p in paths:
+        full = os.path.realpath(os.path.join(HOME, p))
+        if not full.startswith(UPLOADED + os.sep) or not os.path.isfile(full):
+            return f"the file {p} is not one the door took"
+        before = set(run("xdotool", "search", "--pid", pid, "--name", ".").stdout.decode().split()) if pid else set()
+        press("ctrl+u")
+        dlg, end = "", time.monotonic() + 6
+        while not dlg:
+            if time.monotonic() > end:
+                return "the app's file chooser did not open (Ctrl+U)"
+            time.sleep(0.3)
+            w = run("xdotool", "getactivewindow").stdout.decode().strip()
+            if (w and w != "0" and w != main and w not in before and pid
+                    and run("xdotool", "getwindowpid", w).stdout.decode().strip() == pid
+                    and run("xdotool", "getwindowname", w).stdout.decode().strip() not in ("", "Claude")):
+                dlg = w
+        old = clip_get()
+        try:
+            clip_set(full.encode())
+            run("xdotool", "windowactivate", "--sync", dlg, "key", "--window", dlg, "ctrl+l"); time.sleep(0.3)
+            run("xdotool", "windowactivate", "--sync", dlg, "key", "--window", dlg, "ctrl+a", "ctrl+v"); time.sleep(0.4)
+            run("xdotool", "windowactivate", "--sync", dlg, "key", "--window", dlg, "Return")
+        finally:
+            clip_set(old)
+        end = time.monotonic() + 8
+        while run("xdotool", "getactivewindow").stdout.decode().strip() == dlg:
+            if time.monotonic() > end:
+                return f"the file chooser did not take {p}"
+            time.sleep(0.3)
+        time.sleep(0.8)
+    return None
+
+
+def settings(sid, want):
+    """`drive model|mode local_<id>`: that session's composer menus set to `want`, while it is idle and its box empty;
+    the answer is what the app's record then says."""
+    rec = records().get(sid)
+    if not rec:
+        return out(False, code="no-session", error=f"the app has no session {sid}")
+    if not want:
+        return out(False, code="bad-setting", error="nothing the app's menus offer was asked for")
+    refused = not_idle(sid)
+    if refused is not None:
+        return refused
+    if not delivered_link("claude://code/continue?" + urllib.parse.urlencode({"session": sid})):
+        return out(False, code="dropped", error=f"the app kept dropping the link (its view was loading; {MAIN_LOG})")
+    refused = not_idle(sid) or not_shown(sid, "changed")
+    if refused is not None:
+        return refused
+    global _restore
+    _restore = clip_get()
+    was = as_set(rec)
+    click_composer()
+    if selection():
+        press("End")
+        return out(False, code="not-sent", id=sid, error="nothing was changed: the composer is not empty (a draft of the owner's)")
+    menu_keys(want)
+    # a mode nobody asked for is put back with the mode's own key (Tab ×3 that missed the model button lands on it)
+    now = as_set(records().get(sid) or {})
+    if "mode" not in want and was.get("mode") in MODE_KEYS and now.get("mode") != was["mode"]:
+        menu_keys({"mode": was["mode"]})
+    # a key that missed its menu may be a letter in the box: NEVER erased here (a stalled copy can read a draft as
+    # empty, second reader) — said, and left for the owner to see
+    stray = selection(want="", patience=2)
+    press("End")
+    end = time.monotonic() + 10
+    while left() > 0 and time.monotonic() < end:
+        now = as_set(records().get(sid) or {})
+        if all(now.get(k) == v for k, v in want.items()) and not stray:
+            return out(True, id=sid, **now)
+        time.sleep(1)
+    why = f"a key may have landed in the composer ({stray[:40]!r}) — look at the app; " if stray else ""
+    return out(False, code="not-confirmed", id=sid, error=f"{why}the app's record says {as_set(records().get(sid) or {})}, not {want}")
 
 
 def focused(sid):
@@ -626,9 +940,94 @@ def dead_live():
     return dead
 
 
+REAP_IDLE_S = 600   # a session idle less than this may get its follow-up in a moment: never ended
+# Sessions the office keeps alive whatever the cap: one `local_…` id per line. The session that runs the Shabbat
+# protocol (context/private/docs/shabbat-protocol.md) holds its hourly clock inside its own process — ended, the clock is gone.
+KEEP = os.path.join(HOME, ".claude", "bina-keep")
+
+
+# A shell under an idle session protects it from the cap only while it is younger than this. Measured on the HP
+# (msg 2299, DGO-2145): the sessions the cap could not end were three idle ones whose shells were polling loops left
+# running — `sleep 15` every 15 s for 28 to 41 hours — each keeping a dead conversation's 150–300 MB of `claude` out of
+# the cap while the machine's swap was full. A long build, or a watch that re-arms (a new shell per window), is younger.
+REAP_SHELL_STALE_S = 6 * 3600
+
+
+def shells_under(pid, proc="/proc"):
+    """How long each bash/sh child of `pid` has run, in seconds (None where that cannot be read: it counts as young)."""
+    try:
+        with open(os.path.join(proc, "uptime"), encoding="utf-8") as f:
+            up = float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        up = None
+    hz = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+    ages = []
+    for d in os.listdir(proc):
+        try:
+            with open(os.path.join(proc, d, "stat"), encoding="utf-8") as f:
+                st = f.read()
+            rest = st.rsplit(")", 1)[1].split()
+            if rest[1] == str(pid) and st.split("(", 1)[1].split(")")[0] in ("bash", "sh"):
+                ages.append(up - int(rest[19]) / hz if up is not None else None)
+        except (OSError, IndexError, ValueError):
+            continue
+    return ages
+
+
+def kept():
+    try:
+        with open(KEEP, encoding="utf-8") as f:
+            return {ln.strip() for ln in f if ln.strip().startswith("local_")}
+    except OSError:
+        return set()
+
+
+def reap(most, proc="/proc", now=None, kill=os.kill):
+    """At most `most` sessions keep a Claude Code process (the owner, 2026-11-27: «תדאג שיש גג x סשנים בקלוד בזמן נתון»).
+    The app's own governor never ends one here: Remote Control is on for every session and the app does not pause a
+    session whose link is up («evicted 0 of 0 idle session(s)» ×300 in its log; 42 processes, 2.9 GB on the HP before
+    a restart, DGO-2620). Beyond the cap, the sessions idle longest are ended (SIGTERM to their `claude`); the app
+    starts one again with --resume on its next message, as after its own eviction. Never a session in a turn or waiting
+    on the owner, never one idle for less than REAP_IDLE_S, never one whose tools still run a shell younger than
+    REAP_SHELL_STALE_S (an older one is a loop left behind, not its work)."""
+    now = time.time() if now is None else now
+    live = []
+    for p in glob.glob(LIVE):
+        try:
+            with open(p, encoding="utf-8") as f:
+                j = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(j, dict) and j.get("pid") and os.path.exists(os.path.join(proc, str(j["pid"]))) and not gone(j):
+            live.append(j)
+    if len(live) <= most:
+        return []
+
+    def idle_for(j):
+        at = j.get("statusUpdatedAt") or j.get("updatedAt") or 0
+        return now - (at / 1000.0 if at > 1e11 else at)
+
+    ended, keep = [], kept()
+    for j in sorted((j for j in live if j.get("status") == "idle" and idle_for(j) >= REAP_IDLE_S
+                     and j.get("hostSessionId") not in keep), key=idle_for, reverse=True):
+        if len(live) - len(ended) <= most:
+            break
+        # a shell under it may be its work still running — but only while it is young (REAP_SHELL_STALE_S)
+        if any(age is None or age < REAP_SHELL_STALE_S for age in shells_under(j["pid"], proc)):
+            continue
+        try:
+            kill(int(j["pid"]), 15)
+        except OSError:
+            continue
+        ended.append({"session": j.get("hostSessionId"), "pid": j["pid"], "idle_s": int(idle_for(j))})
+    return ended
+
+
 def main(argv):
     if argv and argv[0] == "live":                # reads /proc only: no key, no lock, no display
         return out(True, dead=dead_live())
+    if argv and argv[0] == "reap":                # ends idle processes beyond the cap: no key, no lock, no display
+        return out(True, ended=reap(int(argv[1]) if len(argv) > 1 and argv[1].isdigit() else 8))
     if argv and argv[0] == "home":
         os.environ.setdefault("DISPLAY", ":1")
         with open(LOCK, "w") as lk:
@@ -637,13 +1036,22 @@ def main(argv):
             except BlockingIOError:
                 return out(False, code="locked", error="another call is driving the app; nothing was sent")
             return home(argv[1] if len(argv) > 1 else os.environ.get("BBOX_REPO_HOST") or "/workspace/office")
-    if not argv or argv[0] not in ("new", "send", "cancel") or (argv[0] in ("send", "cancel") and len(argv) < 2):
+    if not argv or argv[0] not in ("new", "send", "cancel", "model", "mode") or (argv[0] != "new" and len(argv) < 2):
         print("usage: drive new | drive send local_<id>   (the text on stdin) | drive cancel local_<id> | drive home [<folder>]"
-              " | drive live",
+              " | drive model|mode local_<id>   ({model, effort} | {mode} as JSON on stdin) | drive live",
               file=sys.stderr)
         return 2
-    text = "" if argv[0] == "cancel" else sys.stdin.read().strip()
-    if argv[0] != "cancel" and not text:
+    raw = "" if argv[0] == "cancel" else sys.stdin.read().strip()
+    if argv[0] in ("model", "mode"):
+        try:
+            meta = json.loads(raw or "{}")
+        except ValueError:
+            meta = {}
+        want = {k: v for k, v in want_of(meta if isinstance(meta, dict) else {}).items() if (k == "mode") == (argv[0] == "mode")}
+        text = ""
+    else:
+        text, meta = unwrap(raw)
+    if argv[0] in ("new", "send") and not text:
         return out(False, code="no-text", error="the text comes on stdin, and it is empty")
     os.environ.setdefault("DISPLAY", ":1")
     with open(LOCK, "w") as lk:
@@ -658,7 +1066,9 @@ def main(argv):
         try:
             if argv[0] == "cancel":
                 return cancel(argv[1])
-            return new(text) if argv[0] == "new" else send(argv[1], text)
+            if argv[0] in ("model", "mode"):
+                return settings(argv[1], want)
+            return new(text, meta) if argv[0] == "new" else send(argv[1], text, meta)
         except Exception as e:                    # an answer, never a bare traceback: was it sent or not?
             if pressed:
                 return out(False, code="not-confirmed", error=f"a key was pressed, then the driver failed ({e!r}) — look at the app's screen")

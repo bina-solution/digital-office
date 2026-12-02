@@ -1,0 +1,28 @@
+# meet-zoom-desktop — Zoom's OWN Linux client, in the office, streamed to the console's «זום דסקטופ» tile (DGO-2364).
+#
+# The owner, 2026-11-24: «…כולל זום דסקטופ בלשכה עם כל הסטאנדארטים…». It is Zoom's program, signed in once as a person
+# of the office, not Zoom's engine: the office does not run Zoom, it gives Zoom's client a desk. The recordings of the
+# meetings this account hosts reach «פגישות» through the provider (app.py), not through this window.
+#
+# The base is the one apps/bina-claude's desktop pins (the same digest): one Selkies desktop image on a machine, not
+# a second download. Zoom's package is pinned by version AND by its sha256, read 2026-11-25 from
+# https://zoom.us/client/latest/zoom_amd64.deb → cdn.zoom.us/prod/7.2.5.6661 (304,618,854 bytes; installed 975 MB).
+# A new Zoom is a deliberate change of these two lines, never a silent «latest».
+FROM ghcr.io/linuxserver/baseimage-selkies:debiantrixie@sha256:51461db2f6c9ff821ba58773e989b8f83ce0a4fcaac7497649dd76c4e819e327
+
+ARG ZOOM_VERSION=7.2.5.6661
+ARG ZOOM_SHA256=5cd7b9f1e6dc7226a44193df23d0664790496e8267f26152b0cbbd5888025444
+
+# Hebrew that reads (Noto + culmus), the client's own dependencies by apt (the .deb names them), and nothing else.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl fonts-noto-core fonts-noto-color-emoji culmus \
+ && curl -fsSLo /tmp/zoom_amd64.deb "https://cdn.zoom.us/prod/${ZOOM_VERSION}/zoom_amd64.deb" \
+ && echo "${ZOOM_SHA256}  /tmp/zoom_amd64.deb" | sha256sum -c - \
+ && apt-get install -y --no-install-recommends /tmp/zoom_amd64.deb \
+ && rm -f /tmp/zoom_amd64.deb && rm -rf /var/lib/apt/lists/* \
+ && dpkg-query -W -f='${Version}\n' zoom | grep -qx "${ZOOM_VERSION}" \
+ && test -x /opt/zoom/zoom && command -v zoom
+
+# The desktop session opens Zoom, and opens it again when someone closes it: the tile always shows the client.
+COPY desktop/autostart /usr/local/bin/meet-zoom-desktop
+RUN chmod 755 /usr/local/bin/meet-zoom-desktop \
+ && printf '/usr/local/bin/meet-zoom-desktop\n' > /defaults/autostart

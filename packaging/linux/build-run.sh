@@ -53,7 +53,7 @@ say "staging control segment"
 # Do NOT re-render here. A release build must ship the configuration that was reviewed and tested,
 # not whatever a fresh compile produces at package time — and rendering has side effects (it
 # archives a generation). Fail loudly if the caller has not compiled.
-[ -f .generated/compose.yml ] || die "no .generated/compose.yml — run 'bbox reconcile' first"
+[ -f .generated/compose.yml ] || die "no .generated/compose.yml — run 'dgo reconcile' first"
 # stage-control.py copies the minimum runtime tree: compiled compose, every app.json +
 # docker-compose.yml + hooks, the compiler, and every relative bind-mount source DISCOVERED from
 # the compose files. Not source. The naive `tar -c apps platform-base` this replaced was 125 MB,

@@ -1,6 +1,6 @@
 # DGO Cloud — one Python service, the standard library only: nothing to fetch, nothing to pin but the base image.
 # The data (one SQLite file) lives in the volume at /data (app.json `data.volumes`).
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
 
 WORKDIR /app
 # every module, not a list of names: a list silently drops the next module someone adds

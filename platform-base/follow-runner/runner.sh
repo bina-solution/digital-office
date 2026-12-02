@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # runner.sh — the follow cycle for an office whose `bbox` runs inside containers (r030-205, DGO-1233).
 #
-# WHY. scripts/follow.sh keeps an office on DGO_FOLLOW from a HOST systemd timer, and `bbox run` installs that timer —
-# when it runs on the host. The HP is updated by its agent running `./bbox run` inside bina-ds, where there is no host
+# WHY. scripts/follow.sh keeps an office on DGO_FOLLOW from a HOST systemd timer, and `dgo run` installs that timer —
+# when it runs on the host. The HP is updated by its agent running `./dgo run` inside bina-ds, where there is no host
 # systemd, so it never got the timer (measured 2026-11-03). Everything a cycle needs is reachable from a container —
-# git on the checkout, `./bbox run` through the engine socket, `scripts/dc ps` — only the schedule was missing. This
+# git on the checkout, `./dgo run` through the engine socket, `scripts/dc ps` — only the schedule was missing. This
 # service is that schedule. On an office that has the host timer it is not enabled (platform.state.default.yaml).
 #
-# WHY A CYCLE OF ITS OWN. A cycle's `bbox run` may recreate this very service. A cycle running in here would die with
+# WHY A CYCLE OF ITS OWN. A cycle's `dgo run` may recreate this very service. A cycle running in here would die with
 # it, and the next one would roll its take back as unverified — on every take that changes this app, for ever. So each
 # cycle runs in a container of its own, `follow-cycle-<deployment>`, started from this service's own image with the
 # checkout and the engine socket, outside compose (nothing `up --remove-orphans` touches). This loop only starts one
@@ -67,11 +67,11 @@ start_cycle() {   # [heal]: `follow.sh heal`, the heal a cycle starts with and n
          -e GIT_CONFIG_KEY_1=credential.helper -e GIT_CONFIG_VALUE_1=store)
   fi
   # `com.docker.compose.service=` (empty): the image compose built carries this service's labels, and a container
-  # inherits them — so bbox would take the cycle for the `follow-runner` service itself and refuse the `up` it runs
-  # (scripts/lib.sh, bbox_self_service). The project label stays: autoheal reads it, and binaos.max-age, for a cycle
+  # inherits them — so dgo would take the cycle for the `follow-runner` service itself and refuse the `up` it runs
+  # (scripts/lib.sh, dgo_self_service). The project label stays: autoheal reads it, and binaos.max-age, for a cycle
   # that outlives `timeout`. 6 h is the host timer's TimeoutStartSec.
   if "${DOCKER}" run -d --name "${NAME}" --label binaos.follow-cycle=1 --label com.docker.compose.service= \
-       --label binaos.max-age=21600 ${who[@]+"${who[@]}"} --network "${FOLLOW_NETWORK:-traefik-network}" \
+       --label binaos.max-age=21600 ${who[@]+"${who[@]}"} --network "${FOLLOW_NETWORK:-${BBOX_SHARED_NETWORK:-traefik-network}}" \
        -v "${REPO}:${REPO}" -v "${SOCK_HOST}:/var/run/docker.sock" ${cred[@]+"${cred[@]}"} "${git[@]}" \
        -w "${REPO}" -e HOME=/tmp/follow-home -e REPO_ROOT="${REPO}" \
        -e BBOX_REPO_HOST="${REPO}" -e BBOX_DOCKER_SOCK=/var/run/docker.sock -e BBOX_HOST_DOCKER_SOCK="${SOCK_HOST}" \

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: line <data.json> [<out.pdf>] [--html] [--drive "/folder/"] — a client document (a quote, a service agreement, or both) in the business's one house style, made from data:  ./bbox my-docs line apps/my-docs/line/example.json
+#: line <data.json> [<out.pdf>] [--html] [--drive "/folder/"] — a client document (a quote, a service agreement, or both) in the business's one house style, made from data:  ./dgo my-docs line apps/my-docs/line/example.json
 # The code is apps/my-docs/line/line.py (its header is the whole contract, DGO-1454). It runs on THIS machine's python:
 # it renders with WeasyPrint when it is installed, else with a Chromium it finds, and says so when there is neither.
 set -uo pipefail

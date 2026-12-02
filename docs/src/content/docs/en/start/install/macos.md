@@ -1,6 +1,6 @@
 ---
 title: Install on macOS
-description: Bring an office up on a Mac — git clone and ./bbox run. The office sets up its own virtual machine with Docker 28, with no administrator rights and no Docker Desktop.
+description: Bring an office up on a Mac — git clone and ./dgo run. The office sets up its own virtual machine with Docker 28, with no administrator rights and no Docker Desktop.
 ---
 
 ## Why
@@ -34,41 +34,41 @@ Everything is created in the folder `~/.bbox/macos`, with no administrator right
 2. Bring the office up:
 
    ```bash
-   ./bbox run
+   ./dgo run
    ```
 
    On the first run `bbox` downloads a pinned, verified version of Lima, sets up the machine, and passes the command to it.
-   `./bbox install macos` and `./bbox engine start` set up only the engine. `./bbox run` sets up the engine and brings the office up.
+   `./dgo install macos` and `./dgo engine start` set up only the engine. `./dgo run` sets up the engine and brings the office up.
 
 3. No `.env` file? The first run creates one: random secrets, `DEPLOYMENT_NAME=local`, and the edge on port 8080.
    Then write the name of the business in it, `BUSINESS_NAME`.
 
 The office's addresses are `http://<app>.localhost:8080`. On macOS a process without privileges cannot open port 80.
 
-**If you wrote `.env` by hand:** every address the browser opens (`*_BASE_URL`, `AUTH_EXTERNAL_URL`) must include `:8080`. Without it every app behind the sign-in returns 404, and `bbox status` still shows everything green.
+**If you wrote `.env` by hand:** every address the browser opens (`*_BASE_URL`, `AUTH_EXTERNAL_URL`) must include `:8080`. Without it every app behind the sign-in returns 404, and `dgo status` still shows everything green.
 
 ## How to check it worked
 
 ```bash
-./bbox engine status
-./bbox status
+./dgo engine status
+./dgo status
 ```
 
 Measured on a Mac with 8 GB: the first warm run took about five minutes, and 33 of 33 services were healthy.
 
-![The output of ./bbox engine status in a Mac terminal](/shots/macos-engine-status.light.he.png)
+![The output of ./dgo engine status in a Mac terminal](/shots/macos-engine-status.light.he.png)
 
 ## The engine
 
 | Command | What it does |
 |---|---|
-| `./bbox engine start` | Starts the engine |
-| `./bbox engine stop` | Stops the engine |
-| `./bbox engine status` | The engine's state |
-| `./bbox engine shell` | A terminal inside the machine |
-| `./bbox engine doctor` | Checks the engine |
+| `./dgo engine start` | Starts the engine |
+| `./dgo engine stop` | Stops the engine |
+| `./dgo engine status` | The engine's state |
+| `./dgo engine shell` | A terminal inside the machine |
+| `./dgo engine doctor` | Checks the engine |
 
-Note: `./bbox engine shell` starts a stopped engine. Check `./bbox engine status` first.
+Note: `./dgo engine shell` starts a stopped engine. Check `./dgo engine status` first.
 
 ## Sleep and the lid
 

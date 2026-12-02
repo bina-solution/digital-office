@@ -4,9 +4,9 @@ are ready, then each app that is not — a broken manifest, an app failing on it
 condition that failed), or one the control plane holds because it waits on another. Given an app id,
 that one app's line instead.
 
-The apps recipe pipes into it — `./bbox app-management apps | python3
+The apps recipe pipes into it — `./dgo app-management apps | python3
 platform-base/app-management/operatives/apps.py`, `… apps.py <id>` for one app, or `/api/apps` through
-`./bbox remote <office> <alias> …`, whose first line (`HTTP <status>  GET <url>`) it skips and whose
+`./dgo remote <office> <alias> …`, whose first line (`HTTP <status>  GET <url>`) it skips and whose
 office it names. The list is every app with its conditions: read whole, the one that failed sits
 where a model's context cuts it. An answer that is not an app list — or one where the control plane
 could not see docker — is printed as it came and exits 1, so an office that did not answer, or was

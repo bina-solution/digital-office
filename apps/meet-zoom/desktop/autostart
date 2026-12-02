@@ -1,0 +1,11 @@
+#!/bin/bash
+# meet-zoom-desktop — what the desktop session starts (Dockerfile.desktop writes this path into /defaults/autostart).
+# Zoom's own client, opened again 3 s after anyone closes it, so the office's «זום דסקטופ» tile always shows Zoom.
+# Its sign-in and settings live in ${HOME}/.zoom (HOME is /config, the app's data folder data/meet-zoom/desktop):
+# a recreated container keeps them. Zoom's own words go to ${HOME}/.meet-zoom-desktop.log, never to the stream.
+[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || eval "$(dbus-launch --sh-syntax 2>/dev/null)"
+export QT_AUTO_SCREEN_SCALE_FACTOR=0
+while :; do
+  /usr/bin/zoom >>"${HOME}/.meet-zoom-desktop.log" 2>&1
+  sleep 3
+done

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: status — what the studio can do now: upstream's commit, node/ffmpeg, its store, and every engine with its state (each paid one off until the owner's OK):  ./dgo openmontage status [--json]
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+running "openmontage-${DN}" || { echo "[openmontage] not running — ./dgo apps enable openmontage" >&2; exit 3; }
+dcx exec -T openmontage python3 /opt/dgo/om.py status "$@"

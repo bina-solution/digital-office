@@ -80,7 +80,7 @@ jobs:
     permissions:
       contents: read
       actions: write   # scripts/ci/step-aside: whether a version's proof is waiting, and the cancel of this run
-    # 5 for the checkout + up to 45 that ops/prejob_waitfree.sh may hold the runner (memory, heat, a
+    # 5 for the checkout + up to 45 that apps/ci-runner/prejob.sh may hold the runner (memory, heat, a
     # fresh boot) — the same allowance the carrier and green jobs carry.
     timeout-minutes: 50
     outputs:
@@ -90,7 +90,7 @@ jobs:
       # The one file it runs, not the tree: the commit (for its message) and scripts/ci/gates-asked's blob,
       # sparse and blob-less, in a directory of its own — the gates job's full checkout of the workspace is
       # never turned sparse or partial by it.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 1
           filter: blob:none
@@ -164,9 +164,10 @@ jobs:
     timeout-minutes: 90
     outputs:
       forward_auth: ${{ steps.forward_auth.outputs.changed }}
+      native: ${{ steps.native.outputs.changed }}
     steps:
       # asked again HERE, when the runner takes this job: `decide` answered minutes or hours before (the header)
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/dgo-stable'
         with:
           fetch-depth: 1
@@ -181,7 +182,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .step-aside/scripts/ci/step-aside && rm -rf .step-aside
 
-      - uses: actions/checkout@v4
+      # the workspace is the runner's, shared by every job on it: one that checked out SPARSE there (android-screens on
+      # hp-dgo, non-cone) leaves core.sparseCheckout on, and the checkout below keeps it — batch 155's gates and
+      # carrier ran on a tree of two files («npm ci»: no package-lock.json). Off first, whatever ran before.
+      - name: The workspace is whole — no sparse checkout another job left in it
+        working-directory: ${{ runner.temp }}
+        run: |
+          ws="${GITHUB_WORKSPACE}"
+          [ -d "${ws}/.git" ] || exit 0
+          # off where git reads it, .git/config: on the runner's git 2.43 a `sparse-checkout disable` wrote its «false»
+          # to config.worktree, which this repository does not read (8b0fac796's run stayed sparse); then every file back
+          git -C "${ws}" config --local --unset-all core.sparseCheckout || true
+          git -C "${ws}" config --local --unset-all core.sparseCheckoutCone || true
+          rm -f "${ws}/.git/info/sparse-checkout" "${ws}/.git/config.worktree"
+          git -C "${ws}" read-tree -mu HEAD 2>/dev/null || true
+          if git -C "${ws}" ls-files -v 2>/dev/null | grep -q '^S'; then rm -f "${ws}/.git/index"; fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
@@ -198,21 +215,22 @@ jobs:
         run: |
           # the green an earlier job left in this workspace goes first: a fetch that fails must leave none, never an
           # older one (a revert to what that older green held would read as unchanged — the second reader)
-          git update-ref -d refs/remotes/origin/green/dgo-stable 2>/dev/null || true
+          # (git with the token in its environment runs no hook of the checkout's: a kept workspace's core.hooksPath)
+          git -c core.hooksPath=/dev/null update-ref -d refs/remotes/origin/green/dgo-stable 2>/dev/null || true
           GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${FETCH_TOKEN}" | base64 | tr -d '\n')" \
-            timeout 60 git fetch -q --depth=1 origin '+refs/green/dgo-stable:refs/remotes/origin/green/dgo-stable' \
+            timeout 60 git -c core.hooksPath=/dev/null fetch -q --depth=1 origin '+refs/green/dgo-stable:refs/remotes/origin/green/dgo-stable' \
             2>/dev/null || echo "refs/green/dgo-stable could not be fetched: every suite runs"
           # …and THIS job's green is named for the suites (scripts/ci/since_green.py reads DGO_LAST_GREEN, never the ref
           # alone): a job that fetched none, as ci-verify's G72 in the same workspace, measures from nothing and runs all
           echo "DGO_LAST_GREEN=$(git rev-parse -q --verify 'refs/remotes/origin/green/dgo-stable^{commit}' || true)" \
             >> "${GITHUB_ENV}"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
 
@@ -224,7 +242,10 @@ jobs:
           # batch 117's G72 then ran five browser tests with no browser to start (job 136597284196). What another job
           # left there that G72 reads as «run me» goes first: playwright. sim-build now installs into a venv of its own.
           python3 -m pip uninstall -y -q playwright 2>/dev/null || true
-          python3 -m pip install --quiet pyyaml
+          # …and what G72's tests import that ci-verify.yml used to install for them: the connections broker's and the
+          # vault keys' (flask, cryptography), the mail labels' (imapclient), the pytest suites'. ci-verify runs on no
+          # live branch since 2026-08-04, and G72 left those tests to it until DGO-2511.
+          python3 -m pip install --quiet pyyaml flask cryptography imapclient pytest
           npm ci --prefix apps/n8n/tooling --no-audit --no-fund
           python3 --version; node --version
 
@@ -261,13 +282,36 @@ jobs:
           # one at a time they were 996 of the job's 1,640 s (2026-11-19, DGO-2123). Two, as go-test's `-p 2`: the
           # Dell's full width ran it to 96 °C (DGO-1122).
           G72_JOBS: "2"
+          # what each passing test READ, recorded for G72's selector below (wci-204; ~4% of G72, lane-2's measure)
+          G72_TRACE_DIR: ${{ runner.temp }}/g72-trace
         run: |
           set -euo pipefail
           echo "gates at $(git rev-parse --short HEAD)"
+          rm -rf "${G72_TRACE_DIR}" && mkdir -p "${G72_TRACE_DIR}"
+          export G72_TRACE_ENV="$(python3 -V 2>&1)"
           GH_TOKEN="${STEP_ASIDE_TOKEN}" bash scripts/ci/step-aside --watch & watcher=$!
           unset STEP_ASIDE_TOKEN
           trap 'kill "${watcher}" 2>/dev/null || true' EXIT
-          NODE_BIN="$(command -v node)" bash scripts/ci/gates.sh --slow
+          NODE_BIN="$(command -v node)" bash scripts/ci/gates.sh --slow 2>&1 | tee "${RUNNER_TEMP}/slow-lane.log"
+
+      # G72'S SELECTOR IN SHADOW (DGO-2582, plans/ci-wheel.yaml wci-203; the owner's msg 2171): which of G72's tests
+      # `dgo ci py-affected` would have run for this push, measured from what each test read on the last green, and
+      # every red of the slow lane outside that selection — a miss. Beside the run of everything, which it does not
+      # change: nothing is skipped. After a red too (that is when a miss shows); never a reason for this job to fail.
+      - name: Go, for the selector in shadow
+        if: always() && (github.ref == 'refs/heads/dgo-stable' || github.event_name == 'workflow_dispatch')
+        continue-on-error: true
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.4'   # the carrier's
+          cache: false
+      - name: What G72 would run by what its tests read (dgo ci py-affected, in shadow — nothing is skipped)
+        if: always() && (github.ref == 'refs/heads/dgo-stable' || github.event_name == 'workflow_dispatch')
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          G72_TRACE_DIR: ${{ runner.temp }}/g72-trace
+        run: bash scripts/ci/g72-shadow.sh "${RUNNER_TEMP}/slow-lane.log"
 
       # the `go` job's question: did forward-auth change since the last green (fetched above)? With no green here, yes
       - id: forward_auth
@@ -280,6 +324,40 @@ jobs:
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
             echo "forward-auth changed since the last green (${green:-none here}): the go job tests it before green"
+          fi
+
+      # …and the native core's (v040-405, DGO-2511): its four modules whenever their Go code changed, or an original one of
+      # their twins is held to — the compiler, its schema, the console, app-management's routes, the bash the engine
+      # quotes — or a file the oracles read from the checkout: what the render oracle's trees copy (generatorTree: the
+      # office files, every manifest with its compose file and its agent's context, the vault's declaration and the
+      # documents it names, the herd's file, archify's diagrams, authentik's), what the writers' trees copy (bina-ui's
+      # icons and tokens), what the engine oracle runs and quotes (scripts/ci-env.sh, .env.ex, dgo.cmd,
+      # debian-install.sh, packaging/macos, two ai/context documents). Each was missing until the CI report of DGO-2582
+      # and its second reader read the tests against this list (2026-11-25): a batch changing only one of them reached
+      # green with no Go test run. Still open, and go-test on every dgo-stable push stays its backstop: the store oracle
+      # builds its index from every app's files (ci-wheel.yaml wci-101 records the inputs from the tests' own runs and
+      # holds them by a gate). A batch that changes none of them pays nothing; one that does waits for the oracles.
+      - id: native
+        name: Does the native core or what its twins copy change since the last green? (the go job's question)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dgo-stable'
+        run: |
+          green="$(git rev-parse -q --verify 'refs/remotes/origin/green/dgo-stable^{commit}' || true)"
+          # the documents the vault's declaration names (every `from:` of apps/obsidian/vault.yaml, as vault_test copies)
+          vault_docs="$(sed -nE 's/^[[:space:]]*-?[[:space:]]*from:[[:space:]]*["'\'']?([^"'\''# ]+).*/\1/p' \
+            apps/obsidian/vault.yaml 2>/dev/null || true)"
+          # shellcheck disable=SC2086  # the documents are paths without spaces, one pathspec each
+          if [ -n "${green}" ] && git diff --quiet "${green}" HEAD -- packaging/trust packaging/installer packaging/relsign \
+               packaging/dgo platform platform-base/console platform-base/app-management/app.py platform-base/authentik \
+               platform-base/bina-ui bbox bbox.cmd dgo dgo.cmd debian-install.sh .env.ex scripts/lib.sh scripts/ci-env.sh \
+               packaging/macos compose.yml 'platform.state*.yaml' instances apps/dgo-extend/identity.py \
+               apps/obsidian/vault.yaml apps/computers/herd.yaml apps/archify/diagrams \
+               context/dgo/healthy-baseline.md context/dgo/running-on-wsl.md ${vault_docs} \
+               ':(glob)apps/*/app.json' ':(glob)apps/*/docker-compose.yml' ':(glob)apps/*/AGENT.md' \
+               ':(glob)platform-base/*/app.json' ':(glob)platform-base/*/docker-compose.yml' ':(glob)platform-base/*/AGENT.md'; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "the native core or an original of its twins changed since the last green (${green:-none here}): the go job tests packaging/* before green"
           fi
 
       # only when this job passed: a red proof's next job is its re-ask alone, and the runs waiting then may go ahead of
@@ -312,7 +390,7 @@ jobs:
     timeout-minutes: 90
     steps:
       # asked again HERE, when the runner takes this job: the fast lane passed minutes or hours before
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/dgo-stable'
         with:
           fetch-depth: 1
@@ -327,7 +405,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .step-aside/scripts/ci/step-aside && rm -rf .step-aside
 
-      - uses: actions/checkout@v4
+      # the workspace is the runner's, shared by every job on it: one that checked out SPARSE there (android-screens on
+      # hp-dgo, non-cone) leaves core.sparseCheckout on, and the checkout below keeps it — batch 155's gates and
+      # carrier ran on a tree of two files («npm ci»: no package-lock.json). Off first, whatever ran before.
+      - name: The workspace is whole — no sparse checkout another job left in it
+        working-directory: ${{ runner.temp }}
+        run: |
+          ws="${GITHUB_WORKSPACE}"
+          [ -d "${ws}/.git" ] || exit 0
+          # off where git reads it, .git/config: on the runner's git 2.43 a `sparse-checkout disable` wrote its «false»
+          # to config.worktree, which this repository does not read (8b0fac796's run stayed sparse); then every file back
+          git -C "${ws}" config --local --unset-all core.sparseCheckout || true
+          git -C "${ws}" config --local --unset-all core.sparseCheckoutCone || true
+          rm -f "${ws}/.git/info/sparse-checkout" "${ws}/.git/config.worktree"
+          git -C "${ws}" read-tree -mu HEAD 2>/dev/null || true
+          if git -C "${ws}" ls-files -v 2>/dev/null | grep -q '^S'; then rm -f "${ws}/.git/index"; fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
@@ -344,21 +438,22 @@ jobs:
         run: |
           # the green an earlier job left in this workspace goes first: a fetch that fails must leave none, never an
           # older one (a revert to what that older green held would read as unchanged — the second reader)
-          git update-ref -d refs/remotes/origin/green/dgo-stable 2>/dev/null || true
+          # (git with the token in its environment runs no hook of the checkout's: a kept workspace's core.hooksPath)
+          git -c core.hooksPath=/dev/null update-ref -d refs/remotes/origin/green/dgo-stable 2>/dev/null || true
           GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${FETCH_TOKEN}" | base64 | tr -d '\n')" \
-            timeout 60 git fetch -q --depth=1 origin '+refs/green/dgo-stable:refs/remotes/origin/green/dgo-stable' \
+            timeout 60 git -c core.hooksPath=/dev/null fetch -q --depth=1 origin '+refs/green/dgo-stable:refs/remotes/origin/green/dgo-stable' \
             2>/dev/null || echo "refs/green/dgo-stable could not be fetched: every suite runs"
           # …and THIS job's green is named for the suites (scripts/ci/since_green.py reads DGO_LAST_GREEN, never the ref
           # alone): a job that fetched none, as ci-verify's G72 in the same workspace, measures from nothing and runs all
           echo "DGO_LAST_GREEN=$(git rev-parse -q --verify 'refs/remotes/origin/green/dgo-stable^{commit}' || true)" \
             >> "${GITHUB_ENV}"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
 
@@ -370,7 +465,10 @@ jobs:
           # batch 117's G72 then ran five browser tests with no browser to start (job 136597284196). What another job
           # left there that G72 reads as «run me» goes first: playwright. sim-build now installs into a venv of its own.
           python3 -m pip uninstall -y -q playwright 2>/dev/null || true
-          python3 -m pip install --quiet pyyaml
+          # …and what G72's tests import that ci-verify.yml used to install for them: the connections broker's and the
+          # vault keys' (flask, cryptography), the mail labels' (imapclient), the pytest suites'. ci-verify runs on no
+          # live branch since 2026-08-04, and G72 left those tests to it until DGO-2511.
+          python3 -m pip install --quiet pyyaml flask cryptography imapclient pytest
           npm ci --prefix apps/n8n/tooling --no-audit --no-fund
           python3 --version; node --version
 
@@ -400,12 +498,12 @@ jobs:
     permissions:
       contents: read
       actions: write   # scripts/ci/step-aside (decide's)
-    timeout-minutes: 60   # 15 for the job + up to 45 that ops/prejob_waitfree.sh may hold it (memory, heat, a fresh boot)
+    timeout-minutes: 60   # 15 for the job + up to 45 that apps/ci-runner/prejob.sh may hold it (memory, heat, a fresh boot)
     defaults:
       run:
         working-directory: apps/dgo-extend/carrier
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/dgo-stable'
         with:
           fetch-depth: 1
@@ -421,13 +519,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .step-aside/scripts/ci/step-aside && rm -rf .step-aside
 
-      - uses: actions/checkout@v4
+      # the workspace is the runner's, shared by every job on it: one that checked out SPARSE there (android-screens on
+      # hp-dgo, non-cone) leaves core.sparseCheckout on, and the checkout below keeps it — batch 155's gates and
+      # carrier ran on a tree of two files («npm ci»: no package-lock.json). Off first, whatever ran before.
+      - name: The workspace is whole — no sparse checkout another job left in it
+        working-directory: ${{ runner.temp }}
+        run: |
+          ws="${GITHUB_WORKSPACE}"
+          [ -d "${ws}/.git" ] || exit 0
+          # off where git reads it, .git/config: on the runner's git 2.43 a `sparse-checkout disable` wrote its «false»
+          # to config.worktree, which this repository does not read (8b0fac796's run stayed sparse); then every file back
+          git -C "${ws}" config --local --unset-all core.sparseCheckout || true
+          git -C "${ws}" config --local --unset-all core.sparseCheckoutCone || true
+          rm -f "${ws}/.git/info/sparse-checkout" "${ws}/.git/config.worktree"
+          git -C "${ws}" read-tree -mu HEAD 2>/dev/null || true
+          if git -C "${ws}" ls-files -v 2>/dev/null | grep -q '^S'; then rm -f "${ws}/.git/index"; fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.23'
+          go-version: '1.27.4'   # a supported Go (DGO-2520)
           cache: false
 
       - name: vet, gofmt and test — the carrier
@@ -437,6 +551,32 @@ jobs:
           unformatted="$(gofmt -l .)"
           if [ -n "${unformatted}" ]; then echo "::error::not gofmt-formatted: ${unformatted}"; gofmt -d .; exit 1; fi
           CGO_ENABLED=0 go test -count=1 -timeout 10m ./...
+
+      # THE PLANNER IN SHADOW (DGO-2582, plans/ci-wheel.yaml wci-203): which apps `dgo ci affected` would run for this
+      # push, measured from the last green — written beside the run of everything, which it does not change: nothing is
+      # skipped by it. A red of G72 outside its selection is a miss of the planner, read from these lines before any
+      # selection is trusted. Here because Go is set up already; never a reason for this job to fail.
+      - name: What only-what-changed would run (dgo ci affected, in shadow — nothing is skipped)
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: packaging/dgo
+        env:
+          FETCH_TOKEN: ${{ github.token }}
+        run: |
+          # the green an earlier job left in this workspace goes first: a fetch that fails measures from nothing. git with
+          # the token in its environment runs no hook of the checkout's (core.hooksPath a workspace kept: DGO-2582)
+          git -c core.hooksPath=/dev/null update-ref -d refs/remotes/origin/green/dgo-stable 2>/dev/null || true
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${FETCH_TOKEN}" | base64 | tr -d '\n')" \
+            timeout 60 git -c core.hooksPath=/dev/null fetch -q --depth=1 origin '+refs/green/dgo-stable:refs/remotes/origin/green/dgo-stable' \
+            2>/dev/null || echo "refs/green/dgo-stable could not be fetched: the planner measures from nothing"
+          unset FETCH_TOKEN   # before any of the repository's code runs (the build, the binary) — as the gates job does
+          green="$(git rev-parse -q --verify 'refs/remotes/origin/green/dgo-stable^{commit}' || true)"
+          CGO_ENABLED=0 go build -o "${RUNNER_TEMP}/dgo-shadow" .
+          "${RUNNER_TEMP}/dgo-shadow" ci affected --base "${green}"
+          echo "::group::the same, as CI reads it (--json)"
+          "${RUNNER_TEMP}/dgo-shadow" ci affected --base "${green}" --json
+          echo "::endgroup::"
 
       - name: The proof's next job goes next (scripts/ci/step-aside --clear)
         if: github.event_name == 'push' && github.ref == 'refs/heads/dgo-stable'
@@ -453,17 +593,19 @@ jobs:
   # packaging/* is the native compiler and the release tools, which no take runs: its verdict belongs to a release.
   go:
     needs: [decide, gates]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dgo-stable' && needs.decide.outputs.gates == 'true' && needs.gates.outputs.forward_auth == 'true'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dgo-stable' && needs.decide.outputs.gates == 'true' && (needs.gates.outputs.forward_auth == 'true' || needs.gates.outputs.native == 'true')
     runs-on: [self-hosted, portable]
     permissions:
       contents: read
       actions: write   # scripts/ci/step-aside --clear, its last step alone
-    timeout-minutes: 75   # its steps' limits (30) + up to 45 that ops/prejob_waitfree.sh may hold it
+    timeout-minutes: 95   # its steps' limits (50) + up to 45 that apps/ci-runner/prejob.sh may hold it
     steps:
       # in a directory of its own: the runner keeps one workspace for every job, and a sparse checkout there would
       # write a blob-less filter into its git config that every later job's fetch inherits (the second reader), as
-      # decide's .decide and re-ask's .re-ask are kept apart for the same reason
-      - uses: actions/checkout@v4
+      # decide's .decide and re-ask's .re-ask are kept apart for the same reason. forward-auth alone needs only its
+      # folder; the native core's oracles read the whole checkout (reconcile.py, every manifest, the console, bbox)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: needs.gates.outputs.native != 'true'
         timeout-minutes: 10
         with:
           sparse-checkout: |
@@ -471,12 +613,19 @@ jobs:
             scripts/ci
           path: .go
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: needs.gates.outputs.native == 'true'
+        timeout-minutes: 10
+        with:
+          path: .go
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         timeout-minutes: 5
         with:
-          go-version: '1.22'
-          cache: false   # a stdlib-only module, as go-test.yml's
+          go-version: '1.27.4'   # a supported Go (DGO-2520)
+          cache: false   # stdlib-only modules, as go-test.yml's
       - name: vet, gofmt and the tests of platform-base/forward-auth
+        if: needs.gates.outputs.forward_auth == 'true'
         working-directory: .go/platform-base/forward-auth
         timeout-minutes: 15
         run: |
@@ -485,6 +634,37 @@ jobs:
           unformatted="$(gofmt -l .)"
           if [ -n "${unformatted}" ]; then echo "::error::not gofmt-formatted: ${unformatted}"; exit 1; fi
           go test -count=1 -timeout 10m ./...
+
+      # the oracles' interpreter and packages, as go-test.yml pins them (CPython 3.12's exact answers; the console
+      # image's requirements.txt)
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: needs.gates.outputs.native == 'true'
+        timeout-minutes: 5
+        with:
+          python-version: '3.12'
+      - name: vet, gofmt and the tests of the native core (packaging/trust, installer, relsign, dgo)
+        if: needs.gates.outputs.native == 'true'
+        working-directory: .go
+        timeout-minutes: 30
+        env:
+          DGO_ORACLE_REQUIRED: "1"
+        run: |
+          set +e -uo pipefail
+          python3 -m pip install --quiet -r platform-base/console/requirements.txt || exit 1
+          red=()
+          for m in packaging/trust packaging/installer packaging/relsign packaging/dgo; do
+            echo "::group::${m}"
+            log="${RUNNER_TEMP}/native-${m//\//_}.log"
+            (cd "${m}" && go vet ./... && test -z "$(gofmt -l .)" && go test -p 2 -count=1 -timeout 20m -v ./...) 2>&1 \
+              | tee "${log}" | grep -E '^(ok|FAIL|---|panic)|::error'
+            [ "${PIPESTATUS[0]}" = 0 ] || red+=("${m}")
+            # an oracle that skipped proved nothing (go-test.yml's rule)
+            if grep -E -- '--- SKIP' "${log}" | grep -qiE 'python|pyyaml|flask' || grep -qE '_test\.go:[0-9]+: no python' "${log}"; then
+              red+=("${m}: an oracle skipped")
+            fi
+            echo "::endgroup::"
+          done
+          if [ "${#red[@]}" -gt 0 ]; then printf '::error::%s\n' "${red[@]}"; exit 1; fi
 
       # only when its tests passed, as decide's, the gates' and the carrier's: the branch jobs queued while it worked
       # would each take the runner before green, only to yield (27–67 s apiece — the second reader)
@@ -503,7 +683,7 @@ jobs:
   # does not descend from the ref is refused, so a late run of an older commit never moves it back (said). Any other
   # refusal fails THIS job, loudly — never the run: continue-on-error keeps the gates' own verdict, which is what
   # the offices that read the API take a commit on. The one job that writes.
-  # READY-MADE IMAGES (DGO-2123; the design: research_notes/CICD 2026-11/images.md). An office's take BUILDS what
+  # READY-MADE IMAGES (DGO-2123; the design: context/private/research/CICD 2026-11/images.md). An office's take BUILDS what
   # changed: vps1 built batch 98 for ~8 minutes at load 26 on its two cores, the HP broke its C: mount on a take. Here,
   # once the gates passed, every first-party image whose build context changed since the last green is built ONCE, on
   # this runner, and pushed by digest to the office's image store (apps/image-store, its origin); green then names the
@@ -518,13 +698,26 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/dgo-stable' && needs.decide.outputs.gates == 'true' && needs.decide.outputs.store == 'true'
     runs-on: [self-hosted, portable]
     continue-on-error: true
-    timeout-minutes: 120   # its steps' limits (70) + up to 45 that ops/prejob_waitfree.sh may hold it
+    timeout-minutes: 120   # its steps' limits (70) + up to 45 that apps/ci-runner/prejob.sh may hold it
     permissions:
       contents: read
     outputs:
       images: ${{ steps.push.outputs.images }}
     steps:
-      - uses: actions/checkout@v4
+      # the shared workspace, whole before the checkout (the gates job's first step says why)
+      - name: The workspace is whole — no sparse checkout another job left in it
+        working-directory: ${{ runner.temp }}
+        run: |
+          ws="${GITHUB_WORKSPACE}"
+          [ -d "${ws}/.git" ] || exit 0
+          # off where git reads it, .git/config: on the runner's git 2.43 a `sparse-checkout disable` wrote its «false»
+          # to config.worktree, which this repository does not read (8b0fac796's run stayed sparse); then every file back
+          git -C "${ws}" config --local --unset-all core.sparseCheckout || true
+          git -C "${ws}" config --local --unset-all core.sparseCheckoutCone || true
+          rm -f "${ws}/.git/info/sparse-checkout" "${ws}/.git/config.worktree"
+          git -C "${ws}" read-tree -mu HEAD 2>/dev/null || true
+          if git -C "${ws}" ls-files -v 2>/dev/null | grep -q '^S'; then rm -f "${ws}/.git/index"; fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         timeout-minutes: 10
         with:
           fetch-depth: 0
@@ -541,13 +734,13 @@ jobs:
           for r in green images; do
             GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
               GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${FETCH_TOKEN}" | base64 | tr -d '\n')" \
-              git fetch -q origin "+refs/${r}/dgo-stable:refs/remotes/origin/${r}/dgo-stable" 2>/dev/null \
+              git -c core.hooksPath=/dev/null fetch -q origin "+refs/${r}/dgo-stable:refs/remotes/origin/${r}/dgo-stable" 2>/dev/null \
               || echo "refs/${r}/dgo-stable: none yet"
           done
 
       # a BuildKit builder of the job's own, capped as office-images.yml's (the Dell froze under load on 11-01)
       - id: builder
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         continue-on-error: true
         timeout-minutes: 10
         with:
@@ -583,17 +776,35 @@ jobs:
     if: "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/dgo-stable' && needs.decide.outputs.gates == 'true' && needs.gates.result == 'success' && needs.carrier.result == 'success' && (needs.go.result == 'success' || needs.go.result == 'skipped')"
     runs-on: [self-hosted, portable]
     continue-on-error: true
-    timeout-minutes: 60   # 5 for the push + up to 45 that ops/prejob_waitfree.sh may hold it (as the carrier's)
+    timeout-minutes: 60   # 5 for the push + up to 45 that apps/ci-runner/prejob.sh may hold it (as the carrier's)
     permissions:
       contents: write
     steps:
       # each step bounded on its own: a step past its limit FAILS (which continue-on-error covers), where the job's own
       # limit would CANCEL the run and leave the gates' verdict unread
-      - uses: actions/checkout@v4
+      # the shared workspace, whole before the checkout (the gates job's first step says why)
+      - name: The workspace is whole — no sparse checkout another job left in it
+        working-directory: ${{ runner.temp }}
+        run: |
+          ws="${GITHUB_WORKSPACE}"
+          [ -d "${ws}/.git" ] || exit 0
+          # off where git reads it, .git/config: on the runner's git 2.43 a `sparse-checkout disable` wrote its «false»
+          # to config.worktree, which this repository does not read (8b0fac796's run stayed sparse); then every file back
+          git -C "${ws}" config --local --unset-all core.sparseCheckout || true
+          git -C "${ws}" config --local --unset-all core.sparseCheckoutCone || true
+          rm -f "${ws}/.git/info/sparse-checkout" "${ws}/.git/config.worktree"
+          git -C "${ws}" read-tree -mu HEAD 2>/dev/null || true
+          if git -C "${ws}" ls-files -v 2>/dev/null | grep -q '^S'; then rm -f "${ws}/.git/index"; fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         timeout-minutes: 10
         with:
           fetch-depth: 0
-          persist-credentials: true   # the push below authenticates with this job's own token
+          persist-credentials: true   # the push below authenticates with the token the checkout keeps
+          # GREEN_PUSH_TOKEN, where the repository has it: a token with Workflows write. GitHub refuses this job's own
+          # token any ref update that crosses a change to .github/workflows/ («without `workflows` permission»), so a
+          # proved batch that changes a workflow could not be recorded green (batch 182, 2026-11-30, run 46412899520).
+          # Without the secret, the job's own token, as before.
+          token: ${{ secrets.GREEN_PUSH_TOKEN || github.token }}
 
       # the digests this proof's images job named, BEFORE refs/green moves: an office that sees the green finds them.
       # A commit of one file, images.json, on top of the last one: the ref only moves forward, as refs/green — and
@@ -635,6 +846,9 @@ jobs:
             echo "::notice::refs/green/dgo-stable already holds a newer green commit; ${GITHUB_SHA} is not moved over it"
           else
             printf '%s\n' "${out}"
+            if grep -q 'without `workflows` permission' <<<"${out}"; then
+              echo "::error::refs/green/dgo-stable could not be moved to ${GITHUB_SHA}: it crosses a change to .github/workflows/, which only a token with Workflows write may push — save one as the repository secret GREEN_PUSH_TOKEN"
+            fi
             echo "::error::refs/green/dgo-stable could not be moved to ${GITHUB_SHA}: an office that reads it would stay behind"
             exit 1
           fi
@@ -651,11 +865,11 @@ jobs:
     if: "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/dgo-stable' && needs.decide.outputs.store == 'true' && needs.green.result == 'success'"
     runs-on: [self-hosted, portable]
     continue-on-error: true
-    timeout-minutes: 70   # its steps' limits (25) + up to 45 that ops/prejob_waitfree.sh may hold it
+    timeout-minutes: 70   # its steps' limits (25) + up to 45 that apps/ci-runner/prejob.sh may hold it
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         timeout-minutes: 5
         with:
           fetch-depth: 1
@@ -692,7 +906,7 @@ jobs:
     if: always() && github.ref == 'refs/heads/dgo-stable'
     runs-on: [self-hosted, portable]
     continue-on-error: true
-    # 5 for the job + up to 45 that ops/prejob_waitfree.sh may hold it, as every job here: at 5, a hold of more than
+    # 5 for the job + up to 45 that apps/ci-runner/prejob.sh may hold it, as every job here: at 5, a hold of more than
     # 5 minutes after the hot gates job would time it out (none did in 2026-11-13…20, the longest was 2 s), and since
     # the line's own go-test and APK build step aside too (DGO-2123) that would leave them until the next push to
     # dgo-stable (the second reader)
@@ -702,7 +916,7 @@ jobs:
       checks: read      # read step-aside's notice on a job (its check run's annotations)
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 1
           filter: blob:none

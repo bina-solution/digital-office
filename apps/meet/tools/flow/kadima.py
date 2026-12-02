@@ -13,7 +13,7 @@ The owner says «קדימה <word>» after a meeting. Two things follow, and thi
    - with --live: its domains on the office, the apex's 301 to www, the app answering (a sign-in redirect elsewhere
      is a finding), its mail (MX on the office, SPF, DMARC, a published DKIM key), and its site with the house line,
      links back, the office's logo in a tag and a link to the app.
-   Points only a person can give (status `owner`) are listed apart with their item, never as findings.
+   Points carried by an item of their own (status `owner`) are listed apart with that item, never as findings.
    It ends with the «כניסה» block: how a person gets in. The owner's report opens with it.
 
 Every item here is a direction the owner had to give by hand on 2026-11-11/12 («קדימה exx», issues/ of DGO-1847).
@@ -38,7 +38,7 @@ STOP = {"פגישת", "פגישה", "הפגישה", "פגישות", "meeting", "
 STATUSES = {
     "done": "where",      # met — where in the code or the office
     "later": "why",       # the meeting itself put it later, or a later stage of the spec
-    "owner": "item",      # only a person can give it — its item, labelled בעלים
+    "owner": "item",      # carried by an item of its own — an ordinary open item, no label
     "partial": "gap",     # some of it — a finding until done
     "missing": "gap",     # asked for, not there — a finding
 }
@@ -475,7 +475,7 @@ def _print_check(r):
     for line in r["findings"]:
         print(f"  ✗ {line}")
     for line in r.get("owner") or []:
-        print(f"  בעלים {line}")
+        print(f"  פריט {line}")
     print()
     print(r["way_in"])
 
@@ -504,7 +504,7 @@ def main(argv):
                 return 2
         best, others = resolve(args, parse_rows(text))
         if not best:
-            print(f"no meeting matches {' '.join(args)!r} — «קדימה» is then the release line (ai/context/kadima.md)")
+            print(f"no meeting matches {' '.join(args)!r} — «קדימה» is then the release line (context/private/docs/kadima.md)")
             return 1
         print(f"room: {best['room']}")
         for k in ("started", "title", "state", "page"):
@@ -610,8 +610,8 @@ def self_test():
                "domains": "x", "mail": None, "site": [], "requirements": req}
         eq("odd shapes are findings, not crashes", any("view_as" in x for x in check_static(odd, {})), True)
 
-    good = {"domains": {"office_ip": "93.184.216.7", "app": "app.x.co", "site": "www.x.co", "apex": "x.co"},
-            "mail": {"mailbox": "person83@example.com", "dkim_selector": "mail"},
+    good = {"domains": {"office_ip": "93.184.216.3", "app": "app.x.co", "site": "www.x.co", "apex": "x.co"},
+            "mail": {"mailbox": "person42@example.com", "dkim_selector": "mail"},
             "site": {"house_line": "מבית הלשכה הדיגיטלית", "backlinks": ["https://bina.example", "digital-office.co.il"],
                      "logo": "office-mark"}}
     page = ('<a href="https://app.x.co/">app</a> מבית הלשכה הדיגיטלית <img src="office-mark.svg" alt="">'
@@ -636,11 +636,11 @@ def self_test():
             return 404, "", ""
         return get
 
-    full = {("app.x.co", "A"): ["93.184.216.7"], ("www.x.co", "A"): ["93.184.216.7"], ("x.co", "A"): ["93.184.216.7"],
-            ("x.co", "MX"): ["10 mail.x.co."], ("mail.x.co", "A"): ["93.184.216.7"], ("x.co", "TXT"): ['"v=spf1 a mx -all"'],
+    full = {("app.x.co", "A"): ["93.184.216.3"], ("www.x.co", "A"): ["93.184.216.3"], ("x.co", "A"): ["93.184.216.3"],
+            ("x.co", "MX"): ["10 mail.x.co."], ("mail.x.co", "A"): ["93.184.216.3"], ("x.co", "TXT"): ['"v=spf1 a mx -all"'],
             ("_dmarc.x.co", "TXT"): ['"v=DMARC1; p=quarantine"'], ("mail._domainkey.x.co", "TXT"): [key]}
     eq("live: all standing", check_live(good, fake(full)), [])
-    parked = {**full, ("x.co", "A"): ["93.184.216.14"]}
+    parked = {**full, ("x.co", "A"): ["93.184.216.8"]}
     eq("live: a parked apex", len(check_live(good, fake(parked))), 1)
     eq("live: no 301", any("301s" in x for x in check_live(good, fake(full, apex_loc=""))), True)
     eq("live: a sign-in elsewhere is not the app", any("door" in x for x in check_live(

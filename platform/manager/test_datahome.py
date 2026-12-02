@@ -14,6 +14,7 @@ The copy itself — tar, compare, health, the app's own state — is proven agai
 (the item's notes, DGO-2019), not here.
 """
 import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -452,7 +453,7 @@ def test_every_moving_store_is_read_before_any_move_stops_its_app():
     Engine(vols=["office_a", "office_b"], full=["office_a", "office_b"]).install()
     real = (dh.fs_type, dh.move, dh.state_probe, dh.services_of, dh.size_of, dh.windows_drive_free, dh.users_of,
             dh.helper, dh.manifest, dh.write_ledger, dh.healthy, dh.SPARE, dh.sh, dh.containers_of,
-            dh.container_running)
+            dh.container_running, dh.folder_free)
     running, seen, led, runs = [True], [], [], set()
 
     def move(st):
@@ -475,6 +476,7 @@ def test_every_moving_store_is_read_before_any_move_stops_its_app():
         # after, and in the run's record
         dh.move, dh.SPARE = real[1], 0                    # no room asked: the test never depends on the disk
         dh.size_of, dh.windows_drive_free = (lambda v: 0), (lambda: None)
+        dh.folder_free = lambda: 1 << 50                  # …nor on the runner's own: move() keeps office_floor() too
         dh.helper, dh.sh = (lambda *a, **k: None), (lambda args, **k: Done())
         dh.manifest = lambda s, h=False: "./x|f|644|0|0|1|1|ab"
         dh.write_ledger = lambda st, rec: led.append(rec)
@@ -508,7 +510,7 @@ def test_every_moving_store_is_read_before_any_move_stops_its_app():
     finally:
         (dh.fs_type, dh.move, dh.state_probe, dh.services_of, dh.size_of, dh.windows_drive_free, dh.users_of,
          dh.helper, dh.manifest, dh.write_ledger, dh.healthy, dh.SPARE, dh.sh, dh.containers_of,
-         dh.container_running) = real
+         dh.container_running, dh.folder_free) = real
 
 
 def test_a_folder_with_nothing_from_the_image_is_an_empty_volume():
@@ -1063,10 +1065,11 @@ def test_a_move_keeps_and_compares_the_extended_attributes():
     dh.os.environ["COMPOSE_PROJECT_NAME"] = "office"
     st = dh.stores_of("app", apps["app"])[0]
     real = (dh.size_of, dh.windows_drive_free, dh.users_of, dh.helper, dh.pyhelper, dh.xattrs_of, dh.manifest,
-            dh.state_probe, dh.write_ledger, dh.SPARE)
+            dh.state_probe, dh.write_ledger, dh.SPARE, dh.folder_free)
     copied, led = [], []
     try:
         dh.size_of, dh.windows_drive_free, dh.users_of, dh.SPARE = (lambda v: 0), (lambda: None), (lambda v, **k: []), 0
+        dh.folder_free = lambda: 1 << 50                  # the runner's own disk is never asked (office_floor())
         dh.helper = lambda *a, **k: None
         dh.manifest = lambda s, h=False: "./x|f|644|0|0|1|1|ab"
         dh.state_probe = lambda s: {}
@@ -1101,7 +1104,96 @@ def test_a_move_keeps_and_compares_the_extended_attributes():
             dh.sh = real_sh
     finally:
         (dh.size_of, dh.windows_drive_free, dh.users_of, dh.helper, dh.pyhelper, dh.xattrs_of, dh.manifest,
-         dh.state_probe, dh.write_ledger, dh.SPARE) = real
+         dh.state_probe, dh.write_ledger, dh.SPARE, dh.folder_free) = real
+
+
+def _waiting_tree():
+    """An office whose one app waits on its volume, `waits` (no engine) run once: its wait file written."""
+    d, apps = _tree()
+    dh.os.environ["COMPOSE_PROJECT_NAME"] = "office"
+    (d / "apps" / "app" / "app.json").write_text(json.dumps({k: v for k, v in apps["app"].items() if k != "_dir"}),
+                                                 encoding="utf-8")
+    (d / ".generated").mkdir()
+    (d / ".generated" / "compose.yml").write_text("include:\n  - apps/app/docker-compose.yml\n", encoding="utf-8")
+    assert dh.waits() == 0
+    w = d / "data" / ".moves" / "wait"
+    assert (w / "app.yml").is_file()
+    return d, w
+
+
+def test_an_unchanged_wait_file_needs_no_write():
+    """DGO-2623: on the Dell data/.moves/wait/ is root's (the follow's containers wrote it) and every compose command
+    of the office's user runs `waits` — a run that changes nothing writes nothing: no tmp, no replace."""
+    real = dh.fs_type
+    dh.fs_type = lambda p: "ext4"
+    try:
+        d, w = _waiting_tree()
+        before = {p.name: (p.stat().st_ino, p.read_bytes()) for p in w.iterdir()}
+        w.chmod(0o555)                                        # not the user's to write, as on the Dell
+        try:
+            assert dh.waits() == 0
+        finally:
+            w.chmod(0o755)
+        assert {p.name: (p.stat().st_ino, p.read_bytes()) for p in w.iterdir()} == before
+    finally:
+        dh.fs_type = real
+
+
+def test_a_changed_wait_file_in_a_read_only_folder_still_fails():
+    """A write `waits` needs and cannot make fails as before (compose_args refuses compose), and leaves no .tmp."""
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        return   # root writes into a 555 folder: the case cannot be made there (the proof's runner, run 46139142527)
+    real = dh.fs_type
+    dh.fs_type = lambda p: "ext4"
+    try:
+        d, w = _waiting_tree()
+        stale = (w / "app.yml").read_text(encoding="utf-8").replace("office_app_data", "office_app_data_old")
+        (w / "app.yml").write_text(stale, encoding="utf-8")
+        w.chmod(0o555)
+        try:
+            dh.waits()
+            raise AssertionError("a needed write that cannot be made must fail")
+        except PermissionError:
+            pass
+        finally:
+            w.chmod(0o755)
+        assert (w / "app.yml").read_text(encoding="utf-8") == stale
+        assert sorted(p.name for p in w.iterdir()) == ["app.yml"]
+    finally:
+        dh.fs_type = real
+
+
+def test_a_failed_write_leaves_no_tmp():
+    """The tmp was made and the replace failed (the HP's data/.moves/wait/ holds such strays): it is taken away, and
+    the write's own error is the one raised."""
+    real, real_replace = dh.fs_type, dh.os.replace
+    dh.fs_type = lambda p: "ext4"
+    try:
+        d, w = _waiting_tree()
+        (w / "app.yml").write_text("services: {}\n", encoding="utf-8")     # a change `waits` must write
+
+        def no_room(src, dst):
+            raise OSError(28, "No space left on device")
+        dh.os.replace = no_room
+        try:
+            dh.waits()
+            raise AssertionError("a failed write must raise")
+        except OSError as e:
+            assert e.errno == 28, e
+        finally:
+            dh.os.replace = real_replace
+        assert sorted(p.name for p in w.iterdir()) == ["app.yml"]
+        # the same for the ledger, and for a replace the filesystem itself refuses (a folder where the file goes)
+        st = {"app": "app", "rel": "data/app"}
+        dh.ledger_path(st).mkdir(parents=True)
+        try:
+            dh.write_ledger(st, {"seeded_at": "t"})
+            raise AssertionError("a replace onto a folder must fail")
+        except OSError:
+            pass
+        assert not list(dh.ledger_path(st).parent.glob("*.tmp"))
+    finally:
+        dh.fs_type, dh.os.replace = real, real_replace
 
 
 def test_ledger_names():

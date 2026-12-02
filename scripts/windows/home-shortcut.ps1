@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    home-shortcut.ps1 - the office's folder on the Desktop after `bbox home move` (DGO-2019).
+    home-shortcut.ps1 - the office's folder on the Desktop after `dgo home move` (DGO-2019).
 
 .DESCRIPTION
     The move puts the DGO folder on WSL's own disk, which Windows reaches as \\wsl.localhost\<distro>\home\...

@@ -1,0 +1,166 @@
+{
+  "id": "meet-zoom",
+  "title": {
+    "he": "זום",
+    "en": "Zoom"
+  },
+  "layer": 3,
+  "people": "admins",
+  "kind": "service",
+  "page": "services",
+  "version": "0.1.0",
+  "summary": {
+    "he": "ספק הפגישות Zoom — כל פגישת Zoom מוקלטת של החשבון נכנסת ל«פגישות» של הלשכה: ההקלטה, התמלול והמשימה, כמו כל פגישה אחרת",
+    "en": "The Zoom meeting provider — every recorded Zoom meeting of the account enters the office's own meetings: the recording, the transcript and the work item, as any other meeting"
+  },
+  "capabilities": [
+    {
+      "name": "meet-zoom",
+      "type": "service",
+      "interface": "meeting-provider.v1",
+      "endpoint": "http://meet-zoom:8992",
+      "contract": "platform-service.v1",
+      "required_ops": [
+        "health",
+        "listMeetings",
+        "listRecordings",
+        "sync",
+        "outbox",
+        "file",
+        "taken",
+        "refused"
+      ],
+      "optional_ops": []
+    }
+  ],
+  "use": [
+    {
+      "capability": "recordings",
+      "strength": "requires",
+      "after": false
+    },
+    {
+      "capability": "secrets",
+      "strength": "requires",
+      "after": true
+    },
+    {
+      "capability": "kv",
+      "strength": "wants",
+      "after": false,
+      "dependency": "weak"
+    }
+  ],
+  "connections": [
+    {
+      "id": "meet-zoom-s2s",
+      "required": false
+    }
+  ],
+  "compose": "docker-compose.yml",
+  "routing": [
+    {
+      "host": "meet-zoom",
+      "port": 8992,
+      "auth": "sso",
+      "module": {
+        "group": "תקשורת",
+        "icon": "monitor",
+        "embed": true,
+        "alias": "meet-zoom",
+        "id": "meet-zoom",
+        "name": "זום",
+        "desc": "פגישות Zoom של החשבון, וכניסתן ל«פגישות» של הלשכה",
+        "order": 37,
+        "service": "meet-zoom",
+        "url_env": "MEET_ZOOM_URL",
+        "url": "http://meet-zoom:8992"
+      },
+      "sso": {
+        "slug": "meet-zoom",
+        "display_name": "Zoom",
+        "default_host": "meet-zoom.localhost",
+        "base_url_env": "MEET_ZOOM_BASE_URL",
+        "local_twin": true
+      }
+    },
+    {
+      "host": "meet-zoom-desktop",
+      "port": 3000,
+      "service": "meet-zoom-desktop",
+      "name": "meet-zoom-desktop",
+      "auth": "sso",
+      "emit_labels": true,
+      "on_demand": {
+        "idle": "2h"
+      },
+      "module": {
+        "group": "תקשורת",
+        "icon": "monitor",
+        "embed": true,
+        "external": true,
+        "alias": "zoom-desktop",
+        "id": "zoom-desktop",
+        "name": "זום דסקטופ",
+        "desc": "תוכנת Zoom עצמה, בלשכה — להיכנס לפגישה, לארח ולהקליט",
+        "order": 38,
+        "url": "http://meet-zoom-desktop:3000",
+        "url_env": "MEET_ZOOM_DESKTOP_URL"
+      },
+      "sso": {
+        "slug": "meet-zoom-desktop",
+        "display_name": "Zoom Desktop",
+        "default_host": "meet-zoom-desktop.localhost",
+        "base_url_env": "MEET_ZOOM_DESKTOP_BASE_URL",
+        "local_twin": true
+      }
+    }
+  ],
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://meet-zoom:8992/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "paths": ["data/meet-zoom/state", "data/meet-zoom/desktop"],
+    "on_uninstall": "keep",
+    "note": "data/meet-zoom/state holds the ledger (ledger.json: every Zoom recording this office has seen, by Zoom's own id, and where it stands) and, only between a fetch and «פגישות» taking it, the recording's files (outbox/<id>/). Once «פגישות» holds a meeting our copy is removed: the office's record of the meeting is «פגישות»' own. Losing the ledger loses nothing that cannot be read again from Zoom — a meeting «פגישות» already holds is answered «already» by its door, never imported twice. data/meet-zoom/desktop is the home of Zoom's own client (meet-zoom-desktop): the person's sign-in (.zoom) and its settings — keep it, or Zoom asks for the sign-in again."
+  },
+  "resources": {
+    "cpus": "1.25",
+    "memory": "1792M"
+  },
+  "observability": {
+    "sentry_platform": "python"
+  },
+  "agent": {
+    "context": "AGENT.md",
+    "order": 61
+  },
+  "contributes": {
+    "connection_providers": [
+      {
+        "id": "meet-zoom-s2s",
+        "title": "Zoom Server-to-Server OAuth app — the office reads the account's cloud recordings with this",
+        "title_he": "אפליקציית Server-to-Server של Zoom — בזה הלשכה קוראת את ההקלטות שבענן של החשבון",
+        "kind": "password",
+        "env": "ZOOM_CLIENT_SECRET",
+        "envs_extra": [
+          "ZOOM_ACCOUNT_ID",
+          "ZOOM_CLIENT_ID",
+          "ZOOM_USER"
+        ],
+        "probe": {
+          "type": "present"
+        },
+        "optional": true,
+        "group": "תקשורת",
+        "now": "In the Zoom account, an admin opens marketplace.zoom.us → Develop → Build App → Server-to-Server OAuth, names it, adds the scope cloud_recording:read:list_user_recordings:admin (and cloud_recording:read:list_recording_files:admin), and ACTIVATES it. Its page shows three values: Account ID, Client ID, Client Secret. Type them ONCE, here, with ZOOM_USER = the e-mail of the Zoom user whose recorded meetings the office takes (the host). Nothing else is typed anywhere: the app leases the row when a round begins (every MEET_ZOOM_POLL_SECONDS, or `dgo meet-zoom sync`), keeps the values only for that round, and never prints, returns or publishes them. It reads; it never deletes or changes anything at Zoom. Only meetings this user HOSTED and recorded to the cloud are in the account — a meeting the other side hosted is not.",
+        "wizard": "fill Account ID + Client ID + Client Secret of the Zoom Server-to-Server app and the host's e-mail once; then: dgo meet-zoom status"
+      }
+    ]
+  }
+}

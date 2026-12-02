@@ -26,10 +26,10 @@ const fnOf = (name) => {
 const constOf = (name) => (src.match(new RegExp(`^const ${name} = .*;$`, "m")) || [""])[0];
 // what buildBottomNav reads, from the same file — no stand-in: if any is gone, the console's boot throws, and so must this
 const parts = {
-  BOTTOM_PICKS: constOf("BOTTOM_PICKS"), GROUPS: constOf("GROUPS"), GROUP_HUE: constOf("GROUP_HUE"),
+  BOTTOM_PICKS: constOf("BOTTOM_PICKS"), CENTER_GO: constOf("CENTER_GO"), GROUPS: constOf("GROUPS"), GROUP_HUE: constOf("GROUP_HUE"),
   GROUP_WAS: constOf("GROUP_WAS"), groupOf: fnOf("groupOf"), kindOf: constOf("kindOf"), ownHerd: constOf("ownHerd"),
   remoteInfo: fnOf("remoteInfo"), rather: fnOf("rather"), homeModel: fnOf("homeModel"), homeTiles: constOf("homeTiles"),
-  buildBottomNav: fnOf("buildBottomNav"),
+  paletteMods: constOf("paletteMods"), buildBottomNav: fnOf("buildBottomNav"),
 };
 const missing = Object.keys(parts).filter((k) => !parts[k]);
 if (missing.length) {
@@ -111,12 +111,32 @@ check("another business's apps are its office's, never the home's kinds",
   [kinds(model([T("t-files", { alias: "t-files" }), T("t-shop.client", { alias: "t-shop", remote: { office: "client" } })])),
    offices(model([T("t-shop.client", { alias: "t-shop", remote: { office: "client", label: "c", ok: false } }), H("t-files", "hp")]))],
   [[["t-files", 1]], [["client", false, 1, true], ["hp", true, 1, false]]]);
+// The screen search lists what the home lists (msg 918, «גם פה»): one row per kind, then another business's apps
+const rows = (MODULES) => shipped(MODULES, "() => paletteMods()").map((m) => m.id);
+check("the screen search: one row per kind, the copy the home opens, then another business's apps",
+  rows([H("t-files", "hp"), T("t-files", { alias: "t-files" }), T("t-guard", { alias: "t-guard" }), H("t-guard", "hp"),
+        T("t-shop.client", { alias: "t-shop", remote: { office: "client" } })]),
+  ["t-files", "t-guard", "t-shop.client"]);
 const empty = build([T("t-a"), T("t-b")]);
 check("no app declares it: the bar is «בית» and «פתוחים», and no «עוד»",
   [empty.children.length, empty.children.map((c) => c.dataset.id)], [2, ["", undefined]]);
 const full = build(["a", "b", "c", "d", "e"].map((id) => T(`t-${id}`, { tab: true })));
 check("five at most, «בית» first", [full.children.length, full.children[0].dataset.id, full.children[0].href], [5, "", "#/"]);
 check("the bar is the page's main navigation, by name", [full.tag, full.attrs["aria-label"]], ["nav", "ניווט ראשי"]);
+// THE CENTRE (DGO-1892, msg 1009): the one app that asks for it stands raised in the middle and opens its `go` route;
+// it takes one of the three places, so the bar stays five.
+const ids = (bar) => bar.children.map((c) => c.dataset.id);
+const mid = build([T("t-a", { tab: true }), T("t-b", { tab: true }), T("t-rec", { tab: "center" }), T("t-c", { tab: true })]);
+check("an app that asks for the centre stands third of five, between two apps, and opens its `go` route",
+  [ids(mid), mid.children[2].cls.includes("bn-center"), mid.children[2].href], [["", "t-a", "t-rec", "t-b", undefined], true, "#/m/t-rec/go"]);
+check("…with one app beside it, it still follows that app",
+  ids(build([T("t-a", { tab: true }), T("t-rec", { tab: "center" })])), ["", "t-a", "t-rec", undefined]);
+check("…with no app beside it, it stands between «בית» and «פתוחים»",
+  ids(build([T("t-rec", { tab: "center" })])), ["", "t-rec", undefined]);
+check("two apps ask for the centre: the first in the home's order has it, the other gets no place at all",
+  ids(build([T("t-rec", { tab: "center" }), T("t-cam", { tab: "center" }), T("t-a", { tab: true })])), ["", "t-a", "t-rec", undefined]);
+check("no centre: the three apps are as they were, none raised",
+  build(["a", "b", "c"].map((id) => T(`t-${id}`, { tab: true }))).children.filter((c) => c.cls.includes("bn-center")).length, 0);
 
 console.log(`test_bottom_nav: ${bad ? bad + " FAILED" : "ok"}`);
 process.exit(bad ? 1 : 0);

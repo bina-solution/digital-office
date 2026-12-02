@@ -17,7 +17,7 @@ The file `platform.state.yaml` says which apps are on.
 The office's compiler reads both and builds what runs from them, in the `.generated/` folder.
 Nothing is wired by hand.
 
-The goal: `git clone` followed by `./bbox run` brings up a whole office from the `.env` settings file.
+The goal: `git clone` followed by `./dgo run` brings up a whole office from the `.env` settings file.
 
 ![One computer: the declarations, the compiler, the .generated folder and the engine, and above them the centre with the tiles](/diagrams/office-on-one-computer.svg)
 
@@ -32,11 +32,11 @@ The office is built in layers, and the folder is the layer:
 
 ![A demo office's centre: the grid of apps](TODO-shot: the centre (console), the grid of apps; desktop 1440x900, light theme)
 
-Every app opens in four ways: a screen in the centre, a command `./bbox <app> <verb>`, an HTTP API, and an event stream.
+Every app opens in four ways: a screen in the centre, a command `./dgo <app> <verb>`, an HTTP API, and an event stream.
 
 ## What this makes possible
 
-- Turn an app on and off with one command: `bbox apps enable <app>` or `bbox apps disable <app>`. The data is always kept.
+- Turn an app on and off with one command: `dgo apps enable <app>` or `dgo apps disable <app>`. The data is always kept.
 - One sign-in for every app.
 - An office agent that learns every app you turned on from its brief.
 - Link an office to another office on another computer, so that it opens the other's apps.

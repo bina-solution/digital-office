@@ -10,3 +10,7 @@ httpx==0.28.1
 # The GitHub App credential is an RS256 JWT signed with the installation's private key — that is the
 # only part of the auth surface the stdlib cannot do. `[crypto]` pulls the cryptography backend.
 PyJWT[crypto]==2.10.1
+# A repository's Actions secret is accepted by GitHub only sealed to the repository's own public key: libsodium's
+# sealed box (Curve25519 + XSalsa20-Poly1305), which neither the stdlib nor `cryptography` offers (`setRepoSecret`,
+# C12). The wheel carries libsodium itself; it needs cffi>=2.0, which `cryptography` already brings.
+PyNaCl==1.6.2

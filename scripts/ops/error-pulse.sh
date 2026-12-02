@@ -4,7 +4,7 @@
 # Cheap, repeatable n8n error/crash monitor. Read-only (no restarts, no rebuilds,
 # no writes) — safe to run on a memory-constrained host every few minutes.
 #
-# Written 2026-08-05 during the RCA in ai/context/archive/indox-pre-2026-09/ERROR-RCA-2026-08-05.md. Context
+# Written 2026-08-05 during the RCA in context/private/docs/archive/indox-pre-2026-09/ERROR-RCA-2026-08-05.md. Context
 # that motivated every check below:
 #   - n8n restart-orphaning marks in-flight executions `crashed` with the generic
 #     string "Workflow did not finish, possible out-of-memory issue" — that text is
@@ -218,7 +218,7 @@ fi
 # WHY THIS EXISTS, AND WHY IT DOES NOT USE THE JOURNAL. Section 0 above records the docker DAEMON's
 # start time, which is the right confound to name on a per-pulse basis. It is the WRONG reference to
 # correlate a historical census against, and correlating against it UNDERCOUNTS badly:
-#   * an n8n CONTAINER restart (`dcx restart n8n`, the tail of every `bbox n8n push`, health-guard,
+#   * an n8n CONTAINER restart (`dcx restart n8n`, the tail of every `dgo n8n push`, health-guard,
 #     quiet-mode) orphans every in-flight execution and never appears as a "Starting Docker
 #     Application Container Engine" line at all;
 #   * measured 2026-08-06: 29 daemon starts in the journal, but 34 distinct mass-teardown events

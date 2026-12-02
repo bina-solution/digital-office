@@ -39,6 +39,9 @@ type App struct {
 	// what render writes from: a tile, a capability or a provider entry is written in the manifest's
 	// own key order, which Raw does not keep.
 	doc *yamlish.Map
+	// partsOff is `_parts_off` (DGO-2542): in the catalog a render reads (withoutOffParts), the services of
+	// the app's parts this office does not run — no overlay gives one of them a volume or a variable.
+	partsOff []string
 }
 
 // Catalog keeps the manifests in load order (platform-base sorted, then apps sorted): the Python
@@ -110,7 +113,7 @@ func LoadCatalogSkipping(repo string, skip func(root, dir string) (bool, error))
 			case err != nil:
 				// a JSONDecodeError, in load_catalog's words — and the one ValueError that is not one (an
 				// integer of more than 4300 digits), a traceback there, stops here as well
-				return nil, fmt.Errorf("FATAL %s: invalid JSON: %v", rel, err)
+				return nil, fmt.Errorf("FATAL %s: invalid JSON: %w", rel, err) // %w: the instances' sync tells the ValueError apart
 			}
 			doc, isObject := v.(*yamlish.Map)
 			if !isObject { // `a["_dir"] = m.parent` raises TypeError

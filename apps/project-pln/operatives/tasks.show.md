@@ -11,5 +11,5 @@ inputs: {ref: "the item, e.g. DGO-123"}
 reaches_people: false
 check: the first line starts with the item's DGO-<n>
 ---
-1. `./bbox project-pln tasks show <ref>`
+1. `./dgo project-pln tasks show <ref>`
 2. Answer with its title, state and priority, and its link (the last line).

@@ -144,7 +144,7 @@ describe('POST /api/account/add', () => {
   test('a QR-paired protocol is refused HERE and names where it is done', async () => {
     const r = await request(app()).post('/api/account/add').send({ protocol: 'chat_wa_baileys', label: 'עסקי' });
     expect(r.status).toBe(400);
-    expect(r.body.error).toMatch(/חיבורים ומפתחות/);
+    expect(r.body.error).toMatch(/סודות/);   // the app's name since DGO-2757
     expect(cc.createInstance).not.toHaveBeenCalled();
   });
 

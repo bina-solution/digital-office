@@ -13,6 +13,7 @@ Two GitHub facts shape this file:
 """
 from __future__ import annotations
 
+import base64
 import math
 
 import httpx
@@ -59,6 +60,11 @@ class GitHubAdapter:
         return h
 
     def _req(self, method: str, path: str, *, params=None, json=None, allow=(200, 201, 204)):
+        return self._send(method, path, params=params, json=json, allow=allow)[1]
+
+    def _send(self, method: str, path: str, *, params=None, json=None, allow=(200, 201, 204)) -> tuple[int, object]:
+        """`_req` with the status beside the answer, for the one call whose status IS the answer (201 created, 204
+        replaced: an Actions secret)."""
         # GitHub's secondary limits (80 writes a minute, 500 an hour, per account), kept here before GitHub has to
         # enforce them in the owner's name (adapters/pacing.py, DGO-2155)
         try:
@@ -81,9 +87,9 @@ class GitHubAdapter:
                 payload = r.text
             raise describe(r.status_code, payload)
         if r.status_code == 204 or not r.content:
-            return {}
+            return r.status_code, {}
         try:
-            return r.json()
+            return r.status_code, r.json()
         except ValueError:
             raise GitError("הספק החזיר תשובה שאינה JSON.", status=502, kind="provider")
 
@@ -206,6 +212,50 @@ class GitHubAdapter:
         self._req("DELETE", f"/repos/{repo}", allow=(204, 202))
         return {"deleted": repo, "mode": "immediate",
                 "note": "המחיקה ב-GitHub מיידית ובלתי הפיכה."}
+
+    def update_repo(self, repo: str, **fields) -> dict:
+        """The repository's own settings, only the fields given: its features (Discussions, issues, wiki, projects),
+        its description and its homepage (DGO-2591: Discussions, where early users talk to us). GitHub answers with
+        the repository as it now is, so what is returned is what took, not what was asked."""
+        raw = self._req("PATCH", f"/repos/{repo}", json=fields)
+        out = norm_repo(raw, "github", self.host)
+        out["settings"] = {k: raw.get(k) for k in fields}
+        # GitHub drops a field it will not take and still answers 200: what did not take is a failure, said by name
+        missed = [k for k, v in fields.items() if raw.get(k) != v]
+        if missed:
+            raise GitError("GitHub לא החיל: " + ", ".join(missed), status=502, kind="provider",
+                           detail=f"asked {fields}, the repository now says {out['settings']}")
+        return out
+
+    def set_repo_secret(self, repo: str, name: str, value: str) -> dict:
+        """One Actions secret on one repository (C12: the signed release's two keys). GitHub takes a secret only sealed
+        to the repository's own public key — libsodium's sealed box — so the key is asked for, the value is sealed HERE,
+        and only the sealed bytes and the key's id leave. The value is never logged, never answered and never kept, and
+        no error below can carry it: the answer is whether the secret was created (201) or replaced (204)."""
+        from nacl import encoding, exceptions, public   # lazy, as PyJWT in credentials.py: only this op needs it
+        key = self._req("GET", f"/repos/{repo}/actions/secrets/public-key")
+        key_id = key.get("key_id") if isinstance(key, dict) else None
+        pk = key.get("key") if isinstance(key, dict) else None
+        if not key_id or not isinstance(pk, str):
+            raise GitError("GitHub לא החזיר את המפתח הציבורי של הסודות במאגר.", status=502, kind="provider")
+        try:
+            box = public.SealedBox(public.PublicKey(pk.encode("ascii"), encoding.Base64Encoder))
+        except (exceptions.CryptoError, ValueError, TypeError):
+            raise GitError("המפתח הציבורי שהחזיר GitHub אינו מפתח Curve25519 תקף.", status=502, kind="provider")
+        sealed = base64.b64encode(box.encrypt(value.encode("utf-8"))).decode("ascii")
+        status, _ = self._send("PUT", f"/repos/{repo}/actions/secrets/{name}",
+                               json={"encrypted_value": sealed, "key_id": key_id}, allow=(201, 204))
+        return {"repo": repo, "name": name, "result": "created" if status == 201 else "updated"}
+
+    def set_repo_topics(self, repo: str, topics: list[str]) -> dict:
+        """The repository's topics, the whole list at once: GitHub REPLACES it, so an empty list clears them. GitHub
+        answers with the topics as they now are, and a list that is not the one sent is a failure, said."""
+        raw = self._req("PUT", f"/repos/{repo}/topics", json={"names": topics})
+        now = list(raw.get("names") or []) if isinstance(raw, dict) else []
+        if sorted(now) != sorted(topics):
+            raise GitError("GitHub לא החיל את הנושאים (topics) כפי שנשלחו.", status=502, kind="provider",
+                           detail=f"asked {topics}, the repository now says {now}")
+        return {"repo": repo, "topics": now}
 
     # ── branches, commits, files ────────────────────────────────────────────────────────────────
     def list_branches(self, repo: str, limit: int = 50) -> dict:
@@ -425,6 +475,38 @@ class GitHubAdapter:
     def list_releases(self, repo: str, limit: int = 20) -> dict:
         raw = self._paged(f"/repos/{repo}/releases", None, limit=limit)
         return {"releases": [self._norm_release(r) for r in raw]}
+
+    def list_runs(self, repo: str, branch: str = "", limit: int = 20) -> dict:
+        """The repository's Actions runs, newest first — which workflow, on which commit, how it ended (DGO-2623: the
+        office follows only a green dgo-stable, and the night has to see what is red without a browser)."""
+        params = {"per_page": max(1, min(int(limit or 20), 100))}
+        if branch:
+            params["branch"] = branch
+        raw = self._req("GET", f"/repos/{repo}/actions/runs", params=params) or {}
+        return {"runs": [{"id": r.get("id"), "workflow": r.get("name"), "sha": (r.get("head_sha") or "")[:12],
+                          "branch": r.get("head_branch"), "event": r.get("event"), "status": r.get("status"),
+                          "conclusion": r.get("conclusion"), "created_at": r.get("created_at"),
+                          "url": r.get("html_url")} for r in (raw.get("workflow_runs") or [])]}
+
+    def job_log_tail(self, repo: str, job_id: int, lines: int = 80) -> dict:
+        """The last `lines` lines of one Actions job's log — GitHub answers with a redirect to the log itself."""
+        try:
+            r = self._c.request("GET", f"{self.api}/repos/{repo}/actions/jobs/{int(job_id)}/logs",
+                                headers=self._headers(), follow_redirects=True)
+        except httpx.HTTPError as e:
+            raise GitError(f"לא ניתן להגיע ל-{self.host}.", status=502, detail=str(e), kind="network")
+        if r.status_code != 200:
+            raise describe(r.status_code, r.text[:300])
+        tail = r.text.splitlines()[-max(1, min(int(lines or 80), 3000)):]
+        return {"job": int(job_id), "lines": tail}
+
+    def list_run_jobs(self, repo: str, run_id: int) -> dict:
+        """One run's jobs and, for each, the steps that did not succeed — where a red run is red."""
+        raw = self._req("GET", f"/repos/{repo}/actions/runs/{int(run_id)}/jobs", params={"per_page": 100}) or {}
+        return {"jobs": [{"id": j.get("id"), "name": j.get("name"), "conclusion": j.get("conclusion"), "url": j.get("html_url"),
+                          "failed_steps": [s.get("name") for s in (j.get("steps") or [])
+                                           if s.get("conclusion") not in (None, "success", "skipped")]}
+                         for j in (raw.get("jobs") or [])]}
 
     def create_release(self, repo: str, tag: str, *, name: str = "", body: str = "",
                        target: str = "", publish: bool = True, prerelease: bool = False) -> dict:

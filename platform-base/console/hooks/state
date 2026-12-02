@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what this app holds, one `<name> <value>` per line:  ./bbox console state
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo console state
 #: The ledger of the links a person was given and of every time each was opened again (ledger.jsonl, DGO-1433): its
 #: lines, appended and never edited. The data move (platform/manager/datahome.py, DGO-2019) reads it before it moves
 #: data/console/links and again after, and sends the store back to its volume when the ledger is gone.

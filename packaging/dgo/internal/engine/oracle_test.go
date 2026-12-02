@@ -327,7 +327,7 @@ func TestProfileMatchesSelectProfilePy(t *testing.T) {
 // .env, the selector's answer or, when it has none and .env names nothing, the floor (since DGO-605
 // bbox falls back to ci-small and says so; until then `set -e` ended the run on that assignment).
 func TestPerfProfileMatchesBbox(t *testing.T) {
-	funcs := shFunc(t, "bbox", "say", "ensure_perf_profile") + shFunc(t, "scripts/lib.sh", "ncores", "npath", "bbox_clamp_cpus_to_host")
+	funcs := shFunc(t, "dgo", "say", "ensure_perf_profile") + shFunc(t, "scripts/lib.sh", "ncores", "npath", "dgo_clamp_cpus_to_host")
 	cases := []struct {
 		name, env string
 		noEnv     bool
@@ -382,7 +382,7 @@ func TestPerfProfileMatchesBbox(t *testing.T) {
 	}
 }
 
-// ── need_docker and bbox_select_engine (bbox, scripts/lib.sh) ───────────────────────────────────────
+// ── need_docker and dgo_select_engine (bbox, scripts/lib.sh) ───────────────────────────────────────
 
 // engineCase is one machine as docker answers it: what each endpoint says to `docker info`.
 type engineCase struct {
@@ -416,11 +416,11 @@ func exports(env map[string]string) string {
 	return b.String()
 }
 
-// TestSelectionMatchesLibSh runs scripts/lib.sh's bbox_select_engine — and bbox_endpoint_kind and
-// bbox_engine_chosen under it — beside pick: the same DOCKER_HOST and BBOX_DOCKER_SOCK exported, or
+// TestSelectionMatchesLibSh runs scripts/lib.sh's dgo_select_engine — and dgo_endpoint_kind and
+// dgo_engine_chosen under it — beside pick: the same DOCKER_HOST and BBOX_DOCKER_SOCK exported, or
 // the same "nothing of ours answers".
 func TestSelectionMatchesLibSh(t *testing.T) {
-	funcs := shFunc(t, "scripts/lib.sh", "bbox_endpoint_kind", "bbox_engine_chosen", "bbox_select_engine")
+	funcs := shFunc(t, "scripts/lib.sh", "dgo_endpoint_kind", "dgo_engine_chosen", "dgo_select_engine")
 	const sock = projectSock
 	cases := []engineCase{
 		{"the project socket", nil, map[string]reply{"unix://" + sock: ok("Ubuntu 22.04.3 LTS\n")}},
@@ -441,7 +441,7 @@ func TestSelectionMatchesLibSh(t *testing.T) {
 	for _, c := range cases {
 		answers := engineAnswers(c, sock)
 		stdout, stderr, _ := shell(t, exports(c.env)+"export BBOX_DOCKER_SOCK="+sock, funcs,
-			`if bbox_select_engine; then printf '%s %s\n' "$DOCKER_HOST" "$BBOX_DOCKER_SOCK"; else echo none; fi`,
+			`if dgo_select_engine; then printf '%s %s\n' "$DOCKER_HOST" "$BBOX_DOCKER_SOCK"; else echo none; fi`,
 			map[string]string{"docker": stub("docker", answers)})
 
 		r := &rec{goos: "linux", cmds: map[string]reply{}, env: c.env}
@@ -462,26 +462,33 @@ func TestSelectionMatchesLibSh(t *testing.T) {
 // libShLine is the one line of scripts/lib.sh equal to want: the oracle runs the file's own text.
 func libShLine(t *testing.T, want string) string {
 	t.Helper()
-	for _, l := range strings.Split(strings.ReplaceAll(repoFile(t, "scripts/lib.sh"), "\r", ""), "\n") {
+	return fileLine(t, "scripts/lib.sh", want)
+}
+
+// fileLine is the one line of a file of the checkout equal to want: the oracle runs the file's own text.
+func fileLine(t *testing.T, rel, want string) string {
+	t.Helper()
+	for _, l := range strings.Split(strings.ReplaceAll(repoFile(t, rel), "\r", ""), "\n") {
 		if l == want {
 			return l
 		}
 	}
-	t.Fatalf("scripts/lib.sh has no line %q — the oracle must follow it", want)
+	t.Fatalf("%s has no line %q — the oracle must follow it", rel, want)
 	return ""
 }
 
-// socketShim answers `[ -S path ]` and `[ ! -S path ]` from $SOCKETS — the recorded fact, never the
-// machine running the test, which may have a real /run/bbox-docker.sock — and every other test as bash does.
+// socketShim answers `[ -S path ]`, `[ ! -S path ]` and `[ -e path ]` (migrate_engine_name's) from $SOCKETS — the
+// recorded fact, never the machine running the test, which may have a real /run/bbox-docker.sock or
+// /run/dgo-docker.sock — and every other test as bash does.
 const socketShim = `[() {
   if builtin [ "$#" = 4 ] && builtin [ "$1" = "!" ] && builtin [ "$2" = "-S" ]; then case " $SOCKETS " in *" $3 "*) return 1;; *) return 0;; esac; fi
-  if builtin [ "$#" = 3 ] && builtin [ "$1" = "-S" ]; then case " $SOCKETS " in *" $2 "*) return 0;; *) return 1;; esac; fi
+  if builtin [ "$#" = 3 ] && { builtin [ "$1" = "-S" ] || builtin [ "$1" = "-e" ]; }; then case " $SOCKETS " in *" $2 "*) return 0;; *) return 1;; esac; fi
   builtin [ "$@"
 }
 `
 
 // TestNeedDockerMatchesBbox runs bbox as it runs: lib.sh's two lines at load (BBOX_DOCKER_SOCK's
-// default, then bbox_select_engine — the pick that re-points BBOX_DOCKER_SOCK), then need_docker with
+// default, then dgo_select_engine — the pick that re-points BBOX_DOCKER_SOCK), then need_docker with
 // ensure_project_engine, as root and not, with and without systemd, the drop-in absent or already in
 // place. Every program that would change the machine is a stub that only writes what it was asked
 // into a log. Beside it, the doctor and the plan on the same recordings must say what happened: the
@@ -489,12 +496,18 @@ const socketShim = `[() {
 // nothing; every line bbox says; and each refusal, word for word, as the doctor's fix wherever bbox
 // would not start the engine itself.
 func TestNeedDockerMatchesBbox(t *testing.T) {
-	funcs := socketShim + shFunc(t, "bbox", "say", "die", "ensure_project_engine", "need_docker") +
-		shFunc(t, "scripts/lib.sh", "bbox_endpoint_kind", "bbox_engine_chosen", "bbox_select_engine", "ccr_have_proxy_ca")
-	// need_docker asks ccr_have_proxy_ca for the sandbox's mirror (d5d803b6), which reads PROXY_CA as lib.sh set it
+	funcs := socketShim + shFunc(t, "dgo", "say", "die", "engine_listen", "engine_drop_in", "engine_drop_in_former",
+		"migrate_engine_name", "ensure_project_engine", "need_docker") +
+		shFunc(t, "scripts/lib.sh", "dgo_default_sock", "dgo_endpoint_kind", "dgo_engine_chosen", "dgo_select_engine", "ccr_have_proxy_ca") +
+		fileLine(t, "dgo", "ENGINE_DROP_IN_DIR=/etc/systemd/system/docker.service.d") + "\n" +
+		fileLine(t, "dgo", `ENGINE_DROP_IN="${ENGINE_DROP_IN_DIR}/10-bbox-endpoint.conf"   # its name never changes (v040.yaml v04c-010), only its content`) + "\n"
+	// need_docker asks ccr_have_proxy_ca for the sandbox's mirror (d5d803b6), which reads PROXY_CA as lib.sh set it; the
+	// socket's default is lib.sh's pick between the former path and the project one (cli-105)
 	atLoad := libShLine(t, `PROXY_CA="${PROXY_CA:-${BASELINE_PROXY_CA:-/root/.ccr/ca-bundle.crt}}"`) + "\n" +
-		libShLine(t, `export BBOX_DOCKER_SOCK="${BBOX_DOCKER_SOCK:-/run/bbox-docker.sock}"`) + "\n" + libShLine(t, "bbox_select_engine || true")
-	const sock = projectSock
+		libShLine(t, "DGO_PROJECT_SOCK=/run/dgo-docker.sock") + "\n" +
+		libShLine(t, "DGO_FORMER_SOCK=/run/bbox-docker.sock   # the former path, answered until cli-108") + "\n" +
+		libShLine(t, `export BBOX_DOCKER_SOCK="${BBOX_DOCKER_SOCK:-$(dgo_default_sock)}"`) + "\n" + libShLine(t, "dgo_select_engine || true")
+	const sock = formerSock // what lib.sh defaults to this release (cli-105): the path every office's containers mount
 	native := ok("Debian GNU/Linux 12 (bookworm)\n")
 	cases := []struct {
 		engineCase
@@ -502,6 +515,16 @@ func TestNeedDockerMatchesBbox(t *testing.T) {
 		dropIn                  string   // the drop-in on disk ("" none)
 		sockets                 []string // the paths that are sockets
 	}{
+		// cli-105: an office before the rename — its drop-in the one dgo wrote then, the former socket answering. bash
+		// gives the drop-in both sockets with no restart and links the new name; the doctor and the plan say so.
+		{engineCase{name: "an office before the rename: the former socket answers, the drop-in dgo wrote then", at: map[string]reply{"unix://" + sock: native}},
+			true, true, false, dropInFormer(), []string{sock}},
+		// …and one whose drop-in was edited by hand: left as it is
+		{engineCase{name: "an office before the rename with a drop-in edited by hand", at: map[string]reply{"unix://" + sock: native}},
+			true, true, false, dropInFormer() + " --live-restore", []string{sock}},
+		// …and an office where only the project path answers (a drop-in another hand wrote): it is the default there
+		{engineCase{name: "only the project socket answers", at: map[string]reply{"unix://" + projectSock: native}},
+			true, true, false, "", []string{projectSock}},
 		{engineCase{name: "a fresh Debian: docker.service on /var/run/docker.sock, no drop-in", at: map[string]reply{"unix:///var/run/docker.sock": native}},
 			true, true, false, "", []string{"/var/run/docker.sock"}},
 		{engineCase{name: "nothing answers, systemd, no drop-in"}, true, true, false, "", nil},
@@ -516,7 +539,11 @@ func TestNeedDockerMatchesBbox(t *testing.T) {
 	for _, c := range cases {
 		dir := t.TempDir()
 		logf := filepath.Join(dir, "calls.log")
-		answers := engineAnswers(c.engineCase, sock)
+		at := sock // lib.sh's default here
+		if len(c.sockets) == 1 && c.sockets[0] == projectSock {
+			at = projectSock
+		}
+		answers := engineAnswers(c.engineCase, at)
 		uid := "1000"
 		if c.root {
 			uid = "0"
@@ -530,6 +557,7 @@ func TestNeedDockerMatchesBbox(t *testing.T) {
 			"mkdir": logger("mkdir"), "setsid": logger("setsid"), "seq": "#!/bin/sh\nexit 0\n", "sleep": "#!/bin/sh\nexit 0\n",
 			"tee": "#!/bin/sh\nwhile IFS= read -r _; do :; done\nprintf 'tee %s\\n' \"$*\" >> \"$LOG\"\n",
 			"cat": "#!/bin/sh\ncase \"$1\" in " + dropInConf + ") " + catDropIn + ";; esac\nexit 1\n",
+			"mv":  logger("mv"), "ln": logger("ln"),
 		}
 		if c.systemd {
 			stubs["systemctl"] = logger("systemctl")
@@ -551,6 +579,7 @@ func TestNeedDockerMatchesBbox(t *testing.T) {
 		}
 		box.cmds["sh -c for c do command -v $c || :; done sh docker dockerd systemctl"] = ok(which)
 		box.cmds["stat -L -c %F "+sock] = no("stat: cannot statx: No such file or directory")
+		box.cmds["stat -L -c %F "+projectSock] = no("stat: cannot statx: No such file or directory")
 		for _, p := range c.sockets {
 			box.cmds["stat -L -c %F "+p] = ok("socket\n")
 		}
@@ -573,7 +602,10 @@ func TestNeedDockerMatchesBbox(t *testing.T) {
 		switch log := string(calls); {
 		case strings.Contains(log, "tee "+dropInConf) && strings.Contains(log, "systemctl restart docker.service"):
 			did = "the drop-in is written and docker.service restarted"
-		case strings.Contains(log, "setsid env DOCKER_MIN_API_VERSION=1.24 dockerd -H unix://"+sock+" -H unix:///var/run/docker.sock"):
+		case strings.Contains(log, "tee "+dropInConf+".new") && strings.Contains(log, "mv "+dropInConf+".new "+dropInConf) &&
+			strings.Contains(log, "ln -s "+formerSock+" "+projectSock) && !strings.Contains(log, "restart"):
+			did = "docker.service keeps running on " + formerSock + " until its next start"
+		case strings.Contains(log, "setsid env DOCKER_MIN_API_VERSION=1.24 dockerd "+listen(at)+" -H unix:///var/run/docker.sock"):
 			did = "bbox starts dockerd itself"
 		case strings.Contains(log, "systemctl cat docker.service"):
 			did = "nothing is rewritten, docker.service is not restarted"
@@ -1044,66 +1076,76 @@ func everyOutput(t *testing.T) string {
 // quote is one thing dgo copies: the bash it copies (in file), and what dgo prints for it (said).
 type quote struct{ file, bash, said string }
 
-// quotes is every command and message dgo engine copies from bbox and its neighbours.
+// quotes is every command and message dgo engine copies from the command's file (dgo; bbox is its alias since
+// cli-102) and its neighbours.
 var quotes = []quote{
-	{"bbox.cmd", `wsl.exe -d Ubuntu -e wslpath -a "!BBOX_DIR!"`, `wsl.exe -d Ubuntu -e wslpath -a "C:\Users\u\MyDGO"`},
+	{"dgo.cmd", `wsl.exe -d Ubuntu -e wslpath -a "!BBOX_DIR!"`, `wsl.exe -d Ubuntu -e wslpath -a "C:\Users\u\MyDGO"`},
 	// the folder the keepalive installs from: %BBOX_DIR%, or the one a moved office came from (bbox home move, DGO-2019)
-	{"bbox.cmd", `powershell -NoProfile -ExecutionPolicy Bypass -File "%BBOX_KEEPALIVE_DIR%\scripts\windows\platform-keepalive.ps1" -Install`,
+	{"dgo.cmd", `powershell -NoProfile -ExecutionPolicy Bypass -File "%BBOX_KEEPALIVE_DIR%\scripts\windows\platform-keepalive.ps1" -Install`,
 		`powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\u\MyDGO\scripts\windows\platform-keepalive.ps1" -Install`},
-	{"bbox.cmd", `powershell -NoProfile -ExecutionPolicy Bypass -File "%BBOX_DIR%\scripts\windows\firewall-converge.ps1"`,
+	{"dgo.cmd", `powershell -NoProfile -ExecutionPolicy Bypass -File "%BBOX_DIR%\scripts\windows\firewall-converge.ps1"`,
 		`powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\u\MyDGO\scripts\windows\firewall-converge.ps1"`},
-	{"bbox.cmd", `wsl.exe -d Ubuntu -u root -- bash -lc "cd '%BBOX_REPO%' && ./bbox %*"`, `wsl.exe -d Ubuntu -u root -- bash -lc "cd '/mnt/c/Users/u/MyDGO' && ./bbox run"`},
-	{"bbox.cmd", "could not resolve this directory inside the WSL distro 'Ubuntu'.", "could not resolve this directory inside the WSL distro 'Ubuntu'"},
-	{"bbox.cmd", "Is WSL installed and the distro present?  Check: wsl -l -v", "Is WSL installed and the distro present?  Check: wsl -l -v"},
-	{"bbox", `exec bash "${REPO_ROOT}/packaging/macos/engine.sh" exec -- ./bbox "$@"`, "bash packaging/macos/engine.sh exec -- ./bbox run"},
-	{"bbox", `die "docker not found — run: bbox install <debian|windows>"`, "docker not found — run: bbox install <debian|windows>"},
-	{"bbox", "cannot provision ${sock} (needs root or passwordless sudo) — using whichever daemon answers",
+	// dgo.cmd hands the distro the name it was called by; dgo's own Windows hand-off is bbox.cmd (main.go), so ./bbox
+	{"dgo.cmd", `wsl.exe -d Ubuntu -u root -- bash -lc "cd '%BBOX_REPO%' && ./%DGO_CLI_NAME% %*"`, `wsl.exe -d Ubuntu -u root -- bash -lc "cd '/mnt/c/Users/u/MyDGO' && ./bbox run"`},
+	{"dgo.cmd", "could not resolve this directory inside the WSL distro 'Ubuntu'.", "could not resolve this directory inside the WSL distro 'Ubuntu'"},
+	{"dgo.cmd", "Is WSL installed and the distro present?  Check: wsl -l -v", "Is WSL installed and the distro present?  Check: wsl -l -v"},
+	// ${CLI} (6eeebc224) is bbox unless ./dgo entered (DGO_CLI_NAME): the same bytes under either name
+	{"dgo", `exec bash "${REPO_ROOT}/packaging/macos/engine.sh" exec -- "./${CLI}" "$@"`, "bash packaging/macos/engine.sh exec -- ./bbox run"},
+	{"dgo", `die "docker not found — run: bbox install <debian|windows>"`, "docker not found — run: bbox install <debian|windows>"},
+	{"dgo", "cannot provision ${sock} (needs root or passwordless sudo) — using whichever daemon answers",
 		"cannot provision /run/bbox-docker.sock (needs root or passwordless sudo) — using whichever daemon answers"},
-	{"bbox", `say "teaching docker.service to listen on ${sock}…"`, "teaching docker.service to listen on /run/bbox-docker.sock…"},
-	{"bbox", `say "no docker daemon — starting dockerd on ${sock} (DOCKER_MIN_API_VERSION=1.24${mirror[1]:+, mirror ${mirror[1]}})…"`,
+	{"dgo", `say "teaching docker.service to listen on ${sock}…"`, "teaching docker.service to listen on /run/bbox-docker.sock…"},
+	{"dgo", `say "no docker daemon — starting dockerd on ${sock} (DOCKER_MIN_API_VERSION=1.24${mirror[1]:+, mirror ${mirror[1]}})…"`,
 		"no docker daemon — starting dockerd on /run/bbox-docker.sock (DOCKER_MIN_API_VERSION=1.24)…"},
-	{"bbox", "local dir=/etc/systemd/system/docker.service.d", "mkdir -p /etc/systemd/system/docker.service.d"},
-	{"bbox", `conf="${dir}/10-bbox-endpoint.conf"`, "| tee /etc/systemd/system/docker.service.d/10-bbox-endpoint.conf"},
-	{"bbox", "'Environment=DOCKER_MIN_API_VERSION=1.24'", "'Environment=DOCKER_MIN_API_VERSION=1.24'"},
-	{"bbox", `"ExecStart=/usr/bin/dockerd -H fd:// -H unix://${sock} --containerd=/run/containerd/containerd.sock"`,
-		"'ExecStart=/usr/bin/dockerd -H fd:// -H unix:///run/bbox-docker.sock --containerd=/run/containerd/containerd.sock'"},
-	{"bbox", "${sudo} systemctl daemon-reload", "systemctl daemon-reload"},
-	{"bbox", "${sudo} systemctl restart docker.service", "systemctl restart docker.service"},
-	{"bbox", `setsid env DOCKER_MIN_API_VERSION=1.24 dockerd -H "unix://${sock}" -H unix:///var/run/docker.sock ${mirror[@]+"${mirror[@]}"} >"${BBOX_TMP:-/tmp}/dockerd.log" 2>&1 </dev/null &`,
-		`setsid env DOCKER_MIN_API_VERSION=1.24 dockerd -H unix:///run/bbox-docker.sock -H unix:///var/run/docker.sock >"$BBOX_TMP/dockerd.log" 2>&1 </dev/null &`},
-	{"bbox", `for _ in $(seq 1 30); do [ -S "${sock}" ] && break; sleep 1; done`, "then up to 30 s for /run/bbox-docker.sock to appear"},
-	{"bbox", `[ -S "${sock}" ] || return 0`, "a dockerd bbox started that made its socket"},
-	{"bbox", `for _ in $(seq 1 60); do ${sudo} docker -H "unix://${sock}" version >/dev/null 2>&1 && break; sleep 1; done`, "up to 60 s for the daemon to answer on it"},
-	{"bbox", `heavy_admit "bbox run $*"`, `heavy_admit "bbox run"`},
-	{"bbox", "CI_DEPLOYMENT_NAME=local CI_EDGE_PORT=8080 bash scripts/ci-env.sh", "cd /Users/u/MyDGO && CI_DEPLOYMENT_NAME=local CI_EDGE_PORT=8080 bash scripts/ci-env.sh"},
-	{"bbox", `( cd "${REPO_ROOT}" && bash scripts/ci-env.sh )`, "cd /srv/office && bash scripts/ci-env.sh"},
-	{"bbox", `exec "${REPO_ROOT}/bbox" run "$@"`, "exec ./bbox run"},
-	{"bbox", "python3 scripts/env-secrets.py --env .env --if-fresh", "python3 scripts/env-secrets.py --env .env --if-fresh"},
-	{"scripts/lib.sh", `python3 "${REPO_ROOT}/scripts/env-secrets.py" --moved-data`, "/scripts/env-secrets.py --moved-data"},
-	{"bbox", "ensure_rendered; ensure_network; ensure_perf_profile", "ensure_rendered (the compiler renders .generated/), ensure_network"},
-	{"bbox", `held="$(foreign_containers)"`, "foreign_containers (a name this stack needs, held by another compose project, stops the run)"},
-	{"bbox", "run_app_hooks prepare || true", "run_app_hooks prepare"},
-	{"bbox", `printf '\nPERFORMANCE_PROFILE=%s\n' "$prof" >> "${REPO_ROOT}/.env"`, `printf '\nPERFORMANCE_PROFILE=%s\n' prod >> .env`},
-	{"bbox", `perf-profile-apply" --env-only`, "python3 scripts/perf-profile-apply --env-only"},
-	{"bbox", `[ "${CCR_BASES_READY:-0}" != 1 ]`, "CCR_BASES_READY not 1"},
-	{"bbox", "base images unavailable — fix the environment's network policy (see hint above), then re-run 'bbox run'",
+	{"dgo", "ENGINE_DROP_IN_DIR=/etc/systemd/system/docker.service.d", "mkdir -p /etc/systemd/system/docker.service.d"},
+	{"dgo", `ENGINE_DROP_IN="${ENGINE_DROP_IN_DIR}/10-bbox-endpoint.conf"`, "| tee /etc/systemd/system/docker.service.d/10-bbox-endpoint.conf"},
+	{"dgo", "'Environment=DOCKER_MIN_API_VERSION=1.24'", "'Environment=DOCKER_MIN_API_VERSION=1.24'"},
+	{"dgo", `"ExecStart=/usr/bin/dockerd -H fd:// $(engine_listen "$1") --containerd=/run/containerd/containerd.sock"`,
+		"'ExecStart=/usr/bin/dockerd -H fd:// -H unix:///run/dgo-docker.sock -H unix:///run/bbox-docker.sock --containerd=/run/containerd/containerd.sock'"},
+	// cli-105: both sockets, and the step that moves an office on the drop-in dgo wrote before
+	{"dgo", `printf '%s' "-H unix://${DGO_PROJECT_SOCK} -H unix://${DGO_FORMER_SOCK}"`, "-H unix:///run/dgo-docker.sock -H unix:///run/bbox-docker.sock"},
+	{"dgo", `say "the project socket is ${DGO_PROJECT_SOCK} now: docker.service listens there from its next start, beside ${DGO_FORMER_SOCK} for this release"`,
+		migrateSaid},
+	{"dgo", `&& ${sudo} mv "${ENGINE_DROP_IN}.new" "${ENGINE_DROP_IN}" || return 1`, "&& mv /etc/systemd/system/docker.service.d/10-bbox-endpoint.conf.new"},
+	{"dgo", `${sudo} ln -s "${DGO_FORMER_SOCK}" "${DGO_PROJECT_SOCK}"`, "ln -s /run/bbox-docker.sock /run/dgo-docker.sock"},
+	{"dgo", "${sudo} systemctl daemon-reload", "systemctl daemon-reload"},
+	{"dgo", "${sudo} systemctl restart docker.service", "systemctl restart docker.service"},
+	{"dgo", `setsid env DOCKER_MIN_API_VERSION=1.24 dockerd $(engine_listen "${sock}") -H unix:///var/run/docker.sock ${mirror[@]+"${mirror[@]}"} >"${BBOX_TMP:-/tmp}/dockerd.log" 2>&1 </dev/null &`,
+		`setsid env DOCKER_MIN_API_VERSION=1.24 dockerd -H unix:///run/dgo-docker.sock -H unix:///run/bbox-docker.sock -H unix:///var/run/docker.sock >"$BBOX_TMP/dockerd.log" 2>&1 </dev/null &`},
+	{"dgo", `for _ in $(seq 1 30); do [ -S "${sock}" ] && break; sleep 1; done`, "then up to 30 s for /run/bbox-docker.sock to appear"},
+	{"dgo", `[ -S "${sock}" ] || return 0`, "a dockerd bbox started that made its socket"},
+	{"dgo", `for _ in $(seq 1 60); do ${sudo} docker -H "unix://${sock}" version >/dev/null 2>&1 && break; sleep 1; done`, "up to 60 s for the daemon to answer on it"},
+	{"dgo", `heavy_admit "bbox run $*"`, `heavy_admit "bbox run"`},
+	{"dgo", "CI_DEPLOYMENT_NAME=local CI_EDGE_PORT=8080 bash scripts/ci-env.sh", "cd /Users/u/MyDGO && CI_DEPLOYMENT_NAME=local CI_EDGE_PORT=8080 bash scripts/ci-env.sh"},
+	{"dgo", `( cd "${REPO_ROOT}" && bash scripts/ci-env.sh )`, "cd /srv/office && bash scripts/ci-env.sh"},
+	{"dgo", `exec "${REPO_ROOT}/${CLI}" run "$@"`, "exec ./bbox run"},
+	{"dgo", "python3 scripts/env-secrets.py --env .env --if-fresh", "python3 scripts/env-secrets.py --env .env --if-fresh"},
+	// npath (b0580db7a) is the path itself everywhere but Git Bash on Windows, where the engine does not run
+	{"scripts/lib.sh", `python3 "$(npath "${REPO_ROOT}/scripts/env-secrets.py")" --moved-data`, "/scripts/env-secrets.py --moved-data"},
+	{"dgo", "ensure_rendered; ensure_network; ensure_perf_profile", "ensure_rendered (the compiler renders .generated/), ensure_network"},
+	{"dgo", `held="$(foreign_containers)"`, "foreign_containers (a name this stack needs, held by another compose project, stops the run)"},
+	{"dgo", "run_app_hooks prepare || true", "run_app_hooks prepare"},
+	{"dgo", `printf '\nPERFORMANCE_PROFILE=%s\n' "$prof" >> "${REPO_ROOT}/.env"`, `printf '\nPERFORMANCE_PROFILE=%s\n' prod >> .env`},
+	{"dgo", `perf-profile-apply" --env-only`, "python3 scripts/perf-profile-apply --env-only"},
+	{"dgo", `[ "${CCR_BASES_READY:-0}" != 1 ]`, "CCR_BASES_READY not 1"},
+	{"dgo", "base images unavailable — fix the environment's network policy (see hint above), then re-run 'bbox run'",
 		"base images unavailable — fix the environment's network policy (see hint above), then re-run 'bbox run'"},
-	{"bbox", "base images unavailable — the disk is full (see above): free space, then re-run 'bbox run'",
+	{"dgo", "base images unavailable — the disk is full (see above): free space, then re-run 'bbox run'",
 		"base images unavailable — the disk is full (see above): free space, then re-run 'bbox run'"},
 	{"scripts/lib.sh", "ccr_pull_base() {", "said by docker's own words (ccr_pull_base)"},
-	{"bbox", "profile selector unavailable — falling back to the floor profile (${prof}).", "profile selector unavailable — falling back to the floor profile (ci-small)."},
-	{"bbox", "profile: ${cur} (set in .env) — this machine ($(ncores) cores) would be sized ${fit}; PERFORMANCE_PROFILE=${fit} in .env adopts it",
+	{"dgo", "profile selector unavailable — falling back to the floor profile (${prof}).", "profile selector unavailable — falling back to the floor profile (ci-small)."},
+	{"dgo", "profile: ${cur} (set in .env) — this machine ($(ncores) cores) would be sized ${fit}; PERFORMANCE_PROFILE=${fit} in .env adopts it",
 		"profile: ci-small (set in .env) — this machine (8 cores) would be sized prod; PERFORMANCE_PROFILE=prod in .env adopts it"},
-	{"bbox", "no PERFORMANCE_PROFILE set — sizing to this host (${n} cores → ${prof})", "no PERFORMANCE_PROFILE set — sizing to this host (8 cores → prod)"},
-	{"scripts/lib.sh", `export BBOX_DOCKER_SOCK="${BBOX_DOCKER_SOCK:-/run/bbox-docker.sock}"`, "the project socket /run/bbox-docker.sock (ensure_project_engine)"},
-	{"scripts/lib.sh", "\nbbox_select_engine || true\n", "bbox loads scripts/lib.sh, and lib.sh picks the engine right there (bbox_select_engine)"},
+	{"dgo", "no PERFORMANCE_PROFILE set — sizing to this host (${n} cores → ${prof})", "no PERFORMANCE_PROFILE set — sizing to this host (8 cores → prod)"},
+	{"scripts/lib.sh", `export BBOX_DOCKER_SOCK="${BBOX_DOCKER_SOCK:-$(dgo_default_sock)}"`, "the project socket /run/bbox-docker.sock (ensure_project_engine)"},
+	{"scripts/lib.sh", "\ndgo_select_engine || true\n", "bbox loads scripts/lib.sh, and lib.sh picks the engine right there (dgo_select_engine)"},
 	{"scripts/lib.sh", `for ep in "unix://${BBOX_DOCKER_SOCK}" "${DOCKER_HOST:-}" "unix:///var/run/docker.sock" "unix:///run/docker.sock"; do`,
 		"docker -H unix:///run/bbox-docker.sock info --format '{{.OperatingSystem}}'\n      docker -H \"$DOCKER_HOST\" info --format '{{.OperatingSystem}}'   (only when DOCKER_HOST is set)\n" +
 			"      docker -H unix:///var/run/docker.sock info --format '{{.OperatingSystem}}'\n      docker -H unix:///run/docker.sock info --format '{{.OperatingSystem}}'"},
 	{"scripts/lib.sh", `case "${os}" in *"Docker Desktop"*) printf 'desktop'`, "(Docker Desktop's — never used)"},
 	{"scripts/lib.sh", `BBOX_COMPOSE="${BBOX_COMPOSE:-/usr/libexec/docker/cli-plugins/docker-compose}"`, "/usr/libexec/docker/cli-plugins/docker-compose — the compose binary bbox names"},
-	{"scripts/lib.sh", "compose plugin missing at ${BBOX_COMPOSE} — run: bbox install debian (installs docker-compose-plugin)",
-		"compose plugin missing at /usr/libexec/docker/cli-plugins/docker-compose — run: bbox install debian (installs docker-compose-plugin)"},
+	{"scripts/lib.sh", "compose plugin missing at ${BBOX_COMPOSE} — run: ./$(cli_name) install debian (installs docker-compose-plugin)",
+		"compose plugin missing at /usr/libexec/docker/cli-plugins/docker-compose — run: ./dgo install debian (installs docker-compose-plugin)"},
 	{"scripts/lib.sh", "is a DIRECTORY, not a socket — Docker created it", "is a DIRECTORY, not a socket — Docker created it"},
 	{"scripts/lib.sh", "(sudo rmdir '${BBOX_DOCKER_SOCK}') and re-run; the engine in use is", "(sudo rmdir '/run/bbox-docker.sock') and re-run; the engine in use is"},
 	{"scripts/lib.sh", "does not exist. The engine in use is", "does not exist. The engine in use is"},
@@ -1133,17 +1175,20 @@ var quotes = []quote{
 		"nohup /usr/bin/python3 /Users/u/MyDGO/packaging/macos/power-agent.py --repo /Users/u/MyDGO --watch-pid"},
 	{"packaging/macos/engine.sh", `"${LIMACTL}" shell --workdir "${REPO_ROOT}" "${INSTANCE}" -- \`, " shell --workdir /Users/u/MyDGO bbox -- sudo"},
 	{"packaging/macos/engine.sh", "sudo --preserve-env=OVERLAYS,BBOX_DOCKER_HOST,BBOX_WITH_BROWSER42,FORCE,PERFORMANCE_PROFILE",
-		"sudo --preserve-env=OVERLAYS,BBOX_DOCKER_HOST,BBOX_WITH_BROWSER42,FORCE,PERFORMANCE_PROFILE env BBOX_IN_GUEST=1 "},
-	// DGO_GIT_OVERRIDE rides along only when it is set (1c4a0d4b, DGO-850): unset, the line dgo prints is the same
-	{"packaging/macos/engine.sh", `env BBOX_IN_GUEST=1 ${udp_env} ${DGO_GIT_OVERRIDE:+DGO_GIT_OVERRIDE=${DGO_GIT_OVERRIDE}} "$@"`, "env BBOX_IN_GUEST=1 BBOX_HOST_LAN_ADDR=192.168.1.20 BBOX_HOST_UDP_PORT=51830 ./bbox run"},
+		"sudo --preserve-env=OVERLAYS,BBOX_DOCKER_HOST,BBOX_WITH_BROWSER42,FORCE,PERFORMANCE_PROFILE env DGO_IN_GUEST=1 "},
+	// DGO_GIT_OVERRIDE rides along only when it is set (1c4a0d4b, DGO-850), and so do the owner's addresses (548bf8ad2,
+	// batch 187): unset, the line dgo prints is the same
+	{"packaging/macos/engine.sh", `env DGO_IN_GUEST=1 ${udp_env} ${DGO_GIT_OVERRIDE:+DGO_GIT_OVERRIDE=${DGO_GIT_OVERRIDE}} \`, "env DGO_IN_GUEST=1 BBOX_HOST_LAN_ADDR=192.168.1.20 BBOX_HOST_UDP_PORT=51830 ./bbox run"},
+	{"packaging/macos/engine.sh", `${DGO_OWNER_EMAIL:+DGO_OWNER_EMAIL=${DGO_OWNER_EMAIL}} ${DGO_MANAGER_EMAIL:+DGO_MANAGER_EMAIL=${DGO_MANAGER_EMAIL}} \`, "DGO_OWNER_EMAIL, DGO_MANAGER_EMAIL"},
+	{"packaging/macos/engine.sh", `${DGO_OWNER_TELEGRAM:+DGO_OWNER_TELEGRAM=${DGO_OWNER_TELEGRAM}} "$@"`, "DGO_OWNER_TELEGRAM only when set"},
 	{"packaging/macos/engine.sh", "boot the engine (first run: fetch Lima, download the guest image,",
 		"boot the engine (first run: fetch Lima, download the guest image, install Docker CE 28.5.2 pinned — ~5 min on a normal line)"},
 	{"packaging/macos/engine.sh", "install Docker CE 28.5.2 pinned — ~5 min on a normal line)", "install Docker CE 28.5.2 pinned — ~5 min on a normal line)"},
 	{"packaging/macos/engine.sh", "post_run_udp_note() {", "(post_run_udp_note)"},
 	{"packaging/macos/fetch-runtime.sh", `LIMACTL="${DEST}/bin/limactl"`, "/Users/u/.bbox/macos/lima-2.2.0/bin/limactl (limactl version 2.2.0)"},
 	{"packaging/macos/fetch-runtime.sh", `DEST="${BBOX_MACOS_HOME}/lima-${LIMA_VERSION}"`, "Lima 2.2.0 has not landed at /Users/u/.bbox/macos/lima-2.2.0/bin/limactl"},
-	{"packaging/macos/engine.yaml", "'ExecStart=/usr/bin/dockerd -H fd:// -H unix:///run/bbox-docker.sock --containerd=/run/containerd/containerd.sock'",
-		"'ExecStart=/usr/bin/dockerd -H fd:// -H unix:///run/bbox-docker.sock --containerd=/run/containerd/containerd.sock'"},
+	{"packaging/macos/engine.yaml", "'ExecStart=/usr/bin/dockerd -H fd:// -H unix:///run/dgo-docker.sock -H unix:///run/bbox-docker.sock --containerd=/run/containerd/containerd.sock'",
+		"'ExecStart=/usr/bin/dockerd -H fd:// -H unix:///run/dgo-docker.sock -H unix:///run/bbox-docker.sock --containerd=/run/containerd/containerd.sock'"},
 	{"packaging/macos/engine.yaml", `case "${v}" in 28.*)`, "— 28.x required"},
 	{"packaging/macos/engine.yaml", `echo >&2 "engine is ${v}, expected 28.x"`, "engine is 29.0.1, expected 28.x"},
 	{"packaging/macos/engine.yaml", `See "/var/log/cloud-init-output.log" in the guest`, `See "/var/log/cloud-init-output.log" in the guest`},
@@ -1153,15 +1198,15 @@ var quotes = []quote{
 	{"debian-install.sh", "Re-run with BBOX_REPLACE_DOCKER=1 to replace it (containers stop; volumes are kept).", "Re-run with BBOX_REPLACE_DOCKER=1 to replace it (containers stop; volumes are kept)"},
 	{"scripts/ci-env.sh", `[ -n "${OFFICE_DOMAIN:-}" ] || echo "PERFORMANCE_PROFILE=ci-small"`, "PERFORMANCE_PROFILE=ci-small comes with the .env scripts/ci-env.sh writes"},
 	{"platform/manager/select-profile.py", `FLOOR = "ci-small"`, "falling back to the floor profile (ci-small)"},
-	{"ai/context/healthy-baseline.md", "Traefik v3.3's docker client speaks API 1.24", "traefik v3.3 speaks docker API 1.24"},
-	{"ai/context/running-on-wsl.md", "Error code: Wsl/Service/0x8007274c", "WSL did not answer (Wsl/Service/0x8007274c)"},
-	{"ai/context/running-on-wsl.md", `should treat that as "unknown, retry"`, "unknown, not missing"},
+	{"context/dgo/healthy-baseline.md", "Traefik v3.3's docker client speaks API 1.24", "traefik v3.3 speaks docker API 1.24"},
+	{"context/dgo/running-on-wsl.md", "Error code: Wsl/Service/0x8007274c", "WSL did not answer (Wsl/Service/0x8007274c)"},
+	{"context/dgo/running-on-wsl.md", `should treat that as "unknown, retry"`, "unknown, not missing"},
 	// bbox run's .env step (DGO-1782, DGO-1802): a local office on any machine, never over data, never unnamed
-	{"bbox", "( cd \"${REPO_ROOT}\" && CI_DEPLOYMENT_NAME=local bash scripts/ci-env.sh )", "cd /srv/office && CI_DEPLOYMENT_NAME=local bash scripts/ci-env.sh"},
-	{"bbox", "every app at <name>.localhost", "a LOCAL office (DEPLOYMENT_NAME=local, every app at <name>.localhost)"},
-	{"bbox", "its .env is missing, not new. " + heldFix, "its .env is missing, not new. " + heldFix},
-	{"bbox", unnamedSaid, unnamedSaid},
-	{"bbox", unsaidTail, unsaidTail},
+	{"dgo", "( cd \"${REPO_ROOT}\" && CI_DEPLOYMENT_NAME=local bash scripts/ci-env.sh )", "cd /srv/office && CI_DEPLOYMENT_NAME=local bash scripts/ci-env.sh"},
+	{"dgo", "every app at <name>.localhost", "a LOCAL office (DEPLOYMENT_NAME=local, every app at <name>.localhost)"},
+	{"dgo", "its .env is missing, not new. " + heldFix, "its .env is missing, not new. " + heldFix},
+	{"dgo", unnamedSaid, unnamedSaid},
+	{"dgo", unsaidTail, unsaidTail},
 	{"scripts/lib.sh", `c="$(docker ps -aq --filter "label=com.docker.compose.project=${pn}" 2>/dev/null)" || return 2`,
 		"docker ps -aq --filter label=com.docker.compose.project=office"},
 	{"scripts/lib.sh", `v="$(docker volume ls -q --filter "label=com.docker.compose.project=${pn}" 2>/dev/null)" || return 2`,
@@ -1186,6 +1231,20 @@ func TestPlanQuotesBbox(t *testing.T) {
 		t.Error("the Lima pin cannot be read from packaging/macos/fetch-runtime.sh")
 	}
 	t.Logf("%d quotations: still in the bash, still in what dgo prints", len(quotes))
+}
+
+// bbox.cmd is the Windows alias since cli-102 (DGO-2484). cmd.exe reads a batch file by offset as it runs it, so a
+// call that was inside an OLDER bbox.cmd when an office's checkout replaced it resumes at its offset in the new file:
+// every bbox.cmd since 2026-07-30 resumes at byte 1215 or later (after its `for /f wslpath`), measured over its history
+// by the second reader. Shorter than that, the alias is past its end there and the old call stops — it never runs a
+// line of the alias a second time.
+func TestTheWindowsAliasEndsBeforeAnOldCallResumes(t *testing.T) {
+	if n := len(repoFile(t, "bbox.cmd")); n >= 1215 {
+		t.Errorf("bbox.cmd is %d bytes: a call of an older bbox.cmd resumes at byte 1215, inside it — keep the alias shorter", n)
+	}
+	if !strings.Contains(repoFile(t, "dgo.cmd"), "DGO-CMD-COMMAND") {
+		t.Error("dgo.cmd lost its DGO-CMD-COMMAND line: bbox.cmd runs dgo.cmd only when it finds it")
+	}
 }
 
 // TestTheGeneratedEnvIsWhatCiEnvShWrites runs scripts/ci-env.sh itself — bbox run's call on the

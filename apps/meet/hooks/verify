@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #: check every meeting service answers, and what the video bridge tells browsers (--call: hold a synthetic meeting and check it end to end)
-# verify — `./bbox meet verify`. Read-only: asks each service's own health endpoint from inside its
+# verify — `./dgo meet verify`. Read-only: asks each service's own health endpoint from inside its
 # container, and prints the bridge's media address and the conferences running now.
 set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"

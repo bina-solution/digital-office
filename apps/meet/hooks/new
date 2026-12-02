@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: new — a new meeting: its room, the host's link and the guests' link:  ./bbox meet new
+#: new — a new meeting: its room, the host's link and the guests' link:  ./dgo meet new
 # Runs the app's own CLI inside meet-start (apps/meet/start/cli.py), so it needs no address or key.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -3,15 +3,16 @@
 The owner, 2026-11-09 (DGO-1494): the drive app is split into a private engine, Google Drive as an
 external engine, and a generic drive app that unites them all and gives every account of every engine
 in one protocol — and there, in its screen, a person connects their Drive account easily. The pattern is
-`ai/context/provider-apps.md` (DGO-1473); the worked example is `apps/domains` + `apps/domain-internic`.
+`context/dgo/provider-apps.md` (DGO-1473); the worked example is `apps/domains` + `apps/domain-internic`.
 
 ## The three apps
 
 | app | kind | what it holds | what it never holds |
 |---|---|---|---|
-| `drive` «קבצים» | the GENERIC app | the screen (`static/`), every route callers use (`/api/*`, `/list` `/upload` … the §3 ops, `/connections`, `/manifest`, `/readyz`, `/providers`, `/engines`, `/extensions`), the binding (which drive the agents use by default), resumable uploads, the recorder, `bbox drive` | a line of any engine's code: no database, no storage client, no Google |
+| `drive` «קבצים» | the GENERIC app | the screen (`static/`), every route callers use (`/api/*`, `/list` `/upload` … the §3 ops, `/connections`, `/manifest`, `/readyz`, `/providers`, `/engines`, `/extensions`), the binding (which drive the agents use by default), resumable uploads, the recorder, `dgo drive` | a line of any engine's code: no database, no storage client, no Google |
 | `drive-local` «אחסון הלשכה» | engine (`provider.json` kind `engine`) | the office's own storage: the index in postgres (`drive_files`, `drive_folders`, `drive_profiles`), the bytes in supabase storage (bucket `drive`), its profiles and their keys, the share links `/file/d/<id>/view`, pictures and waveforms of its own files | a screen of its own: its state is shown in «קבצים» |
 | `drive-google` «Google Drive» | engine (`provider.json` kind `external`) | Google Drive's API: an account signed in with Google (protocol `drive_google_oauth`, the consent through the herd's relay) and a service account (`drive_google_service_account`); exports of Docs/Sheets/Slides; its download cache | a screen of its own |
+| `drive-host` «קבצי המחשב» | engine (`provider.json` kind `engine`, DGO-2683) | the computer's real folders: `dgo` «תיקיית DGO» (the checkout) and `host` «התיקייה הראשית» (the host's main directory), declared in its `app.json` and made at start (protocol `drive_host`, not private, admin only); its guards (no path out of a root, secrets by name only, read-only `.git/` `data/` `.generated/`, a trash folder `.dgo-trash/` that never deletes) | a screen of its own, any state (it keeps none) |
 
 Nothing a caller sees moves: the generic app keeps the id `drive`, the address `http://drive:8975`, every
 route, and every answer's shape; the vault keeps its rows under the same protocol names, so no account is
@@ -52,6 +53,11 @@ resolve_path, ensure_path, path_of, free_name, file, files, trashed_folders, sha
 media_files, changes_rev, star, touch, storage, search, search_folders, peaks, op_list, op_move,
 op_update, op_delete, op_create_from_text`. A method an engine does not have is absent from `describe`,
 and the screen does not offer it.
+
+Two words an engine may say beyond these (drive-host, DGO-2683): an account row with `first: true` leads
+«קבצים»'s list of drives; and a folder row with `lazy: true` holds only its own level — the screen opening one
+asks `GET /api/files?folder=<id>&tree=1`, answered with `subfolders(<id>, trail=True)`: the folders inside it
+and the chain above it, so a tree too large to list whole (a computer's disk) is read a folder at a time.
 
 A request carrying a profile key (`X-Drive-Profile-Key` / `Authorization: Bearer`) passes it to the
 engine, which checks it (drive-local refuses a key of profile B on profile A's drive). A request without

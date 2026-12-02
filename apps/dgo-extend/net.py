@@ -6,7 +6,7 @@ Every linked pair gets ONE /24 and ONE interface: the pair on slot N is `wgN` wi
 Inside the pair one side is `.1` and the other is `.2`, and WHICH is ours comes from the pair's own
 record (`tunnel.side`) rather than from the fact that this office is the one rendering: the office
 that renders is not always `.1` (an office that joined by pairing is side 2 — see
-`ai/context/dgo-pairing-contract.md`). Link proxies (the local addresses that stand in for apps
+`context/dgo/dgo-pairing-contract.md`). Link proxies (the local addresses that stand in for apps
 running on the other office) take `.3` upward. The tunnel does NOT route subnets: a peer's
 `AllowedIPs` is its own single address, and traffic for an app of the other office is a connection
 from a local proxy to `10.79.N.<the other side>:<port>`. That is deliberate — routing subnets through
@@ -55,7 +55,7 @@ WG_PORT = 51820
 #: NAT/ISP can blackhole that one flow while every other flow from the same machine crosses fine.
 #: Measured 2026-10-04 (vps1 ↔ macbook): the tunnel had counted ~7.8 KiB of handshake initiations as
 #: sent, tcpdump on the office's own host showed each 148-byte initiation leaving as
-#: `192.168.5.15.51820 > 93.184.216.5.51820`, the server's `tcpdump` and its ufw counter saw NONE of
+#: `192.168.5.15.51820 > 93.184.216.1.51820`, the server's `tcpdump` and its ufw counter saw NONE of
 #: them — while packets with the same 5-tuple and the same WireGuard shape, sent from the same
 #: machine or another container, arrived. Re-applying the plan (fresh socket, same port) did not help;
 #: `wg set wg0 listen-port 51830` brought the handshake back within 10 seconds. So the dialing side's
@@ -186,7 +186,7 @@ def pair_side(record: dict, default: int = 1) -> int:
     """Which end of its pair the OFFICE THAT HOLDS THIS FILE is — 1 or 2, from `tunnel.side`.
 
     The holder, not the peer: `side` and `role` describe the office on whose disk the record sits
-    (contract §1 of `ai/context/dgo-pairing-contract.md`). Measured on the first real pairing
+    (contract §1 of `context/dgo/dgo-pairing-contract.md`). Measured on the first real pairing
     2026-10-04: the HP holds `{slot: 3, side: 2, role: joiner, dial: host}` and reading that `side` as
     the PEER's side rendered it `self 10.79.3.1` — so the HP tried to dial the address of itself.
 
@@ -462,7 +462,7 @@ def pair_conf(pair: dict) -> dict:
         {"slot": 2, "side": 1, "dial": "home",
          "listen_port": 51830,                  # OUR port in this pair (None → the historical rule)
          "ports": {"drive": 8975},              # what the PEER may reach here (the firewall's list)
-         "peer": {"office": "vps1", "public_key": "…", "endpoint": "93.184.216.5",
+         "peer": {"office": "vps1", "public_key": "…", "endpoint": "93.184.216.1",
                   "endpoint_port": 51820, "direction": "both", "address": None}}
 
     `dial` is which end starts the handshake — `home` means the side this document belongs to dials
@@ -508,7 +508,7 @@ def pair_conf(pair: dict) -> dict:
     pkey = peer.get("public_key") or ""
     if not pkey:
         raise NetError(f"אין מפתח WireGuard ציבורי ללשכה {pid!r} — "
-                       f"קרא אותו ב-`bbox dgo identity --office {pid}`")
+                       f"קרא אותו ב-`dgo link identity --office {pid}`")
     mine = f"10.79.{slot}.{side}"
     other = str(peer.get("address") or f"10.79.{slot}.{3 - side}")
     listen = local_listen_port(dial, own=pair.get("listen_port"), slot=slot)
@@ -716,7 +716,7 @@ def render(office: dict, peers: list[dict], identities: dict | None = None,
     """The tunnel files for ONE PAIR of ONE office — the single-pair render every caller still uses.
 
     `office` is the side this document belongs to, `peers` the declaration(s) it is linked to in either
-    direction, `identities` a mapping office id → public identity (from `bbox dgo identity`), and
+    direction, `identities` a mapping office id → public identity (from `dgo link identity`), and
     `app_ports` a mapping office id → {app: port} for the apps that office serve()s.
 
     `host_forward` says this document is applied in a MACHINE's network namespace rather than in the
@@ -745,7 +745,7 @@ def render(office: dict, peers: list[dict], identities: dict | None = None,
         raise NetError("render() מרנדר זוג אחד; ללשכה עם כמה קישורים קרא ל-render_multi()")
     own_key = _key(identities.get(oid))
     if not own_key:
-        raise NetError(f"אין מפתח WireGuard ציבורי ללשכה {oid} — הרץ `bbox dgo identity` על המכונה שלה")
+        raise NetError(f"אין מפתח WireGuard ציבורי ללשכה {oid} — הרץ `dgo link identity` על המכונה שלה")
     side = int(pair.get("side") or pair_side(office))
     if pair.get("slot"):
         slot = int(pair["slot"])
@@ -760,7 +760,7 @@ def render(office: dict, peers: list[dict], identities: dict | None = None,
     pkey = _key(identities.get(pid)) if pid else ""
     if not pkey:
         raise NetError(f"אין מפתח WireGuard ציבורי ללשכה {pid} — "
-                       f"קרא אותו ב-`bbox dgo identity --office {pid}`")
+                       f"קרא אותו ב-`dgo link identity --office {pid}`")
     pslot = slot_of(peer)
     if not pair.get("slot") and pslot == slot:
         raise NetError(f"ללשכה {pid} יש אותו slot ({slot}) כמו ללשכה הזו — כל צד חייב slot משלו")
@@ -813,7 +813,7 @@ def selftest() -> list[str]:
     problems = []
     home = {"id": "home", "tunnel": {"slot": 3, "dial": "home", "endpoint": ""},
             "links": [{"office": "vps1", "direction": "use"}]}
-    vps1 = {"id": "vps1", "tunnel": {"slot": 2, "dial": "peer", "endpoint": "93.184.216.5"},
+    vps1 = {"id": "vps1", "tunnel": {"slot": 2, "dial": "peer", "endpoint": "93.184.216.1"},
             "links": [{"office": "home", "direction": "serve"}]}
     ids = {"home": {"wg": {"public": "HOMEKEY="}}, "vps1": {"wg": {"public": "VPSKEY="}}}
     doc = render(home, [vps1], ids, {"vps1": {"drive": 8975}})
@@ -821,7 +821,7 @@ def selftest() -> list[str]:
         problems.append("this side must be .1 of its own /24")
     if "AllowedIPs = 10.79.2.2/32" not in doc["wg"]:
         problems.append("a peer's AllowedIPs is its single address, not a subnet")
-    if "Endpoint = 93.184.216.5:51820" not in doc["wg"] or "PersistentKeepalive = 25" not in doc["wg"]:
+    if "Endpoint = 93.184.216.1:51820" not in doc["wg"] or "PersistentKeepalive = 25" not in doc["wg"]:
         problems.append("the dialing side sets the endpoint and a keepalive")
     # The dialing side's OWN port may move (a home NAT can blackhole one source port while every
     # other flow crosses) — and ONLY the dialing side: the far end's port is the address we dial.
@@ -912,7 +912,7 @@ def selftest() -> list[str]:
     # whole reason this is a list and not "one office, one tunnel".
     multi = render_multi([
         {"slot": 2, "side": 1, "dial": "home", "ports": {"drive": 8975},
-         "peer": {"office": "vps1", "public_key": "VPSKEY=", "endpoint": "93.184.216.5",
+         "peer": {"office": "vps1", "public_key": "VPSKEY=", "endpoint": "93.184.216.1",
                   "endpoint_port": 51820, "direction": "both"}},
         {"slot": 3, "side": 1, "dial": "home",
          "peer": {"office": "hp-laptop", "public_key": "HPKEY=", "endpoint": "192.168.16.102",
@@ -943,7 +943,7 @@ def selftest() -> list[str]:
     # The same pair, from the JOINING end: we are `.2`, the peer is `.1`, and we do not dial.
     joiner = render_multi([{"slot": 3, "side": 2, "dial": "remote", "listen_port": 51999,
                             "peer": {"office": "macbook", "public_key": "HOMEKEY=",
-                                     "endpoint": "93.184.216.12", "endpoint_port": 51830,
+                                     "endpoint": "93.184.216.6", "endpoint_port": 51830,
                                      "direction": "serve"}}])["files"]["pairs/wg3.conf"]
     if "Address = 10.79.3.2/24" not in joiner or "AllowedIPs = 10.79.3.1/32" not in joiner:
         problems.append("an office that joined as side 2 holds .2 and reaches .1")
@@ -1040,8 +1040,8 @@ def selftest() -> list[str]:
         if host == "six.example":
             return [(socket.AF_INET6, socket.SOCK_DGRAM, 17, "", ("2001:db8::7", 0, 0, 0))]
         raise socket.gaierror(-2, "Name or service not known")
-    if (endpoint_address("93.184.216.5", names), endpoint_address("office.example", names),
-            endpoint_address("six.example", names)) != ("93.184.216.5", "203.0.113.7", "[2001:db8::7]"):
+    if (endpoint_address("93.184.216.1", names), endpoint_address("office.example", names),
+            endpoint_address("six.example", names)) != ("93.184.216.1", "203.0.113.7", "[2001:db8::7]"):
         problems.append("an address stays itself, a name becomes its address, an IPv6 one is bracketed")
     try:
         endpoint_address("apex.example", names)
@@ -1080,7 +1080,7 @@ def selftest() -> list[str]:
     # LOOKING FOR A PEER WHOSE ADDRESS MOVED (2026-10-07). Only a LAN address is ever searched, the
     # search is nearest-first (a DHCP pool is contiguous) and it is bounded, and the address that was
     # just measured as dead is not offered back.
-    if not lan_address("192.168.16.102") or not lan_address("10.79.4.1") or lan_address("93.184.216.5"):
+    if not lan_address("192.168.16.102") or not lan_address("10.79.4.1") or lan_address("93.184.216.1"):
         problems.append("a LAN address is searchable, a public one is not")
     if lan_address("staging.digital-office.co.il"):
         problems.append("a name is never scanned — it is a decision, not a DHCP lease")
@@ -1096,9 +1096,9 @@ def selftest() -> list[str]:
     # WHO CAN DIAL WHOM (2026-10-12, lnk-032). A public office dials anything but a private address;
     # a private (LAN) office may dial a private address — possibly the next /24 over — and an office
     # that declared nothing dials whatever address it was given.
-    if not dialable_from_here("93.184.216.5", "") or not dialable_from_here("console.example.org", ""):
+    if not dialable_from_here("93.184.216.1", "") or not dialable_from_here("console.example.org", ""):
         problems.append("a public address or a name is dialable by anybody")
-    if dialable_from_here("192.168.16.100", "93.184.216.5") \
+    if dialable_from_here("192.168.16.100", "93.184.216.1") \
             or dialable_from_here("192.168.16.100", "console.staging.example"):
         problems.append("a public office can never dial a private address — the pair must be the other way")
     if not dialable_from_here("192.168.16.100", "192.168.5.15") \
@@ -1136,7 +1136,7 @@ def selftest() -> list[str]:
         problems.append("a udp pair is not the carrier's")
     if render_multi([dict(mac_side, transport="udp")], carry={"accept": True})["carry"]["listen"]:
         problems.append("an office with no tcp pair opens no port")
-    dialer = render_multi([dict(mac_side)], carry={"accept": False, "own_address": "93.184.216.5"})["carry"]
+    dialer = render_multi([dict(mac_side)], carry={"accept": False, "own_address": "93.184.216.1"})["carry"]
     if dialer["pairs"][0]["dial"] != [f"192.168.16.102:{CARRY_PORT}"] or dialer["pairs"][0]["scan"]:
         problems.append("the end that dialed over UDP dials the same address over TCP, and a public "
                         "office searches nothing")
@@ -1176,7 +1176,7 @@ def selftest() -> list[str]:
     t = 1_800_000_000
     dead = lambda shook: {"alive": False, "handshake_at": shook}           # noqa: E731
     coffee = {"wg2": dead(t), "wg6": dead(t + 40), "wg5": dead(t - 9000)}
-    pairs = [("wg2", "93.184.216.5"), ("wg6", "93.184.216.11"), ("wg5", "127.0.0.1")]
+    pairs = [("wg2", "93.184.216.1"), ("wg6", "93.184.216.5"), ("wg5", "127.0.0.1")]
     if roaming_stall(coffee, pairs) != ["wg2", "wg6"]:
         problems.append(f"two public pairs dead within the window are moved at once (the tcp pair never): "
                         f"{roaming_stall(coffee, pairs)}")
@@ -1184,16 +1184,16 @@ def selftest() -> list[str]:
         problems.append("two public pairs that died an hour apart are two peers, not this side's network")
     if roaming_stall(dict(coffee, wg6={"alive": True, "handshake_at": t + 9000}), pairs):
         problems.append("a public pair that is still alive means this side's network works")
-    if roaming_stall({"wg2": dead(t)}, [("wg2", "93.184.216.5")]):
+    if roaming_stall({"wg2": dead(t)}, [("wg2", "93.184.216.1")]):
         problems.append("one public pair dead alone waits for HEAL_AFTER: it may be the peer")
-    if roaming_stall({"wg2": dead(t), "wg3": dead(t)}, [("wg2", "93.184.216.5"), ("wg3", "192.168.16.101")]):
+    if roaming_stall({"wg2": dead(t), "wg3": dead(t)}, [("wg2", "93.184.216.1"), ("wg3", "192.168.16.101")]):
         problems.append("a LAN pair is not a public pair: off the LAN it is gone, whatever the port")
     if roaming_stall({"wg2": dead(t), "wg6": {"alive": False, "handshake_at": None}}, pairs[:2]):
         problems.append("a pair never measured since the container started proves nothing")
     gone = dict(coffee, wg7=dead(t - 86400))
     if roaming_stall(gone, pairs + [("wg7", "203.0.113.9")]) != ["wg2", "wg6"]:
         problems.append("a public peer dead since yesterday neither blocks this moment nor is moved with it")
-    if roaming_stall({"wg2": dead(t), "wg4": dead(t)}, [("wg2", "93.184.216.5"), ("wg4", "93.184.216.5")]):
+    if roaming_stall({"wg2": dead(t), "wg4": dead(t)}, [("wg2", "93.184.216.1"), ("wg4", "93.184.216.1")]):
         problems.append("two pairs to ONE public host are one peer, not this side's network")
 
     # The hub's relay (DGO-1097): both ends of every tcp pair that rides no door name the hub as their

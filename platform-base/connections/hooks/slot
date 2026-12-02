@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+#: slot — an outside service's place in «סודות», declared EMPTY; a person fills it in the Secrets screen:
+#:   ./dgo connections slot new <protocol> --origin https://… [--label "…"] [--login-url https://…] [--json]
+#:   ./dgo connections slot find [--origin https://…] [--service <word>] [--id <id>] [--json]
+#:   ./dgo connections slot list [--json]                      every slot declared so far
+#: `new` prints the slot's id, `waiting` or `filled`, and its link — never a value. The same address twice is the
+#: same slot. Protocols: platform-base/connections/protocols.yaml (`web_login` — a sign-in to a site; `secret` — one
+#: pasted value, `slot new secret --id <row>` or `--label "…" [--for <service>]`, which also prints its pickup link:
+#: opened anywhere, pasted into and saved once, until it expires — 24 h unless `--ttl <seconds>`).
+#
+# Why (v04b-302, DGO-2413): the owner's standing rule is that an outside service is used through its slot in
+# «סודות», and the agent gives the person the slot's link instead of asking for a password. This verb is how an
+# agent makes that slot: it carries no value, because a declaration that carries one is refused by the app.
+# It asks the app from inside its own container (loopback: the operator's path, as `state` does); the app answers.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+case "${1:-}" in ""|-h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${REPO_ROOT}/scripts/lib.sh"   # say, dcx
+
+dcx exec -T connections python - "$@" <<'PY'
+import json, os, sys, urllib.error, urllib.parse, urllib.request
+
+BASE = f"http://localhost:{os.environ.get('PORT', '8990')}"
+args = sys.argv[1:]
+verb, rest = args[0], args[1:]
+opts, words, as_json = {}, [], False
+i = 0
+while i < len(rest):
+    a = rest[i]
+    if a == "--json":
+        as_json = True
+    elif a.startswith("--") and i + 1 < len(rest):
+        opts[a[2:].replace("-", "_")] = rest[i + 1]
+        i += 1
+    else:
+        words.append(a)
+    i += 1
+
+
+def call(method, path, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(BASE + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:      # the app's refusal IS the answer: its words, as it said them
+        raw = e.read().decode("utf-8", "replace")
+        try:
+            return e.code, json.loads(raw)
+        except ValueError:
+            return e.code, {"error": raw[:300] or f"HTTP {e.code}"}
+    except urllib.error.URLError as e:
+        print(f"connections did not answer: {e.reason}", file=sys.stderr)
+        sys.exit(2)
+
+
+def line(s):
+    fields = ", ".join(f"{f['key']}{'' if f['set'] else ' (ריק)'}" for f in s.get("fields") or [] if f.get("required"))
+    return f"{s['id']}  {s['state']}  {s.get('origin') or '-'}  «{s.get('label')}»  [{fields}]  {s.get('link')}"
+
+
+if verb == "new":
+    secret = words[:1] == ["secret"]          # one pasted value, no address (DGO-2757): a row's id or a new label
+    if len(words) != 1 or not (opts.get("origin") or (secret and (opts.get("id") or opts.get("label")))):
+        print("usage: slot new <protocol> --origin https://… [--label \"…\"] [--login-url https://…]\n"
+              "       slot new secret --id <row> | --label \"…\" [--id <new-id>] [--for <service>] [--ttl <seconds>]",
+              file=sys.stderr)
+        sys.exit(64)
+    body = {"protocol": words[0]}
+    body.update({k: opts[k] for k in ("origin", "label", "login_url", "id", "for", "ttl") if opts.get(k)})
+    code, ans = call("POST", "/api/slots", body)
+    if code >= 400:
+        print(f"refused ({code}): {ans.get('error')}", file=sys.stderr)
+        if ans.get("protocols"):
+            print("protocols: " + ", ".join(ans["protocols"]), file=sys.stderr)
+        sys.exit(1)
+    if as_json:
+        print(json.dumps(ans, ensure_ascii=False))
+    else:
+        print(f"{ans['id']} {ans['state']}{'' if ans.get('created') else ' (already declared)'}")
+        print(f"link: {ans['link']}")
+        pick = ans.get("pickup") or {}
+        if pick.get("link"):
+            # the one link a person opens anywhere, pastes into and saves — good once, until it expires
+            import time as _t
+            until = _t.strftime("%Y-%m-%d %H:%MZ", _t.gmtime(int(pick.get("expires_at") or 0)))
+            print(f"pickup: {pick['link']}  (once, until {until})")
+    sys.exit(0)
+
+if verb in ("find", "list"):
+    q = {k: opts[k] for k in ("origin", "service", "id") if opts.get(k)} if verb == "find" else {}
+    if verb == "find" and not q:
+        print("usage: slot find [--origin https://…] [--service <word>] [--id <id>]", file=sys.stderr)
+        sys.exit(64)
+    code, ans = call("GET", "/api/slots" + ("?" + urllib.parse.urlencode(q) if q else ""))
+    if code >= 400:
+        print(f"refused ({code}): {ans.get('error')}", file=sys.stderr)
+        sys.exit(1)
+    if as_json:
+        print(json.dumps(ans, ensure_ascii=False))
+        sys.exit(0)
+    for s in ans.get("slots") or []:
+        print(line(s))
+    for inst in ans.get("instances") or []:
+        print(f"{inst['id']}  account  {inst.get('protocol')}  «{inst.get('label')}»")
+    if not (ans.get("slots") or ans.get("instances")):
+        print("no slot" + (" for that" if q else " declared yet"))
+        sys.exit(3 if q else 0)
+    sys.exit(0)
+
+print(f"unknown verb '{verb}' — slot new | find | list", file=sys.stderr)
+sys.exit(64)
+PY

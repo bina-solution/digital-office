@@ -8,9 +8,9 @@ whenToUse: כשמבקשים ממך לפתח, לשנות או לתקן אפליק
 
 ## קרא קודם (בסדר הזה)
 
-1. `ai/context/build-your-first-app.md` — האנטומיה המלאה: app.json, compose, routing/module, SSO, חיבורים, נתונים, השערים.
+1. `context/dgo/build-your-first-app.md` — האנטומיה המלאה: app.json, compose, routing/module, SSO, חיבורים, נתונים, השערים.
 2. `platform/schema/app.schema.json` — כל שדה מותר ב-app.json; `module.group` הוא רק `ראשי` / `עסק` / `תשתית` / `הגדרות`.
-3. דוגמאות: `apps/hello-bina/` (המינימום), `platform-base/machine/` (FastAPI + UI בעברית עם ערכת bina-ui), `apps/drive/app.py` + `apps/drive/connections_client.py` (ניהול מופעים לפי `ai/context/platform-service-contract.md`).
+3. דוגמאות: `apps/hello-bina/` (המינימום), `platform-base/machine/` (FastAPI + UI בעברית עם ערכת bina-ui), `apps/drive/app.py` + `apps/drive/connections_client.py` (ניהול מופעים לפי `context/dgo/platform-service-contract.md`).
 4. אייקונים לאריח: המפה `ICONS` ב-`platform-base/console/static/app.js`.
 
 ## כללים שנכשלים בשקט אם שוכחים
@@ -26,7 +26,7 @@ whenToUse: כשמבקשים ממך לפתח, לשנות או לתקן אפליק
 
 ```bash
 python3 platform/manager/reconcile.py validate
-./bbox apps enable <id>
+./dgo apps enable <id>
 ./scripts/dc up -d --build <id>
 ./scripts/dc ps <id>; ./scripts/dc logs --tail 50 <id>
 ./scripts/dc restart traefik-deployment   # host חדש מחזיר 404 עד הסנכרון

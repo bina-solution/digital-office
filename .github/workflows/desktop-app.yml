@@ -5,7 +5,8 @@ name: desktop-app
 # place they are downloaded from; the docs' download page links `releases/latest/download/<name>`, and the names
 # (electron-builder.yml's artifactName) never carry the version, so those links always give the newest.
 #
-# UNSIGNED until the owner's accounts arrive (DGO-1980, «בעלים»): Windows shows SmartScreen («More info → Run anyway»)
+# UNSIGNED until the code-signing accounts exist (DGO-1980: an Apple Developer account and a Windows code-signing
+# certificate): Windows shows SmartScreen («More info → Run anyway»)
 # and macOS refuses the first open until «Open Anyway» in Privacy & Security; the download page says so, click by click.
 #
 # Where: the public copy (bina-solution/digital-office), on GitHub's own machines, one per system, named and never
@@ -90,7 +91,9 @@ jobs:
           - os: windows-2025
             target: --win nsis --x64
           - os: macos-15
-            target: --mac dmg --universal
+            # one DMG per processor, both named here: a target on the command line with no arch is built for the
+            # runner's own alone. A universal one carried Chromium twice and weighed 214 MiB (DGO-2520).
+            target: --mac dmg --arm64 --x64
           - os: ubuntu-24.04
             target: --linux deb rpm AppImage --x64
     runs-on: ${{ matrix.os }}
@@ -100,11 +103,11 @@ jobs:
         shell: bash
         working-directory: packaging/desktop
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.release.outputs.tag || github.ref }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -207,7 +210,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p proof
-          dmg=$(ls dist/dgo-desktop-*.dmg | head -1)
+          arch=$(uname -m); [ "${arch}" = x86_64 ] && arch=x64   # the DMG this runner's own processor runs
+          dmg="dist/dgo-desktop-mac-${arch}.dmg"
+          [ -f "${dmg}" ] || { echo "::error::no ${dmg}: the build made $(ls dist/*.dmg 2>/dev/null | tr '\n' ' ')"; exit 1; }
           mnt=$(hdiutil attach -nobrowse "${dmg}" | awk -F'\t' '/\/Volumes\// {print $NF; exit}')
           cp -R "${mnt}/Digital Office.app" /Applications/
           hdiutil detach "${mnt}" -quiet
@@ -248,7 +253,7 @@ jobs:
           [ "${after:-0}" -le "${before:-0}" ] || { echo "::error::a browser started with the app"; exit 1; }
           echo "browsers running: ${before:-0} before, ${after:-0} after"
           pkill -x dgo-desktop || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: dgo-desktop-proof-${{ runner.os }}

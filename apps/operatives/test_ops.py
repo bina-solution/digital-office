@@ -26,7 +26,7 @@ inputs: {ref: "the item", text: "the comment"}
 reaches_people: false
 check: 'the command prints "commented on DGO-<n>"'
 ---
-1. ./bbox project-pln tasks comment <ref> --comment "<text>"
+1. ./dgo project-pln tasks comment <ref> --comment "<text>"
 """
 
 
@@ -42,7 +42,7 @@ class Reading(unittest.TestCase):
         self.assertEqual(meta["when"][0], "הוסף הערה ל-DGO-123")
         self.assertEqual(meta["inputs"]["ref"], "the item")
         self.assertIs(meta["reaches_people"], False)
-        self.assertTrue(body.startswith("1. ./bbox"))
+        self.assertTrue(body.startswith("1. ./dgo"))
 
     def test_front_matter_without_pyyaml(self):
         real = __import__
@@ -130,21 +130,21 @@ class Where(unittest.TestCase):
 
     def test_steps_keep_only_the_way_that_works_here(self):
         op = {"app": "mail", "steps": "1. Ask:\n   - here: `curl -s http://mailview:8976/x`\n"
-                                      "   - linked: `./bbox remote <office> <alias> /x`\n2. Answer."}
+                                      "   - linked: `./dgo remote <office> <alias> /x`\n2. Answer."}
         via = ops.steps_for(op, {"mail": False}, {"mail": [("vps1", "mailview")]})
-        self.assertIn("./bbox remote vps1 mailview /x", via)
+        self.assertIn("./dgo remote vps1 mailview /x", via)
         self.assertNotIn("curl", via)
         self.assertNotIn("linked:", via)
         here = ops.steps_for(op, {"mail": True}, {"mail": [("vps1", "mailview")]})
         self.assertIn("curl -s http://mailview:8976/x", here)
-        self.assertNotIn("bbox remote", here)
+        self.assertNotIn("dgo remote", here)
         self.assertIn("2. Answer.", here)
-        numbered = {"app": "mail", "steps": "1. here: `curl local`\n1. linked: `./bbox remote <office> <alias> /x`\n+ here: `b`"}
+        numbered = {"app": "mail", "steps": "1. here: `curl local`\n1. linked: `./dgo remote <office> <alias> /x`\n+ here: `b`"}
         self.assertNotIn("curl local", ops.steps_for(numbered, {}, {"mail": [("vps1", "mailview")]}))
         self.assertNotIn("+ here", ops.steps_for(numbered, {}, {"mail": [("vps1", "mailview")]}))
 
     def test_an_operative_that_cannot_run_here_has_no_broken_steps(self):
-        op = {"id": "mail.inbox", "title": "t", "app": "mail", "steps": "linked: `./bbox remote <office> <alias> /x`",
+        op = {"id": "mail.inbox", "title": "t", "app": "mail", "steps": "linked: `./dgo remote <office> <alias> /x`",
               "check": "c"}
         text = ops.show_text(op, {}, {})
         self.assertIn("not reachable", text)
@@ -306,7 +306,7 @@ class Matching(unittest.TestCase):
         # the relay's recipe names no operative id: a small model took `assets.show` for a file to cat
         self.assertTrue(got[0].startswith("# The latest mail in the inbox"), got[0][:80])
         self.assertNotIn("mail.inbox", got[0])
-        self.assertIn("./bbox remote vps1 mailview", got[0])
+        self.assertIn("./dgo remote vps1 mailview", got[0])
         self.assertEqual(got[1], "")
         # a person's `show` keeps it
         inbox = [o for o in self.ops if o.get("id") == "mail.inbox"][0]

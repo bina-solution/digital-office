@@ -365,7 +365,7 @@ async function askOpen() {
         + "מה זה פותח: כל מכשיר ברשת שבה המכונה נמצאת יגיע לעמוד הכניסה של הלשכה. הכניסה עצמה "
         + "נשארת השער — בלי משתמש ומפתח אין כניסה לשום מסך.\n"
         + "ומה נדרש בצד המכונה: כלל ב-Windows Firewall ל-TCP 80, מוגבל לרשתות של המכונה עצמה. "
-        + "הוא נוצר בהרצה של bbox.cmd run — קליק אחד של הרשאה.",
+        + "הוא נוצר בהרצה של dgo.cmd run — קליק אחד של הרשאה.",
     facts: [["כתובת", address], ["מה ייחשף", "עמוד הכניסה של הלשכה"], ["השער", "הכניסה של הלשכה"]],
   });
   if (!ok) return;
@@ -373,7 +373,7 @@ async function askOpen() {
   try {
     const r = await api("PUT", "api/routes/lan", { address });
     const applied = r.applied && r.applied.ok;
-    binaTell(applied ? "הנתיב נכתב והוחל" : "הנתיב נכתב; ההחלה מסתיימת בהרצה של bbox.cmd run",
+    binaTell(applied ? "הנתיב נכתב והוחל" : "הנתיב נכתב; ההחלה מסתיימת בהרצה של dgo.cmd run",
              applied ? "ok" : "warn");
   } catch (e) { binaTell(String(e.message || e), "bad"); }
   S.busy = false;
@@ -385,7 +385,7 @@ async function askClose() {
     title: "לסגור את הנתיב?",
     ok: "סגור",
     danger: true,
-    body: "הלשכה תפסיק לענות בכתובת הזו, וכלל החומה נמחק בהרצה של bbox.cmd run.\n"
+    body: "הלשכה תפסיק לענות בכתובת הזו, וכלל החומה נמחק בהרצה של dgo.cmd run.\n"
         + "מה זה מחזיר: המצב הקודם בדיוק — הקונסול נגיש רק על המכונה עצמה.",
   });
   if (!ok) return;

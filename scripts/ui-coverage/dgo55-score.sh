@@ -6,13 +6,13 @@
 # ui-map` runs, four score runs and one person reading four files. This is the one command.
 #
 # WHAT IT DOES, per profile:
-#   UI_MAP_APPS="bina mailview" UI_MAP_SHARDS=1 ./bbox ui-map --profile <p>   capture (2 apps only)
+#   UI_MAP_APPS="bina mailview" UI_MAP_SHARDS=1 ./dgo ui-map --profile <p>   capture (2 apps only)
 #   python3 scripts/ui-coverage/score.py --data <profile data> --profile <p>  the seven dimensions
 # and then prints ONE table: every scored view of both apps at both sizes, worst first.
 #
 # WHY SHARDS=1 AND ONE PROFILE AT A TIME: measured twice on this engine — four Chromium shards of
 # the full map took the host to load 223 and left orphan containers behind. Two apps are cheap; a
-# quiet window is still required, and `bbox ui-map` takes the heavy-job slot itself.
+# quiet window is still required, and `dgo ui-map` takes the heavy-job slot itself.
 #
 # Refuses to start on a full disk (<6 GiB free) or a busy engine (load1 > 20) instead of half-running.
 #
@@ -49,7 +49,7 @@ echo "free ${free_mb} MiB · load1 ${load1} · apps: ${APPS} · profiles: ${PROF
 for p in ${PROFILES}; do
   say "capture — ${p} (${APPS})"
   UI_MAP_APPS="${APPS}" UI_MAP_SHARDS=1 UI_MAP_SKIP_SEED="${SKIP_SEED}" \
-    ./bbox ui-map --profile "${p}" || { echo "capture failed for ${p}" >&2; continue; }
+    ./dgo ui-map --profile "${p}" || { echo "capture failed for ${p}" >&2; continue; }
 
   if [ "${p}" = desktop ]; then data="data/ui-map"; else data="data/ui-map/${p}"; fi
   say "score — ${p}"

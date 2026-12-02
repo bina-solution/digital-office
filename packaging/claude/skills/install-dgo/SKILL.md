@@ -13,14 +13,14 @@ When they change, this file changes with them.
 
 DGO runs a business's office on its own computer: a Hebrew right-to-left console in the browser, one sign-in
 for every app, one vault for every key, and apps (mail, drive, documents, chat, automations, an AI agent) as
-containers compiled from declarations. One command, `./bbox run`, brings it up. Licence AGPL-3.0.
+containers compiled from declarations. One command, `./dgo run`, brings it up. Licence AGPL-3.0.
 
 ## Rules for the agent
 
 - Work in the user's terminal on the user's own machine. Explain each command in one line before running it.
 - Never type a password for the user. `sudo` prompts, the Windows reboot after `wsl --install`, and the
   first-admin sign-in are the user's own steps: say exactly what to do and wait.
-- The first-admin link that `./bbox run` prints is a secret: whoever opens it first becomes the office's admin.
+- The first-admin link that `./dgo run` prints is a secret: whoever opens it first becomes the office's admin.
   Show it only to the user, and never paste it anywhere else.
 - `.env` holds every secret of the office. Never print it, never commit it.
 - Docker must be version 28. Do not install or upgrade Docker yourself: the office's installer does it.
@@ -34,8 +34,8 @@ containers compiled from declarations. One command, `./bbox run`, brings it up. 
 | Windows | WSL2 with the `Ubuntu` distribution, and `git` for Windows |
 | all | access to Docker Hub and GHCR; the first run builds images (10–15 minutes on a small machine) |
 
-On Linux, run `docker version` first: if a Docker other than 28 is installed, `./bbox install debian` stops
-and says so; replacing it is the user's decision (`BBOX_REPLACE_DOCKER=1 ./bbox install debian`; containers
+On Linux, run `docker version` first: if a Docker other than 28 is installed, `./dgo install debian` stops
+and says so; replacing it is the user's decision (`BBOX_REPLACE_DOCKER=1 ./dgo install debian`; containers
 stop, data is kept).
 
 ## 2. Install
@@ -50,13 +50,13 @@ First ask: is this a server with a domain of the business's own, or a computer t
 git clone https://github.com/bina-solution/digital-office
 cd digital-office
 DGO_LOCAL=1 ./debian-install.sh
-./bbox run
+./dgo run
 ```
 
-`./debian-install.sh` (the same as `./bbox install debian`) installs Docker 28.5.2 and pins it; with `DGO_LOCAL=1` it
-copies no `.env`, and `./bbox run` then makes a local office: every app at `<name>.localhost`, the console at
+`./debian-install.sh` (the same as `./dgo install debian`) installs Docker 28.5.2 and pins it; with `DGO_LOCAL=1` it
+copies no `.env`, and `./dgo run` then makes a local office: every app at `<name>.localhost`, the console at
 `http://console.localhost`. It refuses, with the reason, where this checkout's office already has containers or
-volumes. If the installer added the user to the `docker` group, they log out and back in before `./bbox run`.
+volumes. If the installer added the user to the `docker` group, they log out and back in before `./dgo run`.
 
 **A server with a domain.**
 
@@ -73,16 +73,16 @@ edit, with your file tool:
 BUSINESS_NAME=MyOffice
 ```
 
-Every address (`console.<name>.digital-office.co.il` and the rest) is derived from it; `./bbox run` refuses an office
+Every address (`console.<name>.digital-office.co.il` and the rest) is derived from it; `./dgo run` refuses an office
 whose name is empty, with one line saying what to write. A domain of their own is the `COMPANY_BASE_DOMAIN` line,
 and needs DNS records. Do not edit `DEPLOYMENT_NAME`, `DEPLOYMENT_DOMAIN` or `*_BASE_URL`: they are derived. Secrets
 are filled by the first run.
 
 ```bash
-./bbox run
+./dgo run
 ```
 
-On Ubuntu 26.04 (kernel 7.0.0-42 or later) postgres does not start under AppArmor: `./bbox apparmor status`
+On Ubuntu 26.04 (kernel 7.0.0-42 or later) postgres does not start under AppArmor: `./dgo apparmor status`
 shows it, and the fix changes the machine's policy, so it is the owner of the machine's call.
 
 ### macOS
@@ -90,12 +90,12 @@ shows it, and the fix changes the machine's policy, so it is the owner of the ma
 ```bash
 git clone https://github.com/bina-solution/digital-office
 cd digital-office
-./bbox run
+./dgo run
 ```
 
 The first run downloads a pinned Lima, creates the office's own Ubuntu VM with Docker 28 under `~/.bbox/macos`
 (no admin rights), creates `.env` (random secrets, `DEPLOYMENT_NAME=local`, the edge on port 8080), and brings
-the office up. `./bbox engine status` should say `Running`.
+the office up. `./dgo engine status` should say `Running`.
 
 ### Windows
 
@@ -105,14 +105,14 @@ restarts the computer and opens Ubuntu once. Then, in CMD or PowerShell, anywher
 ```
 git clone https://github.com/bina-solution/digital-office C:\path\you\like\digital-office
 cd C:\path\you\like\digital-office
-bbox.cmd install windows
+dgo.cmd install windows
 ```
 
 It prepares WSL and installs `git` and Docker 28 inside it; it may ask for `wsl --shutdown` and a second run.
 Set `BUSINESS_NAME` in `.env` as on Linux, then:
 
 ```
-bbox.cmd run
+dgo.cmd run
 ```
 
 ## 3. Hand it over
@@ -124,10 +124,10 @@ bbox.cmd run
    `[forward-auth] first run: open <sign-in address>/setup?code=<code>&rd=<console address>`.
    Give it to the user alone: they open it, choose a name and a password of at least 12 characters, and are the
    first admin. The link stops working once the admin exists.
-3. Check: `./bbox status` shows the containers healthy, `./bbox verify` exits without an error, and the user sees
-   the tiles in the console. (Not `./bbox onboarding` on a new office: it waits about four minutes for n8n, which
+3. Check: `./dgo status` shows the containers healthy, `./dgo verify` exits without an error, and the user sees
+   the tiles in the console. (Not `./dgo onboarding` on a new office: it waits about four minutes for n8n, which
    a new office does not run.)
-4. Tell the user: `./bbox stop` takes the office down and keeps the data; `./bbox reset` deletes all data and
+4. Tell the user: `./dgo stop` takes the office down and keeps the data; `./dgo reset` deletes all data and
    asks first.
 
 ## Where to read more

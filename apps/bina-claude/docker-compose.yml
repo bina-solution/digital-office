@@ -1,5 +1,5 @@
 # bina-claude — «קלוד דסקטופ» (Claude Desktop): ONLY the official Claude Desktop app, with ONE sign-in. There is
-# no terminal. A further copy, on its own account, is an instance (`bbox apps instance add bina-claude`, DGO-1920):
+# no terminal. A further copy, on its own account, is an instance (`dgo apps instance add bina-claude`, DGO-1920):
 # its compose file (instances/<id>/) is a copy of the services below, written again at every render, so whatever is
 # set here is set for every copy at the next compile.
 # The owner, 2026-11-09 (DGO-1684): «one login in the official claude desktop and we should have full cli
@@ -7,7 +7,7 @@
 #
 # Four channels on the desktop app's one sign-in:
 #   UI   — bina-claude-desktop below, streamed into the console's «קלוד דסקטופ» tile.
-#   CLI  — `./bbox agent --app bina-claude list|new|send|follow|cancel …` and `./bbox bina-claude …` (hooks/).
+#   CLI  — `./dgo agent --app bina-claude list|new|send|follow|cancel …` and `./dgo bina-claude …` (hooks/).
 #   API  — agent.v1 on :3091 (adapter/server.mjs), the service `bina-claude` here, published on the docker
 #          HOST's loopback only — the same shape as bina-ds's :3081. It reads the app's own session files and
 #          moves the app with its own entry points (desktop/drive); it runs no Claude of its own.
@@ -31,12 +31,18 @@ services:
       - BINA_CLAUDE_STATE=/data/bina-claude
       - BINA_CLAUDE_ADAPTER_PORT=3091
       # at most this many turns at once; one asked for beyond it waits in the adapter's line and its sender is
-      # told so (adapter/turn-queue.mjs, DGO-2126 — the HP starved on ten at once); 0 = no cap
-      - BINA_CLAUDE_MAX_TURNS=${BINA_CLAUDE_MAX_TURNS:-4}
+      # told so (adapter/turn-queue.mjs, DGO-2126 — the HP starved on ten at once); 0 = no cap. 8, the live-session
+      # cap: the desk's four lanes, its answerer, the Shabbat protocol's manager and one spare, with the one the desk
+      # keeps back (at 4 the desk never ran more than three, DGO-2622; at 6, 12:58 «the door's turns are full» with
+      # three lanes busy, DGO-2623). Memory stays bounded by BINA_CLAUDE_MAX_SESSIONS (8)
+      - BINA_CLAUDE_MAX_TURNS=${BINA_CLAUDE_MAX_TURNS:-8}
       - AGENT_TOKEN_FILE=/data/bina-claude/api-token
       # the desktop app's user (below): the adapter writes the app's brief and settings as that user
       - BINA_CLAUDE_DESKTOP_PUID=${BINA_CLAUDE_DESKTOP_PUID:-1000}
       - BINA_CLAUDE_DESKTOP_PGID=${BINA_CLAUDE_DESKTOP_PGID:-1000}
+      # flowpub's (adapter/flowtell.mjs): the office redis, for dgo:flow:bina-claude. The Claude sessions run in the
+      # desktop app's container, which is not given it.
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
       - TZ=${TZ:-Asia/Jerusalem}
       - BBOX_REPO_HOST=${BBOX_REPO_HOST:-/workspace/office}
       - BBOX_DOCKER_SOCK=/var/run/docker.sock
@@ -55,6 +61,9 @@ services:
       # (re)starts it — at a recreate, and after a crash — so a checkout in the middle of an update is what
       # a crash reloads.
       - ./adapter:/opt/bina-claude/adapter:ro
+      # The office's ONE flow.v1 publisher, read-only: the adapter tells each Claude turn on dgo:flow:bina-claude
+      # through its command line (adapter/flowtell.mjs, DGO-1885); REDIS_PASSWORD below is what it sends with.
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
       - type: bind
         source: ${BBOX_REPO_HOST:-../../}
         target: ${BBOX_REPO_HOST:-/workspace/office}
@@ -90,7 +99,7 @@ services:
   # The official Claude Desktop app (Dockerfile.desktop), streamed to the console's «קלוד דסקטופ» tile —
   # the owner, 2026-10-31: «I want the full native software … served like I serve browser 42». Its home
   # is /data/desktop on the SAME volume, so every session it keeps on disk is readable by the CLI
-  # (`./bbox bina-claude sessions`). Nothing is published; the stream is reached through the edge only.
+  # (`./dgo bina-claude sessions`). Nothing is published; the stream is reached through the edge only.
   bina-claude-desktop:
     image: ghcr.io/bina-solution/digital-office/bina-claude-desktop:${IMAGE_TAG:-latest}
     pull_policy: missing
@@ -147,10 +156,10 @@ services:
       - SELKIES_ENCODER=h264enc,jpeg
       - SELKIES_FRAMERATE=${BINA_CLAUDE_DESKTOP_FPS:-30}
       - SELKIES_ENABLE_CLIPBOARD=true
-      # The office's hands: the app's sessions run `./bbox` and `./scripts/dc` on
+      # The office's hands: the app's sessions run `./dgo` and `./scripts/dc` on
       # this office themselves — the owner, 2026-11-03 (DGO-1323): «אתה רץ בתוך הhp ואמור להיות לך גישה מלאה
       # להריץ כל פקודה … עזריה היה רק כרשת ביטחון». The socket is root on the host: his decision, recorded in
-      # ai/context/dgo-security.md. The desktop user joins the socket's group at start (Dockerfile.desktop).
+      # context/private/docs/dgo-security.md. The desktop user joins the socket's group at start (Dockerfile.desktop).
       - BBOX_REPO_HOST=${BBOX_REPO_HOST:-/workspace/office}
       - BBOX_DOCKER_SOCK=/var/run/docker.sock
       - BBOX_HOST_DOCKER_SOCK=${BBOX_DOCKER_SOCK:-/var/run/docker.sock}

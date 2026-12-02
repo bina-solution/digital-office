@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what this app holds, one `<name> <value>` per line:  ./bbox entities state
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo entities state
 #: The rows of every table of entities.db — the people and organizations the business works with, their roles and
 #: relations, where each came from, and the audit of every change. The data move (platform/manager/datahome.py,
 #: DGO-2019) reads it before it moves data/entities/state and again after, and sends the store back to its volume

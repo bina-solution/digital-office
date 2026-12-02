@@ -42,7 +42,7 @@ data-management:
 
 bina-ds:
   # The office agent's workspace: the repository, bind-mounted at its HOST path (BBOX_REPO_HOST, the
-  # same absolute path the engine sees, so `./bbox` and compose bind mounts resolve from inside the
+  # same absolute path the engine sees, so `./dgo` and compose bind mounts resolve from inside the
   # container). Tracked source, same reason as app-management above; the gate cannot clear it
   # statically because the source is an interpolated absolute path.
   - "${BBOX_REPO_HOST:-../../}"
@@ -77,18 +77,18 @@ portainer:
 # means "flagged by G26 and not app state", and `dgo_identity` is the opposite of that. It holds the
 # office's Ed25519 and WireGuard keys; it is declared in `apps/dgo-extend/app.json` → `data.volumes`,
 # so G26 passes on the declaration rather than on an exception here; and it is carried by
-# `bbox export` — a rebuilt office that lost it would be a NEW office to every peer, and every link
+# `dgo export` — a rebuilt office that lost it would be a NEW office to every peer, and every link
 # would have to be re-paired. Putting the name in the list below would tell the next reader that the
 # identity is not backed up, which is the one thing this file must never say about it.
 # (The gate is G26, `scripts/refactor/data-volumes-lint.py`; the round trip — export, restore, same
 # fingerprint — is the DGO-22 check in `apps/dgo-extend/tests/phase1.py`.)
 dgo-extend:
   # NOT the identity volume — that one stays declared in app.json (see above). This is the CARRIED
-  # DOORS directory: `./bbox export` writes a peer's door record under
+  # DOORS directory: `./dgo export` writes a peer's door record under
   # `${BBOX_REPO_HOST:-/var/lib/bbox}/.dgo/doors`, a path the app cannot name in `data.volumes`
   # without lying about the machine it runs on (the live office overrides the variable to its own
   # checkout). Waived at the DEFAULT a clone runs, which is what G26 can read from the tree alone;
-  # the door record is carried by `bbox export` beside the identity, not by a data backup.
+  # the door record is carried by `dgo export` beside the identity, not by a data backup.
   - "/var/lib/bbox/.dgo/doors"
 
 ci-runner:

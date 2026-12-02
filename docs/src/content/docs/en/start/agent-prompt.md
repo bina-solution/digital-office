@@ -24,7 +24,7 @@ curl -fsSL https://digital-office.co.il/install.sh | bash
 
 What it does, by computer:
 
-- **Linux (Debian or Ubuntu), without a domain:** downloads the repository into the folder `~/digital-office`, runs `DGO_LOCAL=1 ./debian-install.sh` and then `./bbox run`. The result is a local office.
+- **Linux (Debian or Ubuntu), without a domain:** downloads the repository into the folder `~/digital-office`, runs `DGO_LOCAL=1 ./debian-install.sh` and then `./dgo run`. The result is a local office.
 - **Linux, on a server with a domain:** give it the name of the business, and it writes it to the `BUSINESS_NAME` line in the `.env` file:
 
   ```bash
@@ -32,7 +32,7 @@ What it does, by computer:
   ```
 
   The business name: English letters, digits and hyphens only.
-- **macOS:** downloads the repository and runs `./bbox run`, which sets up the office's engine.
+- **macOS:** downloads the repository and runs `./dgo run`, which sets up the office's engine.
 - **Windows:** the command does not install. It prints the three commands you run in CMD or PowerShell, as in [Install on Windows](/en/start/install/windows).
 
 Two things can be changed: `DGO_DIR` is the folder (by default `~/digital-office`), and `DGO_REF` is the branch or version to download.
@@ -65,7 +65,7 @@ Give it the address [digital-office.co.il/llms.txt](https://digital-office.co.il
 ## How to check it worked
 
 - The command ends with the address of the centre, as the office recorded it in `CONSOLE_BASE_URL` in the `.env` file.
-- `./bbox status` shows the containers healthy, and `./bbox verify` exits without an error.
+- `./dgo status` shows the containers healthy, and `./dgo verify` exits without an error.
 
 ## Going further
 

@@ -2,7 +2,7 @@
 #
 # Two files, two owners:
 #   * platform.state.yaml          the OFFICE's desired state. Written at runtime (the console,
-#                                  `bbox apps enable|disable`); one per deployment; an office's own
+#                                  `dgo apps enable|disable`); one per deployment; an office's own
 #                                  file, like `.env` beside `.env.ex`. It is what the platform runs.
 #   * platform.state.default.yaml  THIS file. The product default, tracked in git, never written by
 #                                  anything. `reconcile.ensure_state()` copies it into place when a
@@ -22,7 +22,19 @@
 # that joined after that decision (computers, git, sites, domains, telegram-tv, project-pln,
 # dgo-extend, social-list, archify) are therefore off. Two joined the list on 2026-11-19 by the
 # owner's word (DGO-2048, DGO-2101): «זהות» (digital-assets) and «ישויות» (entities) — the business's
-# own records, which the documents and the other apps draw on (ai/context/business-domains.md).
+# own records, which the documents and the other apps draw on (context/private/docs/business-domains.md).
+#
+# 2026-11-25 (DGO-2520 decision C, DGO-2542): n8n and supabase say ON. INDOX requires `workflow` and
+# `data-api`, so the compiler pulled both in while this file said off; nothing that runs changed, the
+# declaration stopped lying. What a NEW office does not run of them is written as their PARTS, each named
+# off below its app: n8n's own Postgres (n8n-postgres — a new office's n8n has its own database and role on
+# the platform's sql), n8n's second worker (n8n-worker-2 — a new office has no backlog), supabase's Studio
+# (supabase-studio — the admin screen; rest, storage and kong stay) and apitools' speech engine
+# (apitools-asr — torch, over a gigabyte; it comes on with Meet, which uses `speech`). A part line is a
+# disposition like an app's, and these lines reach only new offices (reconcile.py running_parts): an office
+# whose own file never named a part runs it; one whose state is made again from this file keeps every part its
+# last compile ran by its own line; n8n's own Postgres runs while data/n8n/db holds n8n's database, whatever any
+# line says. `dgo apps enable <part>` takes one back; `dgo apps disable <part>` is an office's own choice.
 #
 # EVERY APP LINE IS A DISPOSITION AND NOTHING ELSE: `{ enabled: true|false }`. No `state:`, no `by:`,
 # no `remote:` — those describe a deployment's history, and a fresh install has none. Gate G23
@@ -57,12 +69,14 @@ apps:
   authentik:        { enabled: false }  # replaced by forward-auth (release 0.3.0)
   connections:      { enabled: true }   # secret-base
   autoheal:         { enabled: true }   # restarts containers docker marked unhealthy (opt-in label)
-  follow-runner:    { enabled: false }  # DGO_FOLLOW's schedule where bbox runs only in containers (the HP); a host
-                                        # `bbox run` installs a systemd timer instead (scripts/follow.sh, r030-205)
+  follow-runner:    { enabled: false }  # DGO_FOLLOW's schedule where dgo runs only in containers (the HP); a host
+                                        # `dgo run` installs a systemd timer instead (scripts/follow.sh, r030-205)
 
   # ── layer 2 — base apps ────────────────────────────────────────────────────────
   console:          { enabled: true }
-  n8n:              { enabled: false }   # provides workflow + automation-stdlib
+  n8n:              { enabled: true }    # provides workflow + automation-stdlib; INDOX and the office agent require it
+  n8n-postgres:     { enabled: false }   # part of n8n: its own Postgres 17 — a new office's n8n is on the platform's sql
+  n8n-worker-2:     { enabled: false }   # part of n8n: the second worker and its runner — a setting
   notifications:    { enabled: true }
   any-concurrency:  { enabled: false }
   machine:          { enabled: true }
@@ -71,7 +85,11 @@ apps:
 
   # ── layer 3 — the four business apps and the office agent ──────────────────────
   apitools:         { enabled: true }   # provides ocr + ledger
+  apitools-asr:     { enabled: false }  # part of apitools: speech to text (torch) — on with Meet, which uses speech
   indox:            { enabled: true }   # incoming documents
+  # INDOX's data API (rest, through kong) and the object store Drive keeps its files in (storage).
+  supabase:         { enabled: true }
+  supabase-studio:  { enabled: false }  # part of supabase: Studio + postgres-meta, the database's admin screen
   drive:            { enabled: true }
   mail:             { enabled: true }
   # 2026-09-17 (owner): "בינה" — the office agent, the platform's primary app going forward. A
@@ -83,7 +101,7 @@ apps:
   entities:         { enabled: true }
 
   # ── gallery — installable apps that ship DISABLED (the app-store surface).
-  #    Declared and present in the catalog; `bbox apps enable ollama` turns one on.
+  #    Declared and present in the catalog; `dgo apps enable ollama` turns one on.
   ollama:           { enabled: false }
   # The office's GitHub runner as an app (DGO-1797): an office that runs CI for the business enables it (the Dell).
   ci-runner:        { enabled: false }
@@ -97,9 +115,6 @@ apps:
   browser42:        { enabled: false }
   # Cache/queue inspector. Extracted out of the layer-1 `redis` app: nothing depends on it.
   redisinsight:     { enabled: false }
-  # Supabase on top of the platform db: kong + postgrest + storage + Studio. The db itself is
-  # layer-1 chassis (`postgres`); THIS is the optional observability/API surface over it.
-  supabase:         { enabled: false }
   # Automation-only app (kind: blueprint, owns no container): the Google Drive/Sheets/Gmail MCP
   # servers an n8n AI agent calls, plus an integration health probe.
   google-workspace-agent: { enabled: false }

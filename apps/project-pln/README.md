@@ -6,7 +6,7 @@ owner already uses on Plane Cloud, run here, on our own database, with no subscr
 
 The full research behind every decision in this directory (what is mandatory, what the real floor
 is, why Hebrew is the expensive part, how the cloud data comes across) is
-[`ai/context/plane-selfhost-research.md`](../../ai/context/plane-selfhost-research.md).
+[`context/private/docs/plane-selfhost-research.md`](../../context/private/docs/plane-selfhost-research.md).
 
 ## The shape, and why it is this shape
 
@@ -69,7 +69,7 @@ forged header with no cookie gets the same 302 a stranger gets (`verify` asserts
 
 Who may be signed in is **declared**, not guessed: `bootstrap.yaml` → `sso:` names office identities
 (authentik username, e-mail or uid) and the Plane account each one IS (`plane: owner` = the account
-`.env` declares); `bootstrap.py` — i.e. `./bbox project-pln onboard`, on every `bbox run` — applies
+`.env` declares); `bootstrap.py` — i.e. `./dgo project-pln onboard`, on every `dgo run` — applies
 it to `/app/data/office-identity.json`, which the middleware re-reads when it changes. No file, or a
 name nobody declared → nothing is signed in, and Plane's own form stands, which is also what happens
 when `PLANE_SSO_OUTPOST` is not answering: this middleware never fails a request.
@@ -171,7 +171,7 @@ In upstream Plane the only writer of that flag is the **instance-admin sign-up i
 `InstanceAdmin`) and the workspace/project that follow are created by hand in the UI. On this platform
 that is a missing declaration, so it is declared like every other app's bring-up — `bootstrap.yaml`
 (the state) + `bootstrap.py` (an applier that runs in `manage.py shell`) + `hooks/onboard` (the driver,
-called by `bbox run` and by `./bbox project-pln onboard`). Nothing is clicked, and `hooks/verify`
+called by `dgo run` and by `./dgo project-pln onboard`). Nothing is clicked, and `hooks/verify`
 asserts the result: the API answers, the declared state is in the database, and the owner can sign in.
 
 The owner's login comes from `.env`:
@@ -191,14 +191,14 @@ exists — and stores it, with the email and the origin, as the connection insta
 **חיבורים ומפתחות → חשבונות Plane**, audit-logged, one field at a time: Plane is the one app here with
 no office-written UI of its own, so that screen is where its password lives. The visible consequence,
 stated plainly: a password changed **inside** Plane is reverted by the next bring-up — change it in
-`.env` instead (`./bbox run`, or `./bbox project-pln onboard`), which is also the recovery path.
+`.env` instead (`./dgo run`, or `./dgo project-pln onboard`), which is also the recovery path.
 
 The bootstrap otherwise only ever acts on a fresh instance — an instance that already has an
 administrator under a DIFFERENT address is left completely alone (the hook says so and exits 0). The
 deliberate exception is a one-off hand-over:
 
 ```bash
-PLANE_OWNER_EMAIL=<the person's address> PLANE_OWNER_TAKE_OVER=1 ./bbox project-pln onboard
+PLANE_OWNER_EMAIL=<the person's address> PLANE_OWNER_TAKE_OVER=1 ./dgo project-pln onboard
 ```
 
 Without that second flag the hook refuses, because releasing an administrator is not a decision a
@@ -223,29 +223,29 @@ What makes that safe is the **edge, not the screen**: the whole `plane.<domain>`
 in `app.json`, so `/god-mode/` is behind the office SSO like the rest of the app — an unauthenticated
 visitor gets the authentik redirect, never the admin form. The daily product does not depend on this
 screen at all: workspaces, projects, states and labels are declared in `bootstrap.yaml` and applied
-by `bootstrap.py`, and the office reads and moves work items through `bbox project-pln tasks`.
+by `bootstrap.py`, and the office reads and moves work items through `dgo project-pln tasks`.
 
 To reach it: sign in to the office first, then open the app's own host and add `/god-mode/`. To
 verify the claim about the build:
 `docker exec project-pln-local grep -o 'lang="en"' /app/admin/index.html`.
 
 
-## Working the items from the CLI — `bbox project-pln tasks`  (DGO-8)
+## Working the items from the CLI — `dgo project-pln tasks`  (DGO-8)
 
 `plan` writes a plan INTO Plane; `tasks` reads and moves the result. It is the one implementation:
-the owner's `bbox agent tasks` and this agent's `plane-tasks` skill call the same verb, so "my tasks"
+the owner's `dgo agent tasks` and this agent's `plane-tasks` skill call the same verb, so "my tasks"
 means the same thing in both places.
 
 ```bash
-./bbox project-pln tasks list --project DGO --mine --as azaria
-./bbox project-pln tasks list --project DGO --state unstarted --json
-./bbox project-pln tasks show DGO-12
-./bbox project-pln tasks start DGO-12
-./bbox project-pln tasks done  DGO-12 --comment "what was done, where, the proof"
-./bbox project-pln tasks comment DGO-12 "…"      # or: take, to assign it to me
-./bbox project-pln tasks attach DGO-12 mockup.png notes.pdf   # a request's files, on its item
-./bbox project-pln tasks label MEET-15 נותח        # add labels by name; a missing one is created
-./bbox project-pln tasks link MEET-15 DGO-1003 EXF-2  # related both ways, across projects
+./dgo project-pln tasks list --project DGO --mine --as azaria
+./dgo project-pln tasks list --project DGO --state unstarted --json
+./dgo project-pln tasks show DGO-12
+./dgo project-pln tasks start DGO-12
+./dgo project-pln tasks done  DGO-12 --comment "what was done, where, the proof"
+./dgo project-pln tasks comment DGO-12 "…"      # or: take, to assign it to me
+./dgo project-pln tasks attach DGO-12 mockup.png notes.pdf   # a request's files, on its item
+./dgo project-pln tasks label MEET-15 נותח        # add labels by name; a missing one is created
+./dgo project-pln tasks link MEET-15 DGO-1003 EXF-2  # related both ways, across projects
 ```
 
 - **A read that is slow says so, and gives up** (the owner: «נכשל מהר במקום להיתקע»). DGO alone
@@ -305,7 +305,7 @@ means the same thing in both places.
 
 ### A plan costs what it changes  (DGO-559)
 
-`./bbox project-pln plan office` (513 items) took 3–4 minutes a run, and an unchanged plan paid most
+`./dgo project-pln plan office` (513 items) took 3–4 minutes a run, and an unchanged plan paid most
 of it: the four slow reads (the project list alone measured ~55 s under load) were asked on every run,
 an item of two lines compared "changed" wherever the payload carries `description_stripped` — it is
 Django's strip_tags, which glues adjacent blocks (`<p>A</p><p>B</p>` → "AB") where the applier put a
@@ -396,11 +396,11 @@ Cloud/Commercial-only, so this side of it is ours:
 #    plus PLANE_CLOUD_WORKSPACE and PLANE_LOCAL_WORKSPACE (the workspace slugs)
 # 2. STEP ONE — creates any missing LOCAL project (empty) and writes a plan per project. It reads
 #    the cloud and writes nothing else:
-./bbox project-pln import-cloud
+./dgo project-pln import-cloud
 # 3. review apps/project-pln/import-plans/<KEY>-plan.yaml (the unmatched-member list is the part a
 #    human has to fill in — cloud emails rarely match the local ones), then:
 # 4. STEP TWO — moves the work items in, using that plan. It REFUSES if no plan exists.
-./bbox project-pln import-cloud --apply
+./dgo project-pln import-cloud --apply
 ```
 
 `hooks/import-cloud` drives **[`plane-migrate`](https://pypi.org/project/plane-migrate/)** (PyPI,
@@ -438,9 +438,9 @@ to add the user to the project, not to reissue the token.
 ## Operating it
 
 ```bash
-./bbox apps enable project-pln
-./bbox project-pln onboard        # the declared first-run state (bbox run calls it too)
-./bbox project-pln verify         # bootstrapped, not merely healthy
+./dgo apps enable project-pln
+./dgo project-pln onboard        # the declared first-run state (dgo run calls it too)
+./dgo project-pln verify         # bootstrapped, not merely healthy
 ./scripts/dc up -d --build project-pln plane-db plane-redis plane-minio
 ./scripts/dc exec project-pln supervisorctl status         # migrator api worker proxy
 ./scripts/dc logs --tail 100 project-pln
@@ -482,7 +482,7 @@ console's server uses, and is never handed to a browser — with `embed: false` 
 that string to the BROWSER, which answers *"לא ניתן היה למצוא את כתובת ה-IP של השרת של project-pln"*.
 
 An install or enable from the apps screen starts containers but runs no app hooks — follow it with
-`./bbox run` (or the `onboard` verb above), which is what makes the instance signable-into.
+`./dgo run` (or the `onboard` verb above), which is what makes the instance signable-into.
 
 ## An instance that moved in
 
@@ -496,10 +496,10 @@ Adopting it is three steps, in this order:
 
 1. `PLANE_OWNER_EMAIL` in `.env` = the administrator the instance already has (`onboard` names him
    in its refusal).
-2. `./bbox run connections` — **the credential plane answers what `.env` said when ITS container
+2. `./dgo run connections` — **the credential plane answers what `.env` said when ITS container
    was created**, and its answer outranks the hook's. Run `onboard` without this step and the
    bootstrap is told the OLD address.
-3. `./bbox project-pln onboard`, then `./bbox project-pln verify`.
+3. `./dgo project-pln onboard`, then `./dgo project-pln verify`.
 
 What the bootstrap guarantees on the way (each one was a hole, found the first time this was done):
 
@@ -538,7 +538,7 @@ the hook.
 | Hebrew bundle installed | served shell is `<!DOCTYPE html><html lang="he" dir="rtl">`; 19 asset chunks carry the translation; the compiled i18n reads `localStorage.userLanguage \|\| "he"` with `RTL_LANGUAGES=["he","ar","fa","ur"]` |
 | `plane-migrate` against this instance | dry run read the project, its states and its work items and reported `[dry-run] would create: …` — so the tool speaks to a self-hosted v1.4.2 API. Verified locally→locally with a throwaway workspace; the cloud side needs the owner's token |
 | API writes need `ProjectMember` | a workspace member with no `ProjectMember` row gets **403 on every project-scoped endpoint** (work items, states, labels), and `plane-migrate` reports it as `Cannot access source project` |
-| **the declarative bootstrap** | on a pristine instance (`users=0 workspaces=0 setup_done=false`), `./bbox project-pln onboard` created 11 rows and flipped `is_setup_done`; a second run created 0 and kept 11 (`bbox project-pln verify` green after both). The whole thing is `bootstrap.yaml` + `bootstrap.py` + `hooks/onboard` |
+| **the declarative bootstrap** | on a pristine instance (`users=0 workspaces=0 setup_done=false`), `./dgo project-pln onboard` created 11 rows and flipped `is_setup_done`; a second run created 0 and kept 11 (`dgo project-pln verify` green after both). The whole thing is `bootstrap.yaml` + `bootstrap.py` + `hooks/onboard` |
 | **sign-in, end to end** | `POST /auth/get-csrf-token/` → `POST /auth/sign-in/` with `PLANE_OWNER_PASSWORD` answers `302 http://plane.localhost:8080/` — **no `error_code`** — and the session then reads `/api/users/me/profile/` as `language=he, is_onboarded=true, last_workspace_id=<the declared workspace>` and `/api/users/me/workspaces/` as the workspace with `role: 20`. A wrong password answers `302 …?error_code=5065&error_message=AUTHENTICATION_FAILED_SIGN_IN`, which is why `hooks/verify` matches `error_code` BEFORE the 302 |
 | **the owner's password** | minted into `.env` by `hooks/onboard` (`PLANE_OWNER_PASSWORD`) on first use and never printed; `hooks/verify` reads it back and proves it signs in. A deployment that already has one (ci-env.sh mints it) is used as-is — verified by running the hook against an instance with no admin and the password present |
 | **a second owner is refused** | with an existing `InstanceAdmin` under another email, `onboard` writes nothing, adds nobody, says so and exits 0 — verified by pointing `PLANE_OWNER_EMAIL` at a second address |
@@ -551,7 +551,7 @@ the hook.
 manager) hides soft-deleted rows. So `objects.get_or_create(user=…, instance=…)` finds nothing, tries
 an INSERT, and dies on `duplicate key value violates unique constraint
 "instance_admins_instance_id_user_id_2e80a466_uniq"` — a hard failure of a bring-up hook that must be a
-no-op on every `bbox run`. `bootstrap.py` therefore looks in `all_objects` and **revives** the row
+no-op on every `dgo run`. `bootstrap.py` therefore looks in `all_objects` and **revives** the row
 (`deleted_at = None`). Separately, deleting an admin *user* leaves its row behind pointing at nobody
 (`user` is `on_delete=SET_NULL`): the applier counts only rows with a live user and reports the
 dangling ones, and `hooks/verify` does the same — a row pointing at nobody is not an owner.

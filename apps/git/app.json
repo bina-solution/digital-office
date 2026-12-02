@@ -45,6 +45,9 @@
       "optional_ops": [
         "listDir",
         "deleteRepo",
+        "updateRepo",
+        "setRepoSecret",
+        "setRepoTopics",
         "submitReview",
         "deleteRelease",
         "listMirrors",

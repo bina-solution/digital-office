@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ops/host-baseline.sh — a Linux server office's host posture, declared once and applied the same way on
-# every server (DGO-1495: Exampleu's server, 2026-11-09; the plan it carries out: ai/context/dgo-security.md §3.5).
+# every server (DGO-1495: Exampleu's server, 2026-11-09; the plan it carries out: context/private/docs/dgo-security.md §3.5).
 #
 #   scripts/ops/host-baseline.sh check             # the host against this file, one line per fact
 #                                                  #   exit 0 all ok · 1 drift · 2 refused (no public interface)

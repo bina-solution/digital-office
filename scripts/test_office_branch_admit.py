@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""office_branch_admit (scripts/lib.sh): `bbox run` from a branch that is not the office's own (DGO-850).
+"""office_branch_admit (scripts/lib.sh): `dgo run` from a branch that is not the office's own (DGO-850).
 
     python3 scripts/test_office_branch_admit.py
 
 AGENTS.md rule 6: each office commits and runs on the branch its .env declares (DGO_BRANCH). Claude sessions are held
-by .claude/hooks/office-branch.py, but Azaria, Copilot and a person at the shell reach `bbox run` without it. The DGOs
+by scripts/claude-hooks/office-branch.py, but Azaria, Copilot and a person at the shell reach `dgo run` without it. The DGOs
 review found three offices on three code lines (S8, S20), so a fix landed on whichever branch the checkout was on.
 The check warns first, then refuses: an office that declares DGO_BRANCH_ENFORCE=1 refuses.
 
 Each case is a throwaway git checkout with branches o-dgo and other, plus a .env. lib.sh is sourced with REPO_ROOT
-set to that checkout, and office_branch_admit is called as `bbox run` calls it. It runs on the bash it finds (3.2 on
+set to that checkout, and office_branch_admit is called as `dgo run` calls it. It runs on the bash it finds (3.2 on
 a Mac, 5 on Linux). It needs git, and no engine or network.
 """
 import os
@@ -53,8 +53,8 @@ class OfficeBranchAdmit(unittest.TestCase):
         env.update(extra or {})
         env["REPO_ROOT"] = root or self.repo
         env["DOCKER_CONFIG"] = self.repo                 # sourcing lib.sh says nothing about this machine's docker
-        # as bbox runs it: set -euo pipefail, and the check's own answer read with `|| rc=$?`
-        script = ('set -euo pipefail; . "$1"; rc=0; office_branch_admit "bbox run" || rc=$?; '
+        # as dgo runs it: set -euo pipefail, and the check's own answer read with `|| rc=$?`
+        script = ('set -euo pipefail; . "$1"; rc=0; office_branch_admit "dgo run" || rc=$?; '
                   'echo "rc=${rc} said=${BBOX_BRANCH_ADMITTED:-}"')
         p = subprocess.run(["bash", "-c", script, "test", LIB], capture_output=True, text=True, env=env,
                            cwd=self.repo, timeout=60)
@@ -82,7 +82,7 @@ class OfficeBranchAdmit(unittest.TestCase):
         self.assertIn("DGO_BRANCH_ENFORCE=1 refuses it", err)
 
     def test_a_detached_checkout_is_said_and_never_refused(self):
-        # a converge checks out the declared commit detached, then runs `bbox run` (apps/dgo-extend/converge.py)
+        # a converge checks out the declared commit detached, then runs `dgo run` (apps/dgo-extend/converge.py)
         self.env_file("DGO_BRANCH=o-dgo\nDGO_BRANCH_ENFORCE=1\n")
         self.git("checkout", "-q", "other")
         with open(os.path.join(self.repo, "README"), "a") as f:

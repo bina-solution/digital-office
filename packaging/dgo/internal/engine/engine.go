@@ -1,13 +1,13 @@
 // Package engine answers `dgo engine doctor` and `dgo engine plan`: which docker ENGINE this office
 // runs on, decided the way bbox decides it, and the steps `bbox run` takes to provision it. It is the
-// first slice of the plan's engine piece (ai/context/dgo-architecture-2026.md §5.1, "the only place
+// first slice of the plan's engine piece (context/dgo/dgo-architecture-2026.md §5.1, "the only place
 // that knows an OS"; core-native-plan.md step 1) and it only READS: starting, stopping and
 // provisioning stay in bbox.cmd, bbox's need_docker and packaging/macos/engine.sh until a later
 // slice moves them in here.
 //
 // WHERE THE QUESTIONS ARE ASKED. bbox runs where the engine is, so every question is asked there: on
 // Linux this machine; on Windows the WSL distro `Ubuntu`, the way bbox.cmd hands over (never Docker
-// Desktop, a different dockerd with other data — ai/context/running-on-wsl.md); on macOS the Lima/vz
+// Desktop, a different dockerd with other data — context/dgo/running-on-wsl.md); on macOS the Lima/vz
 // guest under ~/.bbox/macos, the way engine.sh hands over. Only HOW a command reaches that host
 // differs, so the checks are bbox's Linux checks, written once.
 //
@@ -40,7 +40,8 @@ import (
 // The names bbox gives these, each written once there and used by the same name here.
 const (
 	distro      = "Ubuntu"                                         // bbox.cmd: wsl.exe -d Ubuntu
-	projectSock = "/run/bbox-docker.sock"                          // scripts/lib.sh: BBOX_DOCKER_SOCK's default
+	projectSock = "/run/dgo-docker.sock"                           // scripts/lib.sh: DGO_PROJECT_SOCK (cli-105)
+	formerSock  = "/run/bbox-docker.sock"                          // scripts/lib.sh: DGO_FORMER_SOCK, answered until cli-108
 	composeBin  = "/usr/libexec/docker/cli-plugins/docker-compose" // scripts/lib.sh: BBOX_COMPOSE's default
 	sandboxCA   = "/root/.ccr/ca-bundle.crt"                       // scripts/lib.sh: PROXY_CA's default, the cloud sandbox's tell
 	pinned      = "28"                                             // debian-install.sh's DOCKER_MAJOR; engine.yaml installs 28.5.2
@@ -176,6 +177,7 @@ type machine struct {
 	sockAtKind string            // what that path is
 	provisions bool              // need_docker's ensure_project_engine runs (it is not a socket, dockerd is there)
 	dropInSame bool              // with systemd: the drop-in bbox would write is already the one on disk
+	migrates   bool              // with systemd: the drop-in names the former socket alone — migrate_engine_name moves it
 	envFile    bool              // the checkout has a .env
 	project    string            // with no .env: the compose project bbox asks about (lib.sh office_project)
 	holds      int               // with no .env: office_holds_data's answer (holdsData …), or holdsUnasked
@@ -256,7 +258,7 @@ func (m *machine) wsl(s System) (host, bool) {
 	switch {
 	case !answered:
 		m.add(fail, "wsl", "WSL did not answer (Wsl/Service/0x8007274c): unknown, not missing",
-			"a timeout talking to the VM, not a failure inside it — retry (ai/context/running-on-wsl.md)")
+			"a timeout talking to the VM, not a failure inside it — retry (context/dgo/running-on-wsl.md)")
 	case !known:
 		m.add(fail, "wsl", "there is no WSL distro named "+distro, fix)
 	case !running:
@@ -662,7 +664,7 @@ func macHolds(lsof, port string) bool {
 }
 
 // listed reads a `wsl.exe -l … -q` answer: is the distro on it, and did WSL answer at all. WSL's own
-// timeout (Wsl/Service/0x8007274c) is "unknown, retry", never "missing" (ai/context/running-on-wsl.md).
+// timeout (Wsl/Service/0x8007274c) is "unknown, retry", never "missing" (context/dgo/running-on-wsl.md).
 func listed(out string, err error) (found, answered bool) {
 	if err != nil && (errors.Is(err, errTimeout) || strings.Contains(clean(out+err.Error()), "0x8007274c")) {
 		return false, false
@@ -758,7 +760,7 @@ func limaState(list, inst string) string {
 
 func (m *machine) linux(s System) host {
 	m.kind = "the docker engine of this machine"
-	m.inGuest = s.Env("BBOX_IN_GUEST") != ""
+	m.inGuest = s.Env("DGO_IN_GUEST") != "" || s.Env("BBOX_IN_GUEST") != "" // the former name, for one release (cli-105)
 	return host{name: "this machine", env: s.Env, root: m.root}
 }
 
@@ -766,9 +768,12 @@ func (m *machine) linux(s System) host {
 // sizes the stack by: bbox's Linux questions, the same on all three systems.
 func (m *machine) inside(s System, h host) {
 	if len(h.via) > 0 {
-		if _, err := h.run(s, "test", "-f", h.root+"/bbox"); err != nil {
-			m.add(fail, "checkout", h.root+" is not visible inside "+h.name+" — bbox cannot run this checkout there", "")
-			return
+		// the command's file says the checkout is there: dgo since cli-102 (DGO-2484), bbox in a checkout on older code
+		if _, err := h.run(s, "test", "-f", h.root+"/dgo"); err != nil {
+			if _, err := h.run(s, "test", "-f", h.root+"/bbox"); err != nil {
+				m.add(fail, "checkout", h.root+" is not visible inside "+h.name+" — bbox cannot run this checkout there", "")
+				return
+			}
 		}
 		where := "at " + h.root
 		if h.root == m.root {
@@ -813,13 +818,28 @@ func (m *machine) inside(s System, h host) {
 	if m.sandbox {
 		m.add(note, "sandbox", "a MITM egress proxy CA is here — bbox run CA-shadows every base image and builds first-party images one at a time (scripts/lib.sh ccr_*)", "")
 	}
-	m.sock, m.sockKind = or(h.env("BBOX_DOCKER_SOCK"), projectSock), "missing"
+	formerKind := "missing"
+	if k, err := h.run(s, "stat", "-L", "-c", "%F", formerSock); err == nil {
+		formerKind = strings.TrimSpace(k)
+	}
+	m.sock, m.sockKind = or(h.env("BBOX_DOCKER_SOCK"), defaultSock(s, h, formerKind)), "missing"
 	if k, err := h.run(s, "stat", "-L", "-c", "%F", m.sock); err == nil {
 		m.sockKind = strings.TrimSpace(k)
 	}
 	if m.have["docker"] == "" {
 		m.add(fail, "docker", "no docker CLI on the PATH of "+h.name, "docker not found — run: bbox install <debian|windows>")
 		return
+	}
+	// need_docker's first step (cli-105): an office whose drop-in is still the one dgo wrote before — the former socket
+	// alone — gets the content with both, with no restart; one edited by hand is left as it is. Said here, and in the
+	// plan as dgo says it.
+	if m.systemd && formerKind == "socket" {
+		on, _ := h.read(s, dropInConf)
+		m.migrates = strings.TrimRight(on, "\n") == dropInFormer()
+	}
+	if m.migrates {
+		m.add(note, "socket", "the drop-in names "+formerSock+" alone — dgo run, as root or with passwordless sudo, gives it "+
+			projectSock+" beside it (cli-105), and docker.service takes it at its next start, not before", "")
 	}
 	// bbox sources lib.sh before anything else, and lib.sh picks the engine right there (lib.sh:276):
 	// one that answers on a unix socket re-points BBOX_DOCKER_SOCK at itself. need_docker then
@@ -862,7 +882,7 @@ func (m *machine) inside(s System, h host) {
 	m.socket()
 	cb := or(h.env("BBOX_COMPOSE"), composeBin)
 	if _, err := h.run(s, "test", "-x", cb); err != nil {
-		m.add(fail, "compose", "no compose plugin at "+cb, "compose plugin missing at "+cb+" — run: bbox install debian (installs docker-compose-plugin)")
+		m.add(fail, "compose", "no compose plugin at "+cb, "compose plugin missing at "+cb+" — run: ./dgo install debian (installs docker-compose-plugin)")
 	} else {
 		m.add(pass, "compose", cb+" — the compose binary bbox names (never the docker plugin search)", "")
 	}
@@ -872,7 +892,7 @@ func (m *machine) inside(s System, h host) {
 // the refusal.
 type endpoint struct{ addr, os, err string }
 
-// kind is bbox_endpoint_kind: "native", "desktop" (Docker Desktop names itself), or "" — dead.
+// kind is dgo_endpoint_kind: "native", "desktop" (Docker Desktop names itself), or "" — dead.
 func (e endpoint) kind() string {
 	switch {
 	case e.err != "" || e.os == "":
@@ -893,7 +913,7 @@ func (e endpoint) said() string {
 	return e.os
 }
 
-// pick is bbox_select_engine: BBOX_DOCKER_HOST as given, else the first endpoint in bbox's order
+// pick is dgo_select_engine: BBOX_DOCKER_HOST as given, else the first endpoint in bbox's order
 // where an engine answers that is not Docker Desktop. It returns what bbox exports as DOCKER_HOST
 // ("" when nothing of ours answers — need_docker's refusal) and what each endpoint said.
 func pick(s System, h host, sock string) (string, []endpoint) {
@@ -917,7 +937,7 @@ func pick(s System, h host, sock string) (string, []endpoint) {
 	return "", tried
 }
 
-// exported is BBOX_DOCKER_SOCK after bbox_engine_chosen: only a unix socket can be bind-mounted, so
+// exported is BBOX_DOCKER_SOCK after dgo_engine_chosen: only a unix socket can be bind-mounted, so
 // only a unix endpoint replaces it.
 func exported(dockerHost, sock string) string {
 	if p, ok := strings.CutPrefix(dockerHost, "unix://"); ok {
@@ -935,15 +955,50 @@ func osOf(tried []endpoint, ep string) string {
 	return " (BBOX_DOCKER_HOST, taken as given)"
 }
 
+// defaultSock is lib.sh's dgo_default_sock: for this release the former path, which every office's containers mount
+// already — while it is a socket, or while the project path is not one either (need_docker provisions both) — so the
+// rename recreates nothing and no caller can disagree with another; the project path only where dockerd answers
+// there alone. cli-108 makes it the project path everywhere, once.
+func defaultSock(s System, h host, formerKind string) string {
+	if formerKind == "socket" {
+		return formerSock
+	}
+	if k, err := h.run(s, "stat", "-L", "-c", "%F", projectSock); err == nil && strings.TrimSpace(k) == "socket" {
+		return projectSock
+	}
+	return formerSock
+}
+
 // dropInConf is where ensure_project_engine teaches docker.service the project socket, and dropIn
 // what it writes there — compared first, so an identical file is never rewritten and the daemon
-// (and every container with it) is never restarted for nothing.
+// (and every container with it) is never restarted for nothing. Its name never changes (v040.yaml v04c-010): only
+// its content, which since cli-105 makes both sockets.
 const dropInConf = "/etc/systemd/system/docker.service.d/10-bbox-endpoint.conf"
+
+// dropInFormer is the drop-in every office was given before cli-105 — the former socket alone — the one content
+// migrate_engine_name moves: an edited one is never touched.
+func dropInFormer() string {
+	return "[Service]\nEnvironment=DOCKER_MIN_API_VERSION=1.24\nExecStart=\n" +
+		"ExecStart=/usr/bin/dockerd -H fd:// -H unix://" + formerSock + " --containerd=/run/containerd/containerd.sock"
+}
+
+// listen is dgo's engine_listen: dockerd's -H flags for the project socket — its own path and, for one release, the
+// former one beside it, both made before dockerd restores a container — or a path the office chose, alone.
+func listen(sock string) string {
+	if sock == projectSock || sock == formerSock {
+		return "-H unix://" + projectSock + " -H unix://" + formerSock
+	}
+	return "-H unix://" + sock
+}
 
 func dropIn(sock string) string {
 	return "[Service]\nEnvironment=DOCKER_MIN_API_VERSION=1.24\nExecStart=\n" +
-		"ExecStart=/usr/bin/dockerd -H fd:// -H unix://" + sock + " --containerd=/run/containerd/containerd.sock"
+		"ExecStart=/usr/bin/dockerd -H fd:// " + listen(sock) + " --containerd=/run/containerd/containerd.sock"
 }
+
+// migrateSaid is what migrate_engine_name says, word for word.
+const migrateSaid = "the project socket is " + projectSock + " now: docker.service listens there from its next start, beside " +
+	formerSock + " for this release"
 
 // notReachable is need_docker's refusal, word for word.
 func notReachable(sock string) string {
@@ -979,7 +1034,7 @@ func (m *machine) version(s System, h host) {
 }
 
 // socket is the address compose bind-mounts into traefik, machine, connections, app-management and
-// any-concurrency (BBOX_DOCKER_SOCK); bbox_assert_engine_socket refuses one that is not a socket.
+// any-concurrency (BBOX_DOCKER_SOCK); dgo_assert_engine_socket refuses one that is not a socket.
 func (m *machine) socket() {
 	switch {
 	case m.sockAtKind == "socket" && m.sockAt == m.sock:

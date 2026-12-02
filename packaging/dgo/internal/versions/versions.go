@@ -1,5 +1,5 @@
 // Package versions is «ניהול גרסאות», the office's one owner of versions (DGO-2138), starting at step M0 of its
-// migration (research_notes/DGO-2138 version management 2026-11-20/research.md §7.5): `dgo versions status`, which
+// migration (context/private/research/DGO-2138 version management 2026-11-20/research.md §7.5): `dgo versions status`, which
 // version of the line each office's branch holds, read from git alone and changing nothing.
 //
 // WHY THIS IS THE FIRST STEP. The owner, 2026-11-20: «כל מה שקשור לעדכוני גרסה ללשכה עצמה ולישומים הכל צריך להיות
@@ -92,7 +92,7 @@ func RealGit(root string) Git {
 // Anchored: a line commit that only MENTIONS a batch («issues: … and batch 92 …», 599a9c72b) is no batch (the reader).
 var batchRE = regexp.MustCompile(`^(?:\S+ → dgo-stable, )?batch (\d+)\b`)
 
-// envKey is the guard's own reading of DGO_BRANCH (.claude/hooks/office-branch.py `declared_branch`): `export` and
+// envKey is the guard's own reading of DGO_BRANCH (scripts/claude-hooks/office-branch.py `declared_branch`): `export` and
 // spaces allowed, the last assignment wins, quotes dropped.
 var envKey = regexp.MustCompile(`^\s*(?:export\s+)?DGO_BRANCH\s*=\s*(.*?)\s*$`)
 

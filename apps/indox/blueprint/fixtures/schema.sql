@@ -475,7 +475,7 @@ alter table incoming_documents add column if not exists "SYNC_NAME" TEXT;
 -- figure_company_id action. Because that workflow short-circuits on an apitools
 -- /docExists hash hit, a document whose bytes were already uploaded gets no THUMBNAIL
 -- (17 of 5,775 uploaded rows had one on 2026-08-06) — a backfill is needed for the
--- existing corpus. See ai/context/lane-d-n8n-consolidation-2026-08-06.md.
+-- existing corpus. See context/private/docs/lane-d-n8n-consolidation-2026-08-06.md.
 alter table incoming_documents add column if not exists "THUMBNAIL" TEXT;
 
 alter table incoming_documents add column if not exists "THUMBNAIL_COMPLETED" TEXT;
@@ -520,7 +520,7 @@ alter table public.ai_extraction_cache add column if not exists value TEXT;
 alter table public.ai_extraction_cache add column if not exists created_at timestamptz default now();
 
 
--- ============ sync-v3: reconciliation sync layer (ai/context/sync-v3-plan.md) ============
+-- ============ sync-v3: reconciliation sync layer (context/sync-v3-plan.md) ============
 -- ledger: row exists <=> item delivered (or quarantined needs_review). NO pending rows, ever —
 -- the live diff (source listing minus ledger) IS the todo list.
 create table if not exists sync_ledger (
@@ -955,7 +955,7 @@ update sync_cursor  set source = 'incoming-documents-main/' || source where sour
 
 
 -- ===========================================================================
--- EXTRACTION REFACTOR — Phase 1/2, additive only (ai/context/EXTRACTION-REFACTOR-PLAN.md).
+-- EXTRACTION REFACTOR — Phase 1/2, additive only (context/EXTRACTION-REFACTOR-PLAN.md).
 --
 -- Nothing here is renamed or dropped, and no existing writer is touched. This
 -- lays the groundwork for a later cutover (§3 Phase 5 of the plan): every
@@ -1031,7 +1031,7 @@ alter table incoming_documents add column if not exists "FROM_WAREHOUSE_CHECK" T
 --
 -- SYMMETRIC on purpose, so it is correct on BOTH sides of the pending rename
 -- (scripts/ops/rename-from-office-to-warehouse.py): today's writers set FROM_OFFICE and
--- FROM_WAREHOUSE follows; after the rename + `bbox n8n push` they set FROM_WAREHOUSE and
+-- FROM_WAREHOUSE follows; after the rename + `dgo n8n push` they set FROM_WAREHOUSE and
 -- FROM_OFFICE follows, so readers not yet repointed keep working. On UPDATE a side is mirrored
 -- only when the OTHER side changed and this one did not — a statement that genuinely changes both
 -- to different values is stored verbatim and the mirror stands down.

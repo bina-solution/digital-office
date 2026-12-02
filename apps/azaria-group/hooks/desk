@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+#: desk — the owner's requests in the group as records that move until he sees them done:  ./dgo azaria-group desk [list] | show|take|promise|done|close|reopen|answer <msg> …
+# The ledger, its rules and why it exists are apps/azaria-group/relay/desk.py (DGO-1352; moved here with the relay,
+# DGO-2504 — `./dgo telegram desk` is the same verb). It speaks to the office's redis by name: where the group's
+# answerer runs (a container on the office network) it runs right here, with the password read from .env and handed
+# over in the environment, never on a line; where `redis` does not resolve (the office's host) it runs in this app's
+# own container, which has both. With no words it lists what is open.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"   # read_env_value, npath, dcx; exports PYTHONIOENCODING=utf-8
+case "${1:-}" in
+  -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;;
+  "") set -- list ;;
+esac
+if getent hosts redis >/dev/null 2>&1; then
+  REDIS_PASSWORD="${REDIS_PASSWORD:-$(read_env_value REDIS_PASSWORD)}" \
+    exec python3 "$(npath "${SCRIPT_DIR}/../relay/desk.py")" "$@"
+fi
+dcx exec -T azaria-group python /app/relay/desk.py "$@"

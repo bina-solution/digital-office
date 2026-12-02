@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#: sync [--dry-run] [--uuid <zoom uuid>] [--days N] [--json] — one round now: fetch every finished Zoom recording that is not here yet, for «פגישות» to take (a dry run fetches nothing):  ./dgo meet-zoom sync --dry-run
+# Pipes the app's own CLI (apps/meet-zoom/cli.py) into its container (../where.sh). The app also runs a round by
+# itself every MEET_ZOOM_POLL_SECONDS; this verb is the same round, asked now.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+. "${SCRIPT_DIR}/../where.sh"
+mz_cli sync "$@"

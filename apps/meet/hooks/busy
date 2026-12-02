@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #: is a meeting running now? exit 0 with one line when it is (the office is not to be recreated under it), 1 when not
-# busy — asked by scripts/follow.sh before it takes dgo-stable into this office (r030-201): the `bbox run` that follows a
+# busy — asked by scripts/follow.sh before it takes dgo-stable into this office (r030-201): the `dgo run` that follows a
 # take may recreate the bridge, the recorder or the meeting page, and that ends every call in progress. Measured
 # 2026-11-03 on vps1: a conference was live at the moment the first take there would have run.
 # The bridge's own count, from inside its container — the reading hooks/verify prints. A bridge that cannot be read

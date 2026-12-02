@@ -9,5 +9,5 @@
     ".": "./lib/index.js",
     "./package.json": "./package.json"
   },
-  "license": "MIT"
+  "license": "AGPL-3.0-or-later"
 }

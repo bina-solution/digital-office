@@ -17,8 +17,17 @@
      sky    what is in motion, what only informs · a link
      lime   look here — a warning, something waiting
      plum   a person must act — a failure, a removal, the one final action
+   THE BRAND IS THE LOGO'S GREEN, AND OLIVE IS ONE HUE AMONG THE FOUR (the owner, 2026-11-12, group msg 918:
+   «תציע צביעה מחדש לפי הצבעים של הלשכה ולא רק ירוק חייב שזה יהיה בכל מקום»; DGO-1593). The proposal he was sent
+   on 11-17 (msgs 1174-1177) led with «חורש עמוק»: the accent, the side bar and the brand's pattern in the logo's
+   own colours (its tile on the light ground, its mint on the dark one), the dark ground the logo's deep green
+   instead of olive's, and every app in a hue of its own. That is what the accent tokens below say; olive keeps
+   «what is well» and its place among the hues, and every screen that names the accent follows by itself.
    Contrast, measured (WCAG): ink on the ground 13.7 · muted 4.65 · light text on olive 5.51 and on
    plum 9.54 · ink on lime 6.88 · its ink on sky 6.32 · sky-d 4.61 · lime-d 4.70 · violet 5.32 ·
+   the logo's glyph on its tile (the accent's ink) 7.44 · the accent's text step, the tile a shade deeper so a
+   hover or a press still moves: on the ground 8.88, on a card 9.71, on its own tint 7.90 · on the side bar its
+   ink 7.00, its muted 6.15 ·
    on the desk: its ink 6.32 (dark: 13.96), and 11.2 where the sky pales (dark: 5.12). */
 :root,:root[data-theme="light"]{
   color-scheme:light;
@@ -32,13 +41,13 @@
   --sky:#7baae3; --sky-d:#2a6fc4; --sky-soft:#edf3fb; --sky-line:#cddff4; --sky-ink:#13263f;
   --lime:#a9b84c; --lime-d:#69732e; --lime-soft:#f3f5e6; --lime-line:#dee4bb; --lime-ink:#1f2a17;
   --plum:#5b3349; --plum-d:#4a303b; --plum-soft:#e8e2e6; --plum-line:#c1b1ba; --plum-ink:#f3f5f7;
-  --accent:var(--olive); --accent-d:var(--olive-d); --accent-soft:var(--olive-soft); --accent-ink:var(--olive-ink);
+  --accent:var(--mark-tile); --accent-d:#164d3d; --accent-soft:#d3eee2; --accent-line:#c4e9d8; --accent-ink:var(--mark-glyph);
   --blue:var(--sky-d); --amber:var(--lime-d); --red:var(--plum);
   --violet:#7c5c6d;   /* plum, lifted a fifth toward white: someone has to look — nothing has failed */
   --ok:var(--olive); --warn:var(--lime-d); --danger:var(--plum); --info:var(--sky-d);
   --ok-soft:var(--olive-soft); --warn-soft:var(--lime-soft); --danger-soft:var(--plum-soft); --info-soft:var(--sky-soft);
   --red-soft:var(--plum-soft); --amber-soft:var(--lime-soft); --blue-soft:var(--sky-soft); --violet-soft:var(--plum-soft);
-  --side:var(--olive); --side-ink:#f3f5f7; --side-mut:#dce1da; --side-line:#788765;
+  --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
@@ -70,20 +79,22 @@
 [data-office-hue="plum"]   { --office-hue:var(--plum); }
 [data-office-hue="blue"]   { --office-hue:var(--blue); }
 [data-office-hue="violet"] { --office-hue:var(--violet); }
-/* the dark ground is the same four hues on the palette's own ink, and the SAME legend. Olive on that
-   ink is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.14
-   on a card, 4.82 on its own tint) — and the brand, the main action and «it is well» take that step.
+/* the dark ground is the same four hues on the logo's deep green, and the SAME legend. Olive on that
+   ground is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.49
+   on a card, 4.82 on its own tint) — and «it is well» takes that step; the brand and the main action
+   take the logo's mint (8.55 on a card, 5.89 on its own tint, the card on it 8.55). The ground itself,
+   measured: ink 16.42 on it and 14.40 on a card · muted 8.54 and 7.49.
    Lime stays «look here» and the sky «in motion», as on the light ground: were lime the accent here
    (it was, for a day), a warning, a selection and «it is well» were one colour. Each «-d» on its
    own «-soft» there, measured: olive 4.82 · sky 4.62 · lime 4.63 · plum 4.71. */
 @media (prefers-color-scheme:dark){
   :root{ color-scheme:dark;
-         --bg:#141b0f; --surface:#1f2a17; --surface-2:#192213; --ink:#f3f5f7; --muted:#a2a8a2; --line:#414a3b;
+         --bg:#0f1915; --surface:#172620; --surface-2:#13201b; --ink:#f3f5f7; --muted:#a9b6af; --line:#2d4239;
          --olive-d:#a5ba8c; --olive-soft:#384629; --olive-line:#56693f;
          --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
          --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
          --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
-         --accent:var(--olive-d); --accent-ink:var(--surface);
+         --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
          --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
          --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
          --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.3);
@@ -91,12 +102,12 @@
 }
 :root[data-theme="midnight"]{
   color-scheme:dark;
-  --bg:#141b0f; --surface:#1f2a17; --surface-2:#192213; --ink:#f3f5f7; --muted:#a2a8a2; --line:#414a3b;
+  --bg:#0f1915; --surface:#172620; --surface-2:#13201b; --ink:#f3f5f7; --muted:#a9b6af; --line:#2d4239;
   --olive-d:#a5ba8c; --olive-soft:#384629; --olive-line:#56693f;
   --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
   --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
   --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
-  --accent:var(--olive-d); --accent-ink:var(--surface);
+  --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
   --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
   --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
   --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.3);
@@ -151,16 +162,17 @@ svg.i.sm{width:16px;height:16px}
 
 /* ── side: brand, new, search, filter, list, account ─────────────────────────────────────────── */
 .brand{display:flex;align-items:center;gap:10px;padding:14px 14px 10px;min-height:58px}
-.mark{width:30px;height:30px;border-radius:8px;background:var(--olive);color:var(--olive-ink);display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:17px;flex:none;line-height:1}
+/* the mark's square is its letter's (30px at 17px): large text makes both larger, never the letter out of the square */
+.mark{width:1.76em;height:1.76em;border-radius:8px;background:var(--olive);color:var(--olive-ink);display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:17px;flex:none;line-height:1}
 .brand b{font-size:17px;font-weight:800;flex:1;letter-spacing:-.01em}
 .icbtn{width:38px;height:38px;border-radius:var(--r-ctl);display:inline-flex;align-items:center;justify-content:center;color:var(--ink);flex:none}
 .icbtn:hover{background:var(--olive-soft)}
-.newbtn{margin:0 12px 10px;display:flex;align-items:center;gap:10px;padding:0 14px;height:42px;border-radius:var(--r-ctl);background:var(--surface);border:1px solid var(--line);font-weight:600;box-shadow:var(--shadow)}
+.newbtn{margin:0 12px 10px;display:flex;align-items:center;gap:10px;padding:0 14px;min-height:42px;border-radius:var(--r-ctl);background:var(--surface);border:1px solid var(--line);font-weight:600;box-shadow:var(--shadow)}
 .newbtn:hover{border-color:var(--olive-line)}
-.search{margin:0 12px 8px;display:flex;align-items:center;gap:8px;padding:0 12px;height:38px;border-radius:var(--r-ctl);background:var(--surface);border:1px solid var(--line);color:var(--muted)}
+.search{margin:0 12px 8px;display:flex;align-items:center;gap:8px;padding:0 12px;min-height:38px;border-radius:var(--r-ctl);background:var(--surface);border:1px solid var(--line);color:var(--muted)}
 .search input{border:0;background:none;outline:0;flex:1;min-width:0;font:inherit;font-size:14px;color:var(--ink)}
 .chips{display:flex;gap:6px;padding:2px 12px 6px;flex-wrap:wrap}
-.chip{font-size:12.5px;padding:0 11px;height:30px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);display:inline-flex;gap:6px;align-items:center}
+.chip{font-size:12.5px;padding:0 11px;min-height:30px;line-height:1.3;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);display:inline-flex;gap:6px;align-items:center}
 .chip[aria-pressed="true"]{border-color:var(--olive-line);background:var(--olive-soft);color:var(--olive-d);font-weight:600}
 .chip .n{font-variant-numeric:tabular-nums}
 .list{flex:1;overflow:auto;padding:2px 8px 10px;min-height:0;overscroll-behavior:contain}
@@ -173,9 +185,10 @@ svg.i.sm{width:16px;height:16px}
 .row .t:dir(ltr){text-align:end}
 .top .ttl b:dir(ltr){text-align:end}
 .row .w{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-.row .m{grid-column:1/-1;display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);min-width:0}
+/* the second line leaves the «⋯» its corner: always shown on a phone, on hover at a desk — never drawn over the words */
+.row .m{grid-column:1/-1;display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);min-width:0;padding-inline-end:30px}
 .row .m span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.eng{display:inline-flex;align-items:center;font-size:11px;font-weight:600;padding:0 7px;height:19px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:var(--surface);flex:none}
+.eng{display:inline-flex;align-items:center;font-size:11px;font-weight:600;padding:0 7px;min-height:19px;line-height:1.3;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:var(--surface);flex:none}
 .eng.az{border-color:var(--olive-line);color:var(--olive-d);background:var(--olive-soft)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block;flex:none}
 .dot.run{background:var(--sky-d);animation:pulse 1.4s ease-in-out infinite}
@@ -212,12 +225,16 @@ svg.i.sm{width:16px;height:16px}
 
 /* ── main: top bar ───────────────────────────────────────────────────────────────────────────── */
 .top{display:flex;align-items:center;gap:6px;padding:8px 12px;min-height:58px;flex:none;border-bottom:1px solid var(--line);background:var(--surface)}
-.top .ttl{flex:1;min-width:0;display:grid;line-height:1.3;padding-inline:4px}
-/* a title in either language: its own direction (so an English one is cut at its END), aligned to the page's start */
-.top .ttl b{display:block;max-width:100%;font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:match-parent}
-.top .ttl small{font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center;white-space:nowrap;overflow:hidden}
+/* ONE line (DGO-2575): the title and what it runs on, two columns each as wide as its words up to an equal share of
+   the line — a short title leaves the model its whole name, and a long title and a long model name each give way to «…»
+   at half (msg 1751: a local model's long name had pushed the page sideways). A title in either language keeps its own
+   direction, so an English one is cut at its END */
+.top .ttl{flex:1;min-width:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,max-content);align-items:center;gap:8px;line-height:1.3;padding-inline:4px}
+.top .ttl b{display:block;min-width:0;font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:match-parent}
+.top .ttl small{min-width:0;overflow:hidden;font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center;white-space:nowrap}
+.top .ttl small bdi{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .only-phone{display:none}
-.runpill{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--sky-d);background:var(--sky-soft);border:1px solid var(--sky-line);border-radius:999px;padding:0 10px;height:26px;flex:none}
+.runpill{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--sky-d);background:var(--sky-soft);border:1px solid var(--sky-line);border-radius:999px;padding:0 10px;min-height:26px;line-height:1.3;flex:none}
 
 /* ── the conversation ────────────────────────────────────────────────────────────────────────── */
 .thread{flex:1;overflow:auto;min-height:0;overscroll-behavior:contain}
@@ -286,6 +303,10 @@ svg.i.sm{width:16px;height:16px}
 .tools li.think .md{font-size:13px;line-height:1.6;color:var(--muted);max-height:260px;overflow:auto}
 .tools .badge{font-size:11px;font-weight:600;color:var(--danger);border:1px solid var(--plum-line);border-radius:999px;padding:0 6px;flex:none}
 .msg-a.streaming .md{min-height:1.7em}
+/* the thinking as it is written (DGO-2758): its newest three lines, the older ones fading out above, the seconds beside */
+.thinking{display:grid;gap:4px}
+.thinking .wl{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink);font-variant-numeric:tabular-nums}
+.thinking .tail{font-size:13px;line-height:1.55;color:var(--muted);max-height:calc(3 * 1.55em);overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-mask-image:linear-gradient(to bottom,transparent,black 45%);mask-image:linear-gradient(to bottom,transparent,black 45%)}
 /* what Azaria asks, answered here; and his plan for the turn */
 .qcard,.todo{border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface);padding:12px 14px;display:grid;gap:10px;box-shadow:var(--shadow)}
 .qcard{border-color:var(--violet)}
@@ -310,6 +331,8 @@ svg.i.sm{width:16px;height:16px}
 .note.err{background:var(--danger-soft);color:var(--ink);border:1px solid var(--plum-line)}
 .note.err b{color:var(--danger)}
 .note.warn{background:var(--lime-soft);border:1px solid var(--lime-line)}
+/* a turn that failed on a passing fault and went on by itself: said once, quietly, in the flow */
+.note.quiet{display:flex;align-items:center;gap:8px;padding:2px 0;color:var(--muted);font-size:13px}
 .note.ask{border:1.5px solid var(--violet)}
 .note.ask b{color:var(--violet)}
 .typing{display:inline-flex;gap:8px;align-items:center;color:var(--muted);font-size:13.5px}
@@ -320,11 +343,12 @@ svg.i.sm{width:16px;height:16px}
 button.more-old:hover{color:var(--ink);border-color:var(--olive-line)}
 
 /* ── a new conversation ──────────────────────────────────────────────────────────────────────── */
-.hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px 18px;text-align:center}
-.hero .mark{width:46px;height:46px;border-radius:12px;font-size:25px}
+/* the welcome gives way to the composer: with large text it scrolls, and the box to write in stays on the screen */
+.hero{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;gap:16px;padding:24px 18px;text-align:center}
+.hero .mark{width:1.84em;height:1.84em;border-radius:12px;font-size:25px}
 .hero h2{font-size:27px;font-weight:700;margin:0;text-wrap:balance;letter-spacing:-.01em}
 .sugg{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:640px}
-.sugg button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:0 15px;height:36px;font-size:13.5px}
+.sugg button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 15px;min-height:36px;line-height:1.3;font-size:13.5px}
 .sugg button:hover{border-color:var(--olive-line);background:var(--olive-soft)}
 /* where it runs (DGO-2032): one card per place — Azaria in the cloud, Azaria on a computer of the office, the
    Claude app — the chosen one marked as an option of a question is; a place that cannot run says what it needs */
@@ -347,30 +371,62 @@ button.more-old:hover{color:var(--ink);border-color:var(--olive-line)}
 .pt{flex:1;min-width:0;display:grid;line-height:1.35}
 .pt b{font-size:14px}
 .pt small{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+/* a new key for a provider (msg 2577): its field opens under the row; a row with two actions wraps them under its
+   name on a narrow phone rather than pushing past the edge */
+.prow{flex-wrap:wrap}
+.prow .pt{min-width:150px}
+.prow .btn{flex:none}
+.keyrow{display:grid;gap:8px;padding:6px 4px 12px;border-bottom:1px solid var(--line)}
+.keyrow .why{margin:0}
 
 /* ── the composer ────────────────────────────────────────────────────────────────────────────── */
 .cwrap{flex:none;padding:8px 16px calc(8px + env(safe-area-inset-bottom,0px));background:var(--surface)}
 .cwrap .col{padding:0;gap:6px}
-.composer{border:1px solid var(--line);border-radius:24px;background:var(--surface);box-shadow:var(--shadow);padding:10px 10px 8px;display:grid;gap:6px}
+/* ONE column that the composer's own width sets — never its content's: a grid's column grows to its widest item, and
+   two pills that would not shrink pushed send out of the box (the owner's phone, msg 1751; apps/bina-ds/tools/phone-fit.mjs) */
+.composer{border:1px solid var(--line);border-radius:24px;background:var(--surface);box-shadow:var(--shadow);padding:10px 10px 8px;display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
 .composer:focus-within{border-color:var(--olive-line)}
 .composer textarea{border:0;outline:0;resize:none;background:none;font:inherit;color:var(--ink);min-height:46px;max-height:200px;padding:4px 8px;width:100%}
 .composer textarea::placeholder{color:var(--muted)}
-.cbar{display:flex;align-items:center;gap:6px}
+/* the controls of the conversation (a Claude one: the model with its effort, and the run mode) at the start; the
+   paperclip beside send at the end, where the owner drew it (DGO-2575). Words are never cut while a line can hold them:
+   when the controls and the pair beside send do not fit one line, the pair goes under them, at the end; when the two
+   controls do not fit one line, each takes its own; only a control wider than the whole line ends its words in «…».
+   Nothing is pushed out of the box (msg 1751). */
+.cbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.cbar .ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:1 1 auto;min-width:0;font-size:13px}
+.cbar .cgo{display:flex;align-items:center;gap:6px;flex:none;margin-inline-start:auto}
+.cbar .pill{flex:0 1 auto;max-width:100%;overflow:hidden}
+.pill.cl{padding:0 10px;gap:5px}
+.pill.cl small{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap}
+.pill.cl .i.sm{flex:none}
+.pill.busy{opacity:.55;pointer-events:none}
+/* the ring beside the run mode (DGO-2575): how much of the model's context window the conversation uses. Its own size,
+   never shrinking or growing (on a phone it takes the mode's shield's room: below); the warning colour from 80%. The
+   mode and its ring are one unit (.cmodex) that never breaks between them: it wraps whole, as the mode alone did, and
+   at the very narrowest the pill shortens its words with «…» rather than leave the ring on a line of its own */
+.cmodex{display:inline-flex;align-items:center;gap:6px;flex:0 1 auto;min-width:0;max-width:100%}
+.cctx{flex:none;display:inline-flex;width:22px;height:22px}
+.cctx[hidden]{display:none}
+.cctx svg{width:22px;height:22px;transform:rotate(-90deg)}
+.cctx circle{fill:none;stroke-width:2.5}
+.cctx .trk{stroke:var(--line)}
+.cctx .fil{stroke:var(--accent);stroke-linecap:round}
+.cctx.hi .fil{stroke:var(--warn)}
 /* files going with the message, a drop that lands on the composer, and an edit in progress */
 .fchips{display:flex;flex-wrap:wrap;gap:6px}
-.fchip{display:inline-flex;align-items:center;gap:5px;max-width:240px;height:30px;padding-inline:10px 2px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);font-size:12.5px}
+.fchip{display:inline-flex;align-items:center;gap:5px;max-width:min(240px,100%);min-height:30px;line-height:1.3;padding-inline:10px 2px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);font-size:12.5px}
 .fchip bdi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .fchip .icbtn{width:26px;height:26px}
 .composer.drop{border-color:var(--accent);box-shadow:0 0 0 3px var(--olive-soft)}
-.cbar .clip{width:36px;height:36px;color:var(--muted)}
+.cbar .clip{width:36px;height:36px;color:var(--muted);flex:none}
 .editing{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink);background:var(--olive-soft);border:1px solid var(--olive-line);border-radius:var(--r-ctl);padding:6px 10px}
 .editing span{flex:1}
 .linkish{color:var(--info);text-decoration:underline;text-underline-offset:2px;font-size:inherit;padding:0}
-.cbar .sp{flex:1}
 .send{width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--accent);color:var(--accent-ink);flex:none}
 .send[disabled]{background:var(--olive-soft);color:var(--olive-line);cursor:default}
 .send.stop{background:var(--ink);color:var(--surface)}
-.pill{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2);font-size:13px;font-weight:600;max-width:70%;min-width:0}
+.pill{display:inline-flex;align-items:center;gap:6px;min-height:36px;line-height:1.3;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2);font-size:13px;font-weight:600;max-width:70%;min-width:0}
 .pill span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pill.static{cursor:default}
 .hint{font-size:12px;color:var(--muted);text-align:center}
@@ -392,6 +448,23 @@ button.more-old:hover{color:var(--ink);border-color:var(--olive-line)}
 .opt .ck{color:var(--olive-d);visibility:hidden}
 .opt[aria-checked="true"] .ck{visibility:visible}
 .ogrp{font-size:12px;font-weight:600;color:var(--muted);padding:6px 4px 0}
+/* the Claude menus (DGO-2575): a mode that asks nothing is said in the colour of a person's act; the efforts are one
+   row of five; a switch is a row with its toggle; the older models fold under «more» */
+.opt .nm small{font-size:11.5px;font-weight:500;color:var(--muted);margin-inline-start:4px}
+.opt.warn .nm{color:var(--plum-d)}
+/* the five efforts share a row while their words fit, and wrap to a second row when they would not (narrow, large text) */
+.seg{display:flex;flex-wrap:wrap;gap:4px;padding:3px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface-2)}
+.seg button{flex:1 0 0;min-width:max-content;min-height:34px;padding:0 8px;border-radius:8px;font-size:13px;font-weight:600;color:var(--muted);position:relative}
+.seg button[aria-checked="true"]{background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1px var(--olive-line)}
+.seg button[disabled]{cursor:default;opacity:.7}
+.seg button.rec::after{content:"";position:absolute;top:5px;inset-inline-end:6px;width:5px;height:5px;border-radius:50%;background:var(--olive)}
+.opt.c{padding:8px 10px}
+.opt.info{cursor:default;color:var(--muted)}
+.opt.info:hover{background:none}
+details.more{border-radius:var(--r-ctl)}
+details.more summary{display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;list-style:none}
+details.more summary::-webkit-details-marker{display:none}
+details.more[open] summary .i{transform:rotate(180deg)}
 .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r-ctl);overflow:hidden}
 .facts div{background:var(--surface);padding:8px 10px;display:grid;line-height:1.35;min-width:0}
 .facts small{font-size:11px;color:var(--muted)}
@@ -415,15 +488,28 @@ button.more-old:hover{color:var(--ink);border-color:var(--olive-line)}
   .app.drawer .side{transform:none;visibility:visible;box-shadow:var(--shadow-lg);transition:transform .22s ease}
   .app.drawer .scrim-side{display:block;position:absolute;inset:0;background:var(--scrim);z-index:14}
   .top{border-bottom:0;padding-top:calc(8px + env(safe-area-inset-top,0px))}
-  .top .ttl{text-align:center}
+  .top .ttl{justify-content:center}
   .top .ttl b:dir(ltr){text-align:center}
-  .top .ttl small{justify-content:center}
+  /* the phone's one line gives the title the room: the model's name says the engine already */
+  .top .ttl small .eng{display:none}
+  .pill.cl{min-height:34px}
+  /* the phone's bar holds its two controls, paperclip and send on one line (every mode and effort at 384px, measured):
+     a control's own frame says it opens; the trailing ▾ is the desk's */
+  .cbar .pill > .i.sm:last-child{display:none}
+  /* …and the ring beside the run mode (DGO-2575) takes no room of its own: with it shown, the mode's words say what the
+     pill is and its shield is the desk's. Ring 15px + the unit's gap 6 = the shield's 16 + the pill's gap 5 — the unit
+     is exactly as wide as the mode was, so the bar holds, and breaks, exactly where it did. (The owner's own bar at ~390px, «Opus 5.5 אקסטרה» + «בלי הרשאות», had about 22px left
+     beyond its gap — ci-artifacts/desk-1652/dgo2575-live.jpg — and «בינונית» with «אישור עריכות» has less: a ring of
+     22 and its gap would wrap the bar.) */
+  .cbar .pill.withctx > .i.sm:first-child{display:none}
+  .cctx,.cctx svg{width:15px;height:15px}
   .scrim{align-items:flex-end;padding:0}
   .sheet{width:100%;border-radius:22px 22px 0 0;max-height:84%;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
   .col{padding-inline:14px}
   .cwrap{padding-inline:10px}
   .hero h2{font-size:23px}
-  .place{width:calc(50% - 4px)}
+  /* two places a row while each keeps its name whole; one a row when the text is large or the phone narrow */
+  .place{width:auto;flex:1 1 calc(50% - 4px);min-width:min(100%,10em)}
   .msg-u{max-width:90%}
 }
 @media (prefers-reduced-motion:reduce){.dot.run{animation:none}.side,.tools>button .chev{transition:none}}

@@ -29,7 +29,7 @@ import java.net.Proxy;
 import java.net.URL;
 
 /**
- * The app (DGO-1071, DGO-1084): this phone's DGO — the whole office, as `bbox run` brings it up on every
+ * The app (DGO-1071, DGO-1084): this phone's DGO — the whole office, as `dgo run` brings it up on every
  * other OS. The first open unpacks the office's machine from the APK (assets/guest: the engine's guest,
  * made in CI with the office and its images in it) and starts the engine ({@link EngineService}); every
  * open shows how far the office has come — its own lines, from the machine's console — and opens the
@@ -275,7 +275,7 @@ public class MainActivity extends Activity {
     // ── is the office up? ─────────────────────────────────────────────────────────────────────────
 
     /**
-     * Up = the office's edge answers AND, on a machine that writes bbox's lines to its console, bbox run said
+     * Up = the office's edge answers AND, on a machine that writes bbox's lines to its console, dgo run said
      * "up" (the edge alone cannot tell: the sign-in answers for every host before the console behind it is
      * ready). That a machine writes them is remembered: on a later boot the containers are back before
      * bbox's first line, and the edge would answer early. Only a machine never seen to write one is judged
@@ -419,7 +419,7 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * bbox run's last word on the office's console, its codes already gone (tail): «up.» — up; «up, with
+     * dgo run's last word on the office's console, its codes already gone (tail): «up.» — up; «up, with
      * problems:» — up, a part of it not (the ending a unit that sets BBOX_ASSUME_DNS_OK is still given); «NOT up:»
      * — a fatal problem, the run's exit 3 (DGO-995). Each ENDS the run: whoever waits for it stops waiting, and
      * the screen opens on what the office says about itself. Read here once, so the three readers agree.

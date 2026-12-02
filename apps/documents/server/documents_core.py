@@ -2,7 +2,7 @@
 
 The owner (bina-261109-vjlwcr, 11:01): «כרגע יש לנו מסמכים נכנסים ומסמכים שלי … פשוט לאפליקציית מסמכים אחת». Today
 the issued half lives in apitools' ledger (shown by «המסמכים שלי») and the incoming half in INDOX («מסמכים נכנסים»).
-This module is the store of record's INDEX over both, per ai/context/research/DGO-1630-documents-app.md (hp-dgo,
+This module is the store of record's INDEX over both, per context/private/docs/research/DGO-1630-documents-app.md (hp-dgo,
 e464d7f1): it moves no data and copies no book. Every row says which provider holds the document (`provider`, `ref`);
 the index is derived and disposable — dropped, it is rebuilt from the providers with no loss and no duplicate.
 
@@ -183,6 +183,11 @@ def _not_again(page: list, prev: set, what: str) -> set:
 
 
 MAX_ROWS = 500_000                                         # a provider that never stops paging is a fault, not a book
+#: The 300 s loop asks each provider one question first (`rev()`, a number that moves when its documents do) and reads
+#: it whole only when that number moved, when it cannot answer, and at least this often whatever it says (a timestamp
+#: race, a hard delete no marker sees). Measured on the HP, 2026-11-24 (DGO-2214): with every pass a whole read, the
+#: drive alone was asked `GET /api/files` 611 times an hour, nobody at the screen. A manual sync always reads whole.
+FULL_EVERY = max(600, int(os.environ.get("DOCUMENTS_FULL_SYNC_SECONDS", "86400") or 86400))
 
 
 # ── the providers ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -272,6 +277,29 @@ class IndoxProvider:
             return [""]                                    # "" = the main repo
         return [str(r["id"]) for r in rows]
 
+    # the newest change of an instance's table (trg_incdoc_touch keeps updated_at, indexed) and its count
+    REV = {"mode": "filter", "filter": {"updated_at": {"op": "not_null"}}, "select": ["updated_at"],
+           "order": [{"col": "updated_at", "dir": "desc"}], "limit": 1, "with_count": True}
+
+    def rev(self) -> str | None:
+        """Per instance, its newest updated_at and its row count — one indexed read each; None when an instance cannot
+        say (a table without updated_at: 400; a backend with no count): then the whole read, as before."""
+        out = []
+        for inst in self.instances():
+            try:
+                got = self.c.post_read(f"/repos/{self.repo}/documents/query", self.REV, {"instance": inst or None})
+            except ProviderHTTPError as e:
+                if e.code in (400, 422):
+                    return None
+                raise
+            got = got if isinstance(got, dict) else {}
+            rows, total = got.get("rows") or [], got.get("total")
+            top = rows[0].get("updated_at") if rows and isinstance(rows[0], dict) else None
+            if not isinstance(total, int) or isinstance(total, bool) or (total and not top):
+                return None
+            out.append(f"{inst or 'main'}={top or ''}/{total}")
+        return "|".join(out)                               # an instance added or removed moves it too
+
     def _query(self, inst: str, offset: int, wide: bool) -> dict:
         body = {"mode": "all", "limit": self.PAGE, "offset": offset, "order": self.ORDER}
         if not wide:
@@ -356,6 +384,12 @@ class DriveProvider:
 
     def ping(self):
         _shaped(self._get("/api/folders", {}), dict, "the drive")
+
+    def rev(self) -> str | None:
+        """The drive's change number (GET /api/changes: drive-local's newest created/updated with the counts, Google's
+        start page token), with the profile and the roots in it — None from an engine that has none."""
+        got = _shaped(self._get("/api/changes", {}), dict, "the drive").get("rev")
+        return None if got in (None, "") else f"{self.profile}|{','.join(self.roots)}|{got}"
 
     def tree(self) -> dict:
         """{folder id: path} of every live folder, each path built from its parents' names (a loop is cut)."""
@@ -508,7 +542,7 @@ CREATE TABLE IF NOT EXISTS announced (id TEXT NOT NULL, kind TEXT NOT NULL, at R
 SHRINK_FLOOR = 50                                          # below this many rows a half may empty freely
 SHRINK_SHARE = 0.5                                         # a sync that would remove half or more is refused
 
-# ── Hebrew search (DGO-2029, research_notes/DGO-2029 …/05) ───────────────────────────────────────────────────
+# ── Hebrew search (DGO-2029, context/private/research/DGO-2029 …/05) ───────────────────────────────────────────────────
 # No search engine handles Hebrew's attached prefixes, its final letters or its marks, so the matching is ours.
 # Text and query are both folded: niqqud and cantillation dropped, ך→כ ם→מ ן→נ ף→פ ץ→צ, ׳ ״ ' " dropped, Latin
 # lowered. A row's words are kept as written AND without up to two of ו/ה/ב/כ/ל/מ/ש in front (three letters stay),
@@ -605,7 +639,7 @@ class Index:
         (`events_dropped`) and said in the sync's own event, not told one by one."""
         now = now or time.time()
         differs = " OR ".join(f"d.{c} IS NOT stage.{c}" for c in CONTENT)
-        accept = f"(`./bbox documents sync {provider_id} --accept-shrink` מקבל את הרשימה הקטנה)"
+        accept = f"(`./dgo documents sync {provider_id} --accept-shrink` מקבל את הרשימה הקטנה)"
         with self.lock, self.db:
             count = self.db.execute("SELECT count(*) FROM stage WHERE provider=?", (provider_id,)).fetchone()[0]
             # the half as a whole, and each instance (מופע — a whole client) in it: a short answer must not empty either
@@ -677,6 +711,17 @@ class Index:
         self.stage_begin(provider_id)
         self.stage_add(provider_id, list(rows))
         return self.stage_commit(provider_id, accept_shrink=accept_shrink, now=now)
+
+    def confirm(self, provider_id: str, now: float | None = None) -> int | None:
+        """Nothing moved since the last whole read: the half is current now (one row written). None — and nothing
+        written — unless that provider's last sync was good: then the whole read runs and says why."""
+        now = now or time.time()
+        with self.lock, self.db:
+            row = self.db.execute("SELECT count FROM syncs WHERE provider=? AND ok=1", (provider_id,)).fetchone()
+            if row is None:
+                return None
+            self.db.execute("UPDATE syncs SET last_ok=?, last_try=? WHERE provider=?", (now, now, provider_id))
+        return row["count"]
 
     def failed(self, provider_id: str, error: str, now: float | None = None):
         now = now or time.time()
@@ -783,12 +828,39 @@ def _ago(sec: float) -> str:
     return f"לפני {sec // 86400} ימים"
 
 
-def sync(index: Index, providers: list, on_event=None, accept_shrink: bool = False, budget: int = 20) -> list:
+def sync(index: Index, providers: list, on_event=None, accept_shrink: bool = False, budget: int = 20,
+         revs: dict | None = None) -> list:
     """Read every provider whole, page by page, and swap its half of the index. A provider that fails — in any way —
-    keeps its old rows, and its status says so by name; the others go on."""
+    keeps its old rows, and its status says so by name; the others go on.
+
+    `revs` (the loop's, {provider: (rev, when it was read whole)}): a provider whose change number is the one of its
+    last whole read, less than FULL_EVERY ago, after a good sync, is not read — its half is confirmed. The number is
+    asked BEFORE the read, so a change during the read moves it for the next pass. Without `revs`: every provider is
+    read whole (a manual sync, the CLI, the tests)."""
     report = []
     for p in providers:
+        rev, again = None, 0
+        if revs is not None and not accept_shrink and callable(getattr(p, "rev", None)):
+            try:
+                rev = p.rev()
+            except Exception:                             # noqa: BLE001 — cannot tell: the whole read decides and says
+                rev = None
+            seen = revs.get(p.id)
+            if rev is not None and seen and seen[0] == rev and time.time() - seen[1] < FULL_EVERY:
+                # The same number twice in a row before the half is confirmed: a write stamped with its transaction's
+                # START time can commit after the number was read without moving it — the read after that one sees it.
+                if seen[2] >= 1:
+                    try:
+                        count = index.confirm(p.id)
+                    except Exception:                     # noqa: BLE001 — the whole read below decides and says
+                        count = None
+                    if count is not None:
+                        report.append({"provider": p.id, "ok": True, "count": count, "added": 0, "changed": 0,
+                                       "removed": 0, "events": 0, "events_dropped": 0, "unchanged": True})
+                        continue
+                again = seen[2] + 1
         try:
+            started = time.time()
             index.stage_begin(p.id)
             for page in p.pages():
                 index.stage_add(p.id, page)
@@ -799,7 +871,14 @@ def sync(index: Index, providers: list, on_event=None, accept_shrink: bool = Fal
             report.append({"provider": p.id, "ok": True, "count": res["count"], "added": res["added"],
                            "changed": res["changed"], "removed": res["removed"],
                            "events": len(res["events"]), "events_dropped": res["events_dropped"]})
+            if revs is not None:
+                if rev is None:
+                    revs.pop(p.id, None)
+                else:                                     # (number, when read whole, whole reads at this number - 1)
+                    revs[p.id] = (rev, started, again)
         except Exception as e:                            # noqa: BLE001 — one provider's fault is ITS half's, by name
+            if revs is not None:
+                revs.pop(p.id, None)
             error = str(e) if isinstance(e, (ConnectionError, Refused)) else f"{INTERNAL}{type(e).__name__}: {e}"
             index.failed(p.id, error)
             report.append({"provider": p.id, "ok": False, "error": error, "said": cause_he(error)})

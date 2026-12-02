@@ -230,6 +230,15 @@ const mc = await call("POST", "/ui/sessions", { engine: "claude", text: "אול�
 await until(async () => !(await read(mc.data.id)).data.sending);
 let rf = (await read(mc.data.id)).data.failed || {};
 check([rf.maybe, /עוד לא מופיעה בשיחה/.test(rf.error || ""), rf.text], [true, true, "אולי נמסר"], "not-confirmed: said as not known, in Hebrew, with its words");
+// …and once the app adopts the session that start made after all (bina-claude, msg 2177), the conversation moves there
+// and the warning goes — asked again while it is «not known», never left on it
+process.env.BINA_DS_LATE_ASK_MS = "50";
+app.state.promises.set(mc.data.id, "local_started-late");
+app.state.started.push({ id: "local_started-late", title: "אולי נמסר", from: mc.data.id, updated_at: new Date().toISOString() });
+await until(async () => !!(await read(mc.data.id)).data.resolved);
+const adopted = (await read(mc.data.id)).data;
+check([adopted.resolved, adopted.failed], ["local_started-late", undefined], "a start not known to have sent, adopted later by the app: its conversation moves there, the warning goes");
+delete process.env.BINA_DS_LATE_ASK_MS;
 app.state.refuse = "not-sent";
 const ms = await call("POST", "/ui/sessions", { engine: "claude", text: "לא נמסר" });
 await until(async () => !(await read(ms.data.id)).data.sending);

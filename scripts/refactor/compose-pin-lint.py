@@ -6,10 +6,10 @@
 
 WHY THIS EXISTS. Compose is run from more than one place in an office: the host (`bbox`), and every
 container that brings other containers up — the control plane for an install from the apps screen,
-the agent's shell for `./bbox run`. Each carries its own copy of the plugin, and a container's
+the agent's shell for `./dgo run`. Each carries its own copy of the plugin, and a container's
 identity is the hash of what compose made of its service: two VERSIONS of compose normalise the same
 file differently (a short-syntax bind is `create_host_path: true` to one and absent to the other),
-so the same service is one container to the apps screen and another to `bbox run`, and each
+so the same service is one container to the apps screen and another to `dgo run`, and each
 re-creates what the other made.
 
 Measured 2026-10-06. MacBook: the agent's image 2.40.3, the control plane 5.5.1 (its Dockerfile
@@ -79,7 +79,8 @@ def dockerfile(text, pin, engine):
     for m in re.finditer(r"^COPY\s+--from=(\S+)\s+\S*cli-plugins/docker-compose\b", code, re.M):
         stage = re.search(r"^FROM\s+(\S+)\s+AS\s+%s\s*$" % re.escape(m.group(1)), code, re.M | re.I)
         image = stage.group(1) if stage else m.group(1)
-        if image != f"docker:{engine}-cli":
+        # the tag is the release; a `@sha256:` beside it pins that release's content (gate G15, DGO-2540)
+        if image.split("@", 1)[0] != f"docker:{engine}-cli":
             problems.append(f"copies the plugin out of `{image}` — a moving tag; the stage must be "
                             f"`docker:{engine}-cli`, the release debian-install.sh installs")
     return installs, problems
@@ -136,10 +137,12 @@ def selftest():
     other = follows.replace("ARG COMPOSE_VERSION=2.40.3", "ARG COMPOSE_VERSION=5.6.0")
     moving = "FROM docker:28-cli AS dockercli\nFROM python:3.12-slim\nCOPY --from=dockercli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/libexec/docker/cli-plugins/docker-compose\n"
     exact = moving.replace("docker:28-cli", "docker:28.5.2-cli")
+    digested = moving.replace("docker:28-cli", "docker:28.5.2-cli@sha256:" + "a" * 64)
     said = "# docker-compose-plugin is what the host installs\nFROM python:3.12-slim\n"
     for name, text, want in (("an image that follows the host", follows, (True, [])),
                              ("the pin first and the host's version last", late, (True, [])),
                              ("an exact CLI image", exact, (False, [])),
+                             ("an exact CLI image pinned by its digest too", digested, (False, [])),
                              ("a comment that names the package", said, (False, []))):
         if dockerfile(text, "2.40.3", "28.5.2") != want:
             bad.append(f"{name} must read as {want}, got {dockerfile(text, '2.40.3', '28.5.2')}")

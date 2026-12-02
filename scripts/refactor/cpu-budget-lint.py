@@ -103,13 +103,16 @@ def floor_of(svc, env):
                to_cpus(svc.get(FLOOR_X), env) or 0.0)
 
 
-def declared(env, enabled):
+def declared(env, enabled, skip=frozenset()):
     """[(cpus, service, app, raw, floor)] for every capped service of every enabled app.
 
     `floor` is the service's OWN declared floor (`floor_of`: its `deploy.resources.reservations.cpus`,
     compose's word for "at least this much", or its `x-cpu-floor`) — the one number in this file a
     service gets to say about itself. It is never above the service's own cap: a floor larger than the
-    limit is the limit. See `scale_for` for why a floor matters (DGO-523)."""
+    limit is the limit. See `scale_for` for why a floor matters (DGO-523).
+
+    `skip`: {(app, service)} of the parts this office does not run (G30's off_part_services, DGO-2542) — counted,
+    a cap no container holds would scale every running one down."""
     rows = []
     for root in ROOTS:
         for app_dir in sorted((REPO / root).iterdir()):
@@ -118,7 +121,7 @@ def declared(env, enabled):
                 continue
             cfg = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
             for sname, svc in (cfg.get("services") or {}).items():
-                if not isinstance(svc, dict):
+                if not isinstance(svc, dict) or (app_dir.name, sname) in skip:
                     continue
                 res = (svc.get("deploy") or {}).get("resources") or {}
                 raw = (res.get("limits") or {}).get("cpus")
@@ -293,6 +296,39 @@ def apply(path, running, docker=("docker",), dry=False):
     return changed
 
 
+PRIORITY = REPO / "platform" / "profiles" / "priority.yml"
+
+
+def apply_weights(running, docker=("docker",), dry=False):
+    """The office's priority (platform/profiles/priority.yml) told to the kernel as each running container's CPU
+    weight (`docker update --cpu-shares`): core, then the person, then the lanes, then what is scheduled. A weight
+    limits nothing on an idle machine; it orders who waits on a busy one. Returns what was changed."""
+    if not PRIORITY.exists():
+        return []
+    pr = yaml.safe_load(PRIORITY.read_text(encoding="utf-8")) or {}
+    weights = pr.get("weights") or {}
+    tier_of = {svc: t for t, names in (pr.get("tiers") or {}).items() for svc in (names or [])}
+    want = {}
+    for ln in running:
+        parts = ln.split()
+        if len(parts) >= 2:
+            w = weights.get(tier_of.get(parts[1], pr.get("default") or "user"))
+            if w:
+                want[parts[0]] = int(w)
+    if not want:
+        return []
+    shown = subprocess.run([*docker, "inspect", "--format", "{{.Id}} {{.HostConfig.CpuShares}} {{.Name}}", *want],
+                           capture_output=True, text=True).stdout
+    changed = []
+    for full, shares, name in (ln.split() for ln in shown.splitlines() if len(ln.split()) == 3):
+        w = next(v for cid, v in want.items() if full.startswith(cid))
+        if int(shares) != w:
+            ok = dry or subprocess.run([*docker, "update", "--cpu-shares", str(w), full],
+                                       capture_output=True, text=True).returncode == 0
+            changed.append((name.lstrip("/"), int(shares), w, ok))
+    return changed
+
+
 def self_test():
     """--self-test: the render's two branches, on rows made up here. The gates run where
     systemd-detect-virt is absent or names no emulator, so CI never takes the emulated branch itself."""
@@ -392,11 +428,14 @@ def main():
     if "--self-test" in sys.argv:
         return self_test()
     if "--apply" in sys.argv:
-        changed = apply(sys.argv[sys.argv.index("--apply") + 1], sys.stdin.read().splitlines(),
-                        dry="--dry-run" in sys.argv)
+        running = sys.stdin.read().splitlines()
+        changed = apply(sys.argv[sys.argv.index("--apply") + 1], running, dry="--dry-run" in sys.argv)
         for name, was, now, ok in changed:
             print(f"cpu: {name} {was:g} -> {now:g}" + ("" if ok else " — REFUSED by the engine"))
-        return 0 if all(ok for *_, ok in changed) else 1
+        weighed = apply_weights(running, dry="--dry-run" in sys.argv)
+        for name, was, now, ok in weighed:
+            print(f"cpu weight: {name} {was} -> {now}" + ("" if ok else " — REFUSED by the engine"))
+        return 0 if all(ok for *_, ok in changed + weighed) else 1
     verbose = "--verbose" in sys.argv
     env = _g30.read_env()
     state = reconcile.load_state()
@@ -414,7 +453,7 @@ def main():
         print("  Add both beside host_mem / mem_overcommit in platform/profiles/perf-profiles.yml.")
         return 1
     budget = float(host_cpus) * float(ratio)
-    rows = declared(env, enabled)
+    rows = declared(env, enabled, _g30.off_part_services(state))
     total = sum(c for c, *_ in rows)
     print(f"G65 — profile {prof!r}: host_cpus {float(host_cpus):g} ({said}) x{float(ratio):g} = {budget:g} vCPU budget")
     # The envelope is a claim about THIS machine. A profile whose host_cpus is more than the box has

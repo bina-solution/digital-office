@@ -38,7 +38,7 @@
 # from its console.
 #
 # It DOES report the three facts that decide whether a WSL machine can host an office at all
-# (`WSL=`, `SYSTEMD=`, `PATH_FS[…]`) — see ai/context/running-on-wsl.md and §0 of SECOND-OFFICE.md:
+# (`WSL=`, `SYSTEMD=`, `PATH_FS[…]`) — see context/dgo/running-on-wsl.md and §0 of SECOND-OFFICE.md:
 # systemd runs Docker there, `/mnt/c` cannot hold a checkout (9p: every file 777, `chmod` a no-op,
 # `acme.json`'s 600 impossible → traefik silently falls back to a self-signed certificate).
 #
@@ -86,7 +86,7 @@ facts() {
   say "SSHD_CMD=$(command -v sshd || echo none)"
   say "KEY_AUTHORIZED=$([ -s /root/.ssh/authorized_keys ] && grep -cq . /root/.ssh/authorized_keys && echo yes || echo no)"
   # ── the WSL traps, measured rather than assumed ───────────────────────────────────────────────
-  # (ai/context/running-on-wsl.md) A checkout on /mnt/c is 9p with no real permissions, `chmod` a
+  # (context/dgo/running-on-wsl.md) A checkout on /mnt/c is 9p with no real permissions, `chmod` a
   # silent no-op, and acme.json's 600 impossible — the office must live on the distro's own ext4.
   # systemd is what runs Docker here, and it is off unless /etc/wsl.conf enables it.
   say "WSL=$([ -n "${WSL_DISTRO_NAME:-}" ] && echo "${WSL_DISTRO_NAME}" || echo no)"

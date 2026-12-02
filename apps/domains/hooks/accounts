@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: accounts — the office's domain accounts (API or browser), not probed:  ./bbox domains accounts
+#: accounts — the office's domain accounts (API or browser), not probed:  ./dgo domains accounts
 # Pipes the app's own CLI (apps/domains/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

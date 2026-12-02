@@ -3,7 +3,7 @@
 # Upstream's `Caddyfile.aio.ce` is built for an EXTERNAL S3 (USE_MINIO=0), so it has no /uploads
 # route; ours is the on-box MinIO shape from `Caddyfile.ce` merged with the AIO's static-file
 # serving. Everything here is a root path, which is why Plane cannot live under /a/<alias>/ on the
-# console host (see ai/context/plane-selfhost-research.md §5).
+# console host (see context/private/docs/plane-selfhost-research.md §5).
 #
 # The office's traefik forwards the ENTIRE `plane.<domain>` host to this container, so this file —
 # not traefik — owns the path table. Keep the two in step: a host rule plus "route everything here".

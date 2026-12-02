@@ -8,7 +8,7 @@ services:
   # `dc restart ollama` (the config hash is unchanged, so `up -d` recreates nothing, and `admin off` rules out a
   # reload).
   ollama:
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     container_name: ollama-screen-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     depends_on:
@@ -49,7 +49,7 @@ services:
   # holds no port and no state, so a restart costs a few seconds of watching. No image to build: python:3.12-alpine
   # runs watch/ as mounted, as documents does.
   ollama-watch:
-    image: python:3.12-alpine
+    image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
     container_name: ollama-watch-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     read_only: true
@@ -84,7 +84,7 @@ services:
     # Ollama with its CPU and Vulkan backends and without CUDA (Dockerfile, which alone names the
     # version): about 470 MB against the upstream image's 3.3 GB compressed. An AMD or Intel GPU is a
     # variable (OLLAMA_GPU_DEVICE, below); an NVIDIA one needs the upstream image, which is a compose
-    # override on that machine, not a variable — `bbox run` builds every service that has a `build:`
+    # override on that machine, not a variable — `dgo run` builds every service that has a `build:`
     # and would tag this build with whatever name a variable gave it (README, "GPU").
     image: ghcr.io/bina-solution/digital-office/ollama:${IMAGE_TAG:-latest}
     pull_policy: missing

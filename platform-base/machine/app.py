@@ -16,6 +16,7 @@ from typing import Any
 
 import docker
 import desk
+import history
 import requests  # the docker SDK's own transport (its dependency): a cleanup's read timeout is its exception
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
@@ -226,7 +227,7 @@ def disk_alarm(percent: float, free: int) -> dict[str, Any] | None:
         return {"id": "machine-disk", "level": "warn",
                 "title": f"הדיסק של המנוע מתמלא — {percent:.0f}%",
                 "body": f"נשארו {gb:.1f} GB פנויים (הסף {DISK_WARN_PCT:.0f}%). "
-                        f"מה שמתפנה לבד: images שאינן בשימוש ומטמון בנייה (bbox status מראה כמה)."}
+                        f"מה שמתפנה לבד: images שאינן בשימוש ומטמון בנייה (dgo status מראה כמה)."}
     return None
 
 
@@ -350,6 +351,62 @@ def mem_watch(mem: dict[str, Any] | None = None) -> None:
         st["over"] = False
 
 
+# ── the machine's load (DGO-2231): no office was told when its computer was saturated ───────────────────────────
+# Measured 2026-11-24/25: the HP at load 22–80 on 6 cores for hours (its links' door stopped answering, Plane's
+# workers timed out), vps1 at 2.5–3 on 2 cores — and no notice anywhere. The 15-minute load average over
+# LOAD_WARN_PER_CORE × cores, held LOAD_SUSTAIN_TICKS ticks (5 minutes at 10 s) → one notice, «warn»; over
+# LOAD_ERROR_PER_CORE × cores → «error»; closed once the 15-minute load is back under LOAD_CLEAR_PER_CORE × cores.
+LOAD_WARN_PER_CORE = float(os.environ.get("MACHINE_LOAD_WARN_PER_CORE", "2"))
+LOAD_ERROR_PER_CORE = float(os.environ.get("MACHINE_LOAD_ERROR_PER_CORE", "5"))
+LOAD_CLEAR_PER_CORE = float(os.environ.get("MACHINE_LOAD_CLEAR_PER_CORE", "1"))
+LOAD_SUSTAIN_TICKS = int(os.environ.get("MACHINE_LOAD_SUSTAIN_TICKS", "30"))
+_load_alarm_state: dict[str, Any] = {"over": False, "high_ticks": 0}
+
+
+def load_alarm(load15: float, cores: int) -> dict[str, Any] | None:
+    """The sentence a 15-minute load deserves on `cores` cores — None while it is fine. Pure, like mem_alarm."""
+    if cores <= 0:
+        return None
+    per = load15 / cores
+    if per >= LOAD_ERROR_PER_CORE:
+        return {"id": "machine-load", "level": "error",
+                "title": f"המחשב חנוק — עומס {load15:.0f} על {cores} ליבות",
+                "body": f"העומס הממוצע של רבע השעה האחרונה הוא פי {per:.1f} ממספר הליבות, כבר חמש דקות. "
+                        f"בעומס כזה שירותים לא עונים בזמן והקישורים נופלים. מי צורך: עמודת המעבד במסך המכונה."}
+    if per >= LOAD_WARN_PER_CORE:
+        return {"id": "machine-load", "level": "warn",
+                "title": f"המחשב עמוס — עומס {load15:.1f} על {cores} ליבות",
+                "body": f"העומס הממוצע של רבע השעה האחרונה הוא פי {per:.1f} ממספר הליבות, כבר חמש דקות. "
+                        f"מי צורך: עמודת המעבד במסך המכונה."}
+    return None
+
+
+def load_watch(load15: float | None = None, cores: int | None = None) -> None:
+    """One tick, as mem_watch: count a high reading, say it once it held, close it once the load is well down."""
+    if load15 is None:
+        try:
+            load15 = float(_read_text(_host_path("/proc/loadavg")).split()[2])
+        except (ValueError, IndexError):
+            return
+    cores = cores if cores is not None else (os.cpu_count() or 0)
+    alarm = load_alarm(load15, cores)
+    st = _load_alarm_state
+    st["high_ticks"] = st["high_ticks"] + 1 if alarm else 0
+    if alarm and not st["over"] and st["high_ticks"] >= LOAD_SUSTAIN_TICKS:
+        if _notify("POST", NOTIFY_URL, {"source": "machine", "source_id": alarm["id"],
+                                        "title": alarm["title"], "body": alarm["body"],
+                                        "level": alarm["level"], "link": "/#/m/machine"}):
+            st["over"] = True
+        else:
+            st["high_ticks"] = 0
+    elif st["over"] and cores and load15 < LOAD_CLEAR_PER_CORE * cores:
+        listing = _get_json(NOTIFY_URL + "?limit=60") or {}
+        for row in (listing.get("notifications") or []):
+            if row.get("source_id") == "machine-load" and not row.get("is_read"):
+                _notify("POST", f"{NOTIFY_URL}/{row.get('id')}/read")
+        st["over"] = False
+
+
 def _disk_usage(path: Path) -> dict[str, Any]:
     st = os.statvfs(path)
     total = st.f_frsize * st.f_blocks
@@ -388,7 +445,28 @@ def _storage_overview() -> dict[str, Any]:
         _storage_measuring = True
         threading.Thread(target=_storage_measure, daemon=True).start()
     heavy = _storage_cache[1] if _storage_cache else {"top_paths": [], "docker_df": {}, "generated_at": None}
-    return {"root": _disk_usage(HOST_ROOT), **heavy}
+    return {"root": _disk_usage(HOST_ROOT), "windows": _windows_drive(), **heavy}
+
+
+#: WSL's virtual disk (the root above) is a file on a Windows drive, and so is its swap: on the HP the root read 16%
+#: with 847 GB free while C:, where both live, was 91% with 45 GB (the owner's photo, group msg 2308; msg 2300: «תמיד
+#: תברר את שורש העניין»). On WSL the overview carries that drive too, so a screen can say which one is filling.
+WINDOWS_DRIVE = os.getenv("MACHINE_WINDOWS_DRIVE", "mnt/c")
+PROC_VERSION = Path("/proc/version")
+
+
+def _windows_drive() -> dict[str, Any] | None:
+    """The Windows drive behind WSL's disk, as `_disk_usage` measures — None off WSL, or when it does not answer
+    (a drvfs mount can return Input/output error while Windows itself is short of memory)."""
+    try:
+        if "microsoft" not in PROC_VERSION.read_text().lower():
+            return None
+        path = HOST_ROOT / WINDOWS_DRIVE
+        if not path.is_dir() or path.stat().st_dev == HOST_ROOT.stat().st_dev:
+            return None                     # no such mount: the folder is the root disk's own
+        return {**_disk_usage(path), "label": WINDOWS_DRIVE.rsplit("/", 1)[-1].upper() + ":"}
+    except OSError:
+        return None
 
 
 def _storage_measure() -> None:
@@ -690,6 +768,34 @@ async def overview() -> dict[str, Any]:
         return _snapshot(_overview_cache)
 
 
+RECORD_EVERY_S = 60
+_rec: dict[str, Any] = {"at": 0.0, "names_at": 0.0, "names": {}, "recorder": None}
+
+
+def _record_minute() -> None:
+    """One line of the month's record (history.py): the host, and the CPU each container used this minute. The
+    containers' names come from ONE docker list every ten minutes; their CPU from the host's cgroup files."""
+    now = time.time()
+    if now - _rec["names_at"] > 600:
+        try:
+            rows = docker_client().api.containers()
+            _rec["names"] = {r["Id"]: (r.get("Names") or ["/?"])[0].lstrip("/") for r in rows}
+            _rec["names_at"] = now
+        except Exception:  # noqa: BLE001 — the host's line is still written
+            pass
+    rec = _rec["recorder"] or history.Recorder(POWER_DIR, HOST_ROOT)
+    _rec["recorder"] = rec
+    try:
+        parts = _read_text(_host_path("/proc/loadavg")).split()
+        load1, load15 = float(parts[0]), float(parts[2])
+    except (ValueError, IndexError):
+        load1 = load15 = None
+    m = _mem_info()
+    rec.write({"load1": load1, "load15": load15, "cores": os.cpu_count(), "cpu": round(_cpu_pct or 0, 1),
+               "mem": round(m.get("percent") or 0, 1), "swap_gb": round((m.get("swap_used") or 0) / (1 << 30), 2),
+               "disk": round(_disk_usage(HOST_ROOT)["percent"], 1), "top": rec.containers_cpu(_rec["names"], now)}, now)
+
+
 async def _refresh_loop() -> None:
     """Background collector — keeps `_overview_cache` warm off the request path.
     Wakes every REFRESH_INTERVAL_S and only does the expensive collection while
@@ -713,6 +819,10 @@ async def _refresh_loop() -> None:
             })
             disk_watch()                    # DGO-70: a filling disk is SAID, not discovered
             mem_watch()                     # DGO-2111 root 25: and so is a machine out of memory
+            load_watch()                    # DGO-2231: and a machine that cannot keep up
+            if time.time() - _rec["at"] >= RECORD_EVERY_S:       # DGO-2227: and the month is kept, a line a minute
+                _rec["at"] = time.time()
+                await asyncio.to_thread(_record_minute)
             # 2) full container build (cache + net) — only while watched (or cold),
             #    fired CONCURRENTLY so the expensive stats collection never stalls
             #    the sampling cadence above.
@@ -728,6 +838,14 @@ async def _refresh_loop() -> None:
 @app.on_event("startup")
 async def _start_collector() -> None:
     asyncio.create_task(_refresh_loop())
+
+
+@app.get("/api/history/week")
+async def history_week(days: float = 7) -> dict[str, Any]:
+    """The month's record summed (history.py): the hours' load and CPU, the top consumers in core-hours, and the
+    minutes the load stood over 2× the cores. Read only; `dgo machine week` prints it."""
+    days = max(0.04, min(float(days), float(history.KEEP_DAYS)))
+    return await asyncio.to_thread(history.week, POWER_DIR, days)
 
 
 @app.post("/api/disk/probe")
@@ -897,21 +1015,36 @@ DESK_TICK_S = 10
 DESK_STALE_S = 60
 LOCKS_DIR = Path(os.getenv("LOCKS_DIR", "/data/locks"))   # the office's data/.locks, read-only (docker-compose.yml)
 DESK_RETRY_S = 300   # a desk that answered «unknown» (no GNOME, a refusal) is asked again this often, not every tick
+# desk.json is written when its answer changes (in use or not, how, why) and otherwise every DESK_BEAT_S — under
+# DESK_STALE_S, so its readers (this screen, the heavy-work admit) keep their freshness rule. It was rewritten every
+# 10 s on every office, a server with no desktop too (DGO-2223); a machine with no desktop now wakes every DESK_BEAT_S.
+# 20, not 30: a write is due only at a tick, and a tick waits on read_desk (up to ~5 s a bus that hangs, and a desktop
+# may have two), so the file's age reaches beat + tick + 2 reads — under DESK_STALE_S with this margin.
+DESK_BEAT_S = 20
+
+
+def _desk_write_due(key, wrote, tick: float, wrote_at: float) -> bool:
+    """Write desk.json now? Its answer changed, or the last write is DESK_BEAT_S old."""
+    return key != wrote or tick - wrote_at >= DESK_BEAT_S
 
 
 def _desk_loop() -> None:
     last: dict[str, Any] | None = None
     ask_at = 0.0
+    wrote, wrote_at = None, -1e9
     while True:
         tick = time.monotonic()                  # the retry clock: a clock step on the host never delays it
         try:
             if last is None or last.get("in_use") is not None or tick >= ask_at:
                 last = desk.read_desk(HOST_ROOT)
                 ask_at = tick + (DESK_RETRY_S if last.get("in_use") is None else 0)
-            desk.write_desk(POWER_DIR, {**last, "at": int(time.time())})
+            key = (last.get("in_use"), last.get("how"), last.get("why"))
+            if _desk_write_due(key, wrote, tick, wrote_at):
+                desk.write_desk(POWER_DIR, {**last, "at": int(time.time())})
+                wrote, wrote_at = key, tick
         except Exception:  # noqa: BLE001 — the sampler never stops the app
             pass
-        time.sleep(DESK_TICK_S)
+        time.sleep(DESK_TICK_S if last and last.get("in_use") is not None else DESK_BEAT_S)
 
 
 @app.on_event("startup")

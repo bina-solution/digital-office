@@ -1,6 +1,6 @@
 """profiles — identities on the PRIVATE drive engine (`drive_local`), and the rings that guard them.
 
-The shape is the cross-app contract in ai/context/app-engine-pattern.md, implemented identically in
+The shape is the cross-app contract in context/dgo/app-engine-pattern.md, implemented identically in
 mail and chat:
 
     id · display_name · is_admin · key_hash · status(active|suspended) · instance_id · created_at
@@ -206,7 +206,7 @@ def rotate(pid):
 
     Called on an explicit rotate, and by the reconciler when a profile has no vault instance to hold
     its key. NEVER called merely because the service restarted — that is rule 10, and it is what
-    makes `bbox run` safe to re-run on a live company.
+    makes `dgo run` safe to re-run on a live company.
     """
     key = mint_key()
     q("UPDATE drive_profiles SET key_hash=%s WHERE id=%s", (key_hash(key), pid))

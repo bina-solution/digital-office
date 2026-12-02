@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""update-path-selfcheck — does `bbox update bina-ds` reach the self-update door, from ANYWHERE?
+"""update-path-selfcheck — does `dgo update bina-ds` reach the self-update door, from ANYWHERE?
 
 WHY THIS EXISTS. Recreating the container the agent harness runs in cuts every conversation working at
 that moment; the one path that snapshots them and names each, with its link, in a notice (none is told
 to carry on — the owner's rule, DGO-1792) is `apps/bina-ds/self-update.sh` (through `apps/bina-ds/hooks/self-update`). The compose guard in
 scripts/lib.sh hands a recreate to that door only when the CALLER is inside the container being
-replaced — `bbox_self_service` starts with `[ -f /.dockerenv ]` (lib.sh:697) — so on 2026-10-13 two
-HOST-side `bbox update bina-ds` runs recreated the container directly and a session that was mid-turn
+replaced — `dgo_self_service` starts with `[ -f /.dockerenv ]` (lib.sh:697) — so on 2026-10-13 two
+HOST-side `dgo update bina-ds` runs recreated the container directly and a session that was mid-turn
 at 12:23:49Z never came back. scripts/app-update.sh now hands the replace to the door for any service
 that ships one, and passes BBOX_UPDATE_NOW=1 so an EXPLICIT update is not held for the deployment's own
 three-hour bound.

@@ -11,7 +11,7 @@ script_refs:
     count: 2
     why: >-
       a lock NOTE, written on demand: note_pending_renames() creates it when apps are off or still
-      wait on an older domain, and run_pending_renames() reads it back on a later bbox run. It
+      wait on an older domain, and run_pending_renames() reads it back on a later dgo run. It
       exists only after a rename has something to note, so its absence is the normal case and not a
       rotted path; data/.locks/ itself is created at run time for the same reason.
   - file: scripts/test_follow.sh

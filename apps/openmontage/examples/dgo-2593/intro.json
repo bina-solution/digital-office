@@ -1,0 +1,9 @@
+{
+  "themeConfig": {"primaryColor": "#1b5e4a", "accentColor": "#7ecfad", "backgroundColor": "#1b5e4a", "surfaceColor": "#164d3d",
+                  "textColor": "#fbfcfc", "mutedTextColor": "#d3eee2"},
+  "tailPaddingSeconds": 0,
+  "cuts": [
+    {"id": "title", "type": "hero_title", "in_seconds": 0, "out_seconds": 1.7, "text": "DGO",
+     "heroSubtitle": "Your digital office, on your phone", "backgroundColor": "#1b5e4a"}
+  ]
+}

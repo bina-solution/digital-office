@@ -16,7 +16,7 @@ check: 'one line with requests, addresses, failed sign-ins, bans and the mode â€
 ---
 1. The window's numbers:
    - here: `curl -s 'http://security:8995/api/summary?hours=<hours>'`
-   - linked: `./bbox remote <office> <alias> '/api/summary?hours=<hours>'`
+   - linked: `./dgo remote <office> <alias> '/api/summary?hours=<hours>'`
 2. First read `health`: if `health.edge.ok` or `health.auth.ok` is not true, say the security collector is not reading â€” zero then means "not measured", never "quiet".
 3. Otherwise answer in one line from its `kpi` and `mode`: requests, addresses (`addrs`), countries, failed sign-ins (`signin_fail`), bans, would-ban, and whether the office observes or enforces. A failed answer is said as it is.
 4. Never ban, unban or change the mode from this: those are the owner's, on the security screen.

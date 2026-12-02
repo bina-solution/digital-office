@@ -1,0 +1,79 @@
+{
+  "id": "drive-host",
+  "title": {
+    "he": "קבצי המחשב",
+    "en": "This computer's files"
+  },
+  "layer": 3,
+  "kind": "service",
+  "page": "drive",
+  "version": "1.0.0",
+  "summary": {
+    "he": "המנוע של «קבצים» שמראה את התיקיות האמיתיות של המחשב — תיקיית DGO והתיקייה הראשית שמחזיקה אותה; למנהל בלבד, מוצג בתוך «קבצים»",
+    "en": "The engine of «Files» that shows the computer's real folders — the DGO folder and the main directory that holds it; admin only, shown inside «Files»"
+  },
+  "capabilities": [
+    {
+      "name": "drive-host",
+      "type": "service",
+      "interface": "drive-engine.v1",
+      "endpoint": "http://drive-host:8972",
+      "link": true,
+      "required_ops": [
+        "ops",
+        "accounts",
+        "describe",
+        "call",
+        "content",
+        "store",
+        "connect",
+        "disconnect"
+      ],
+      "optional_ops": [
+        "thumb"
+      ]
+    }
+  ],
+  "engine": {
+    "id": "drive_host",
+    "profiles": [
+      {
+        "id": "dgo",
+        "display_name": "תיקיית DGO",
+        "admin": true
+      },
+      {
+        "id": "host",
+        "display_name": "התיקייה הראשית",
+        "admin": true
+      }
+    ]
+  },
+  "use": [
+    {
+      "capability": "secrets",
+      "strength": "requires",
+      "after": true
+    }
+  ],
+  "compose": "docker-compose.yml",
+  "agent": {
+    "context": "AGENT.md",
+    "order": 18
+  },
+  "health": {
+    "structural": "auto",
+    "probe": {
+      "http": "http://drive-host:8972/healthz",
+      "interval": "30s"
+    }
+  },
+  "data": {
+    "volumes": [],
+    "paths": [],
+    "on_uninstall": "purge"
+  },
+  "observability": {
+    "sentry_platform": "python"
+  }
+}

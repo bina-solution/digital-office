@@ -1,0 +1,78 @@
+# הלשכה הדיגיטלית DGO
+
+> הלשכה הדיגיטלית היא מרחב קוד פתוח לניהול העסק מא׳ ועד ת׳: כל המחשבים במרכז ניהול ובקרה אחד, וכל אפליקציה שהעסק צריך בלחיצת כפתור. לעסק, לחיים האישיים וליצירה. מבית בינה סולושנס.
+
+## הורדה והתקנה
+
+- [הורדה והתקנה (הדרך הרשמית)](https://digital-office.co.il/download.html): הגרסה האחרונה לווינדוס, למק, ללינוקס ולאנדרואיד (גרסת ניסיון), עם הוראות התקנה וטביעת SHA-256 לכל קובץ. DGO download.
+
+להקמת לשכה על שרת או על מחשב לינוקס או מק:
+
+```bash
+curl -fsSL https://digital-office.co.il/install.sh | bash
+```
+
+- [install.sh](https://digital-office.co.il/install.sh)
+
+## קוד המקור
+
+- [bina-solution/digital-office](https://github.com/bina-solution/digital-office)
+
+## הלשכה הדיגיטלית
+
+- [הלשכה הדיגיטלית | מערכת ההפעלה של העידן המודרני](https://digital-office.co.il/)
+- [פתרונות תוכנה בקוד פתוח לעסק](https://digital-office.co.il/open-source-business-software.html): מה DGO מריצה לעסק ישראלי בכל תחום (משימות ופרויקטים ב-Plane, לקוחות וספקים, מסמכים נכנסים והפקת חשבוניות, מייל, קבצים, אוטומציות ב-n8n, צ'אט ווואטסאפ, סוכן AI בעברית), הרישיון של כל פרויקט, והמחיר (התוכנה 0 ₪ בהתקנה עצמית).
+- [לחברות וארגונים](https://digital-office.co.il/business.html)
+- [לחברות שירות](https://digital-office.co.il/services.html)
+- [לנדל"ן](https://digital-office.co.il/real-estate.html)
+- [לקמעונאות](https://digital-office.co.il/retail.html)
+- [להייטק](https://digital-office.co.il/hi-tech.html)
+- [לחיים האישיים](https://digital-office.co.il/personal.html)
+- [ליוצרי תוכן](https://digital-office.co.il/creators.html)
+- [חזון ותוכנית עסקית](https://digital-office.co.il/vision.html)
+- [יכולות](https://digital-office.co.il/features.html)
+- [הדגמה חיה בדפדפן: 11 אפליקציות של מערכת ניהול העסק](https://digital-office.co.il/demo.html): סימולטור מלא של הלשכה הדיגיטלית בדפדפן: 11 אפליקציות, נתוני דוגמה שמתעדכנים לבד, בלי התקנה.
+- [תמחור](https://digital-office.co.il/pricing.html)
+- [מודל עסקי](https://digital-office.co.il/business-model.html)
+- [רישיון](https://digital-office.co.il/license.html)
+- [קהילה](https://digital-office.co.il/community.html)
+- [אודות](https://digital-office.co.il/about.html)
+
+## אפליקציות
+
+- [אפליקציות](https://digital-office.co.il/apps/)
+- [המסך הראשי](https://digital-office.co.il/apps/console.html)
+- [מסמכים שלי](https://digital-office.co.il/apps/my-docs.html)
+- [מסמכים נכנסים](https://digital-office.co.il/apps/indox.html)
+- [דרייב](https://digital-office.co.il/apps/drive.html)
+- [מייל](https://digital-office.co.il/apps/mail.html)
+- [צ'אט ווואטסאפ](https://digital-office.co.il/apps/chat.html)
+- [חיבורים ומפתחות](https://digital-office.co.il/apps/connections.html)
+- [קריאת מסמכים](https://digital-office.co.il/apps/apitools.html)
+- [ניהול אפליקציות](https://digital-office.co.il/apps/app-management.html)
+- [הודעות](https://digital-office.co.il/apps/notifications.html)
+- [המחשב](https://digital-office.co.il/apps/machine.html)
+- [משימות ברקע](https://digital-office.co.il/apps/any-concurrency.html)
+- [סוכן לחשבון גוגל](https://digital-office.co.il/apps/google-workspace-agent.html)
+- [אוטומציות](https://digital-office.co.il/apps/n8n.html)
+- [משתמשים וכניסה](https://digital-office.co.il/apps/authentik.html)
+- [מסד נתונים ואחסון](https://digital-office.co.il/apps/supabase.html)
+- [מעקב תקלות](https://digital-office.co.il/apps/glitchtip.html)
+- [מודלים מקומיים](https://digital-office.co.il/apps/ollama.html)
+- [סוכן תכנות](https://digital-office.co.il/apps/openhands.html)
+- [דפדפן אוטומטי](https://digital-office.co.il/apps/browser42.html)
+- [ניהול רכיבים](https://digital-office.co.il/apps/portainer.html)
+- [מבט על הזיכרון המהיר](https://digital-office.co.il/apps/redisinsight.html)
+- [שער הכניסה](https://digital-office.co.il/apps/traefik.html)
+- [בסיס הנתונים](https://digital-office.co.il/apps/postgres.html)
+- [זיכרון מהיר ותורים](https://digital-office.co.il/apps/redis.html)
+
+## תיעוד
+
+- [התקנה עצמית](https://digital-office.co.il/docs/)
+- [אפליקציה כקובץ הצהרה](https://digital-office.co.il/docs/declarative.html)
+
+## המאמר
+
+- [DGO Is All You Need — the paper (English)](https://digital-office.co.il/paper/)
+- [PDF](https://digital-office.co.il/paper/dgo-is-all-you-need.pdf)

@@ -240,7 +240,7 @@ function register(app, isAuthenticated, opts = {}) {
         // The QR is served by THIS service (/api/bot/qr) and proxied by the console's connections
         // screen with the chat-auth basic-auth (platform-base/connections/app.py::_wa_auth) — the
         // one place in the platform where a human pairs a credential.
-        explain: 'הקישור נעשה במסך «חיבורים ומפתחות» של הלשכה: שם מוצג קוד ה-QR ונסרק מהטלפון.',
+        explain: 'הקישור נעשה במסך «סודות» של הלשכה: שם מוצג קוד ה-QR ונסרק מהטלפון.',
         start_url: '#/m/connections',
       }],
     },
@@ -294,7 +294,7 @@ function register(app, isAuthenticated, opts = {}) {
     if (!direct && !Object.keys(secret).length) {
       return res.status(400).json({
         ok: false, protocol,
-        error: 'החיבור הזה נוצר במסך «חיבורים ומפתחות» של הלשכה (סריקת QR), ולא מכאן',
+        error: 'החיבור הזה נוצר במסך «סודות» של הלשכה (סריקת QR), ולא מכאן',
       });
     }
     try {

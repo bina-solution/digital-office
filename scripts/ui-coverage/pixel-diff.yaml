@@ -68,7 +68,7 @@ pair_maps:
   sim-panels-to-capture-views:
     note: >-
       sim ui-map panel index  ->  the capture.py view of the same screen
-      (ci-artifacts/screenshots-ui / .ci-cd/ui-map/screenshots).
+      (ci-artifacts/screenshots-ui / apps/ci/ui-map/screenshots).
     warning: >-
       CROSS-HARNESS: the two sides were produced by different renderers, so which live view is the
       same SCREEN as which sim panel is a curated judgement, not a fact. Both do render the console
@@ -121,7 +121,7 @@ pair_maps:
 # ─────────────────────────────────────────────────────────────────────────────
 # THE PAIR MAP ABOVE IS NOW THE FALLBACK, NOT THE ROUTE
 # ─────────────────────────────────────────────────────────────────────────────
-# It was written when the live side had no equivalent of the sim's panel list: `./bbox ui-map` drives
+# It was written when the live side had no equivalent of the sim's panel list: `./dgo ui-map` drives
 # scripts/ui-coverage/capture.py off manifest.yaml, which visits each app on its own host — a
 # different set of screens, differently named, without the console shell. Hence a curated map, and
 # hence 14 sim panels with no live counterpart at all.
@@ -141,7 +141,7 @@ pair_maps:
 # why that run needs neither --pair-map nor anything in this file except the ignore regions.
 #
 # Keep `sim-panels-to-capture-views` for what it is still the only way to do: diffing against a
-# capture.py artifact (a CI download, last week's run, a machine where only `./bbox ui-map` ran).
+# capture.py artifact (a CI download, last week's run, a machine where only `./dgo ui-map` ran).
 #
 # ONE THING THE INDEX PAIRING DOES NOT REMOVE. live-ui-map.py reports every panel whose ACTION could
 # not be performed live, and writes the fallback screen for it anyway (run it with

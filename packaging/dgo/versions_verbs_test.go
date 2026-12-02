@@ -29,7 +29,7 @@ func TestVersionsIsNobodyElsesWord(t *testing.T) {
 	if err != nil {
 		t.Skip("not inside the checkout")
 	}
-	raw, err := os.ReadFile(filepath.Join(root, "bbox"))
+	raw, err := os.ReadFile(filepath.Join(root, "dgo")) // the command's file (bbox is its alias since cli-102)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: list [category] [N] — the newest items:  ./bbox newsflow list [ai] [40]
+#: list [category] [N] — the newest items:  ./dgo newsflow list [ai] [40]
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cat="${1:-}"; n="${2:-60}"

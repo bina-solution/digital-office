@@ -44,5 +44,5 @@ curl -s -X DELETE http://computers:8977/api/computers/<id>/shell/<sid>
 
 ## Machines a linked office shares — the count of its reads (DGO-553)
 
-- `./bbox computers callers` also counts the READS other offices make here through the link (`door_reads`) — the
+- `./dgo computers callers` also counts the READS other offices make here through the link (`door_reads`) — the
   first stage of narrowing what a client office reads (issues/a-linked-office-reading-computers-…).

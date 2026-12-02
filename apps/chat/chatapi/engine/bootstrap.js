@@ -7,7 +7,7 @@
  * the only thing that can resolve the chicken-and-egg the contract otherwise creates: managing
  * profiles requires an admin key, and an admin key can only come from a profile someone created.
  *
- * IDEMPOTENT, and the idempotence is the whole feature. `bbox run` is run repeatedly against live
+ * IDEMPOTENT, and the idempotence is the whole feature. `dgo run` is run repeatedly against live
  * deployments, so every state below has to converge to the same place:
  *
  *   declared, profile missing        → create the row, mint a key, store the hash, create the vault

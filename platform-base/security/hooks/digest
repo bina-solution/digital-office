@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#: digest [hours] [--counted] — the day's account of the door, as the owner reads it:  ./dgo security digest
+#:   --counted   the version that leaves the office (Telegram, the notice): no account names, no addresses
+# Pipes the app's own CLI (platform-base/security/cli.py) into its container: no address, no key, no rebuild.
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T security python - digest "$@" < "$(npath "${REPO_ROOT}")/platform-base/security/cli.py"

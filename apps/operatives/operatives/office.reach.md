@@ -11,5 +11,5 @@ inputs: {}
 reaches_people: false
 check: one block per linked office, with its apps
 ---
-1. `./bbox remote` — exactly that, with nothing after it.
+1. `./dgo remote` — exactly that, with nothing after it.
 2. Answer one line per office: its name and the apps it serves.

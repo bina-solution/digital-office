@@ -18,8 +18,21 @@ import ipaddress
 import json
 import os
 import sqlite3
+import sys
 import threading
 import time
+
+# The office's ONE flow.v1 publisher, mounted at /opt/dgo by the compose file: every event this app records is told
+# on dgo:flow:security too (`Store.event`, DGO-1885). Not mounted (a test, an image run on its own) is no stream.
+sys.path.insert(0, "/opt/dgo")
+try:
+    import flowpub
+except ImportError:                                                  # noqa: BLE001 — the stream is optional
+    flowpub = None
+#: the kinds told on the stream: the door defending itself, never a person (Store.event)
+FLOW_KINDS = frozenset(("ban", "would-ban", "unban", "fault", "certs", "acme", "sensor", "mode", "closed", "startup",
+                        "digest", "rule", "access"))
+FLOW_EVERY_S = 600
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -54,7 +67,18 @@ CREATE INDEX IF NOT EXISTS event_ts ON event(ts);
 CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS host_event(ts REAL, kind TEXT, op TEXT, detail TEXT);
 CREATE INDEX IF NOT EXISTS host_event_ts ON host_event(ts);
+CREATE TABLE IF NOT EXISTS use_min(minute INTEGER, user TEXT, host TEXT, PRIMARY KEY(minute, user, host)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS report(day TEXT PRIMARY KEY, at REAL, title TEXT, body TEXT, counted TEXT);
 """
+
+#: report — each day's account of the door as it was made (0.4 v040-118): the counted one 400 days, the whole one (names,
+#: addresses, minutes per person) as long as its sources, USE_DAYS.
+REPORT_DAYS = 400
+
+#: use_min — the office's use by person (0.4 v040-117): forward-auth writes one `use:` line per calendar minute for each
+#: person and host a signed-in request reached (usage.go); a row is that minute (epoch minute). One row a minute, so a
+#: line read twice (a restart re-reads seconds of the log) is still one minute, and any window is counted exactly.
+USE_DAYS = 35
 
 #: host_event — what reached the machine without crossing its network (DGO-1646): the hosting provider's
 #: guest agent (kind 'provider': exec, file-write, file-read, password, keys, freeze) and a sign-in at
@@ -72,6 +96,7 @@ class Store:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         self.path = path
         self.lock = threading.RLock()
+        self._told: dict = {}                                        # (kind, title) → when it was last told
         self.db = sqlite3.connect(path, check_same_thread=False, timeout=30)
         self.db.row_factory = sqlite3.Row
         with self.lock:
@@ -189,6 +214,35 @@ class Store:
                 if r.get("ip"):
                     self._addr(cur, r["ip"], r["ts"], geo, r.get("user") if r.get("verdict") == "ok" else None)
             self.db.commit()
+
+    def add_use(self, ts: float, user: str, host: str) -> None:
+        """A minute of a person's use of a host (forward-auth's `use:` line, v040-117) — the same minute twice is one."""
+        user, host = (user or "")[:80], (host or "").lower().split(":")[0][:120]
+        if not user or not host:
+            return
+        with self.lock:
+            self.db.execute("INSERT OR IGNORE INTO use_min(minute,user,host) VALUES(?,?,?)", (int(ts // 60), user, host))
+            self.db.commit()
+
+    def usage(self, since: float, until: float | None = None) -> list:
+        """Use by person and host in [since, until), to the minute: [{user, host, minutes, first, last}]."""
+        until = time.time() if until is None else until
+        return self.q("SELECT user, host, COUNT(*) minutes, MIN(minute) * 60 first, MAX(minute) * 60 + 59 last "
+                      "FROM use_min WHERE minute >= ? AND minute < ? GROUP BY user, host ORDER BY minutes DESC",
+                      (int(since // 60), int(-(-until // 60))))
+
+    def put_report(self, day: str, title: str, body: str, counted: str) -> None:
+        with self.lock:
+            self.db.execute("INSERT INTO report(day,at,title,body,counted) VALUES(?,?,?,?,?) ON CONFLICT(day) DO UPDATE "
+                            "SET at=excluded.at, title=excluded.title, body=excluded.body, counted=excluded.counted",
+                            (day, time.time(), title, body, counted))
+            self.db.commit()
+
+    def report(self, day: str):
+        return self.one("SELECT day, at, title, body, counted FROM report WHERE day=?", (day,))
+
+    def report_days(self, limit: int = 400) -> list:
+        return [r["day"] for r in self.q("SELECT day FROM report ORDER BY day DESC LIMIT ?", (limit,))]
 
     def trusted_signins(self, days: int = 30) -> set:
         rows = self.q("SELECT DISTINCT ip FROM signin WHERE verdict='ok' AND ts > ?", (time.time() - days * 86400,))
@@ -403,6 +457,19 @@ class Store:
             self.db.execute("INSERT INTO event(ts,kind,level,title,detail,ip,ref) VALUES(?,?,?,?,?,?,?)",
                             (time.time(), kind, level, title, detail[:600], ip, ref))
             self.db.commit()
+        # …and told on the office's event stream (flow.v1): its kind, level, title, the address it is about and its ref —
+        # never the detail, which names who acted or carries an error's text; every agent of the office reads the
+        # stream. Only the door's own defence is told (FLOW_KINDS): a sign-in, an approved address, a country or a
+        # Telegram send names a person or their address. The same kind and title is told once per FLOW_EVERY_S — a
+        # loop that keeps failing records `fault` every pass, and would fill the 1000-event stream in minutes (the
+        # second reader, DGO-1885). A level the contract cannot spell is refused and counted by flowpub, never raised.
+        now = time.time()
+        if flowpub is not None and kind in FLOW_KINDS and now - self._told.get((kind, title), 0) >= FLOW_EVERY_S:
+            self._told[(kind, title)] = now
+            if len(self._told) > 2000:
+                self._told.clear()
+            flowpub.emit("security", f"{kind}.{level}", title,
+                         data={"kind": kind, "level": level, **({"ip": ip} if ip else {}), **({"ref": ref} if ref else {})})
 
     # ── the host itself ──────────────────────────────────────────────────────────────────────────
     def add_host_events(self, rows: list) -> None:
@@ -424,6 +491,25 @@ class Store:
                 cur = self.db.execute(f"DELETE FROM {table} WHERE {col} < ?", (now - days * 86400,))
                 out[table] = cur.rowcount
             self.db.execute("DELETE FROM addr WHERE last < ? AND ip NOT IN (SELECT ip FROM ban)", (now - 180 * 86400,))
+            out["use_min"] = self.db.execute("DELETE FROM use_min WHERE minute < ?",
+                                             (int((now - USE_DAYS * 86400) // 60),)).rowcount
+            out["report"] = self.db.execute("DELETE FROM report WHERE at < ?", (now - REPORT_DAYS * 86400,)).rowcount
+            # the WHOLE account names people, addresses and minutes per person: kept as long as its sources are
+            # (use_min, USE_DAYS); the counted one stays the 400 days (the reader of v040-118)
+            self.db.execute("UPDATE report SET body=NULL WHERE at < ? AND body IS NOT NULL", (now - USE_DAYS * 86400,))
+            # the per-address marks of the door (app.py: asked:, tried:, tg_no:) hold a time; past 31 days
+            # nothing reads them, and a flood of addresses must not grow the store for ever (0.4 v040-108)
+            rows = self.db.execute("SELECT k, v FROM kv WHERE k LIKE 'asked:%' OR k LIKE 'tried:%' OR k LIKE 'tg_no:%' "
+                                   "OR k LIKE 'would:%'").fetchall()
+            old = []
+            for k, v in rows:
+                try:
+                    if float(json.loads(v) or 0) < now - 31 * 86400:
+                        old.append((k,))
+                except (ValueError, TypeError):
+                    old.append((k,))
+            self.db.executemany("DELETE FROM kv WHERE k=?", old)
+            out["kv_marks"] = len(old)
             self.db.commit()
         return out
 

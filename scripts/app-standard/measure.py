@@ -118,7 +118,7 @@ APP_PATH = re.compile(r"(?<![\w-])(apps|platform-base)/([a-z0-9][a-z0-9-]*)")
 
 # Where the platform runs an app's hooks BY NAME, for every app: layer 0, the compiler, the control
 # plane and the data plane. A verb called from here is lifecycle — the platform's, not the app's CLI.
-LIFECYCLE_CALLERS = ("bbox", "scripts/*", "platform/manager/*.py",
+LIFECYCLE_CALLERS = ("dgo", "scripts/*", "platform/manager/*.py",
                      "platform-base/app-management/*.py", "platform-base/data-management/*.py")
 LIFECYCLE_CALLS = (
     re.compile(r"run_app_hooks\s+([a-z][a-z0-9-]*)"),                              # bbox, lib.sh
@@ -229,7 +229,7 @@ def ui_views() -> tuple[Counter, list[str]]:
     """Views per app id in the UI map, with every app taken as running (`on: None` is the map's own
     "the compiler cannot say" state). Every error but the one above is the map's drift, and is said.
     The views are what this column counts; the framing check (`embed_index`) stops at its first
-    error, so on an office that does not run every app it speaks for none of them here — `bbox ui-map`
+    error, so on an office that does not run every app it speaks for none of them here — `dgo ui-map`
     on the office is where framing drift is read."""
     office = ui_map._office()
     office["on"] = None
@@ -277,7 +277,7 @@ def ui_parts(apps: dict, console: dict) -> dict:
                reason): True, "allowed", False, or None when the app has no framed tile. Read for EVERY app as if
                enabled — G83 reads only the modules this office compiled, so an app switched off here is not in its
                verdict, and is here
-      phone    None: no gate reads a phone's width per app from the files — `bbox ui-map` at the 390 profile
+      phone    None: no gate reads a phone's width per app from the files — `dgo ui-map` at the 390 profile
                (scripts/ui-coverage/view-profiles.yaml) is where it is seen, on an office
 
     They decide no cell (the ui cell is the console's tiles, as before) and `--check --no-views` (G114) neither reads
@@ -665,7 +665,7 @@ def ui_parts_table(inv: dict) -> list:
            "Each part read by its gate's own function: **palette** G82 (colours the app's files name of their own), "
            "**menu** G107 (the side menu stands in the component's grid; «not read»: pages whose menu is not the "
            "component's `bnv`, which G107 cannot see), **address** G83 (a tile the shell frames keeps its screen in "
-           "its own URL), **phone** — not read: no gate reads it per app from the files; `bbox ui-map` at the 390 "
+           "its own URL), **phone** — not read: no gate reads it per app from the files; `dgo ui-map` at the 390 "
            "profile does, on an office. «—»: the part does not apply. The parts decide no cell, and go stale until "
            "measure.py runs again.", "",
            "| app | palette | menu | address | phone |", "|---|---|---|---|---|"]

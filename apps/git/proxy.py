@@ -1,7 +1,7 @@
 """git.proxy — the smart-HTTP git proxy: real `git` from inside the platform, without the token.
 
 The problem it solves. An account's token lives in the credential plane and must STAY there
-(ai/context/platform-service-contract.md §5a: credentials never cross into the orchestration layer,
+(context/dgo/platform-service-contract.md §5a: credentials never cross into the orchestration layer,
 only ops and readiness do). But code work is not an op — the office agent has to run `git clone`,
 `git fetch` and `git push` against a real remote, and every one of those needs the credential at the
 moment of the transfer. Handing the agent a token to satisfy that is exactly the crossing the

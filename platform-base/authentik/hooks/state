@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what the office's sign-in holds, one `<name> <value>` per line:  ./bbox authentik state
+#: state — what the office's sign-in holds, one `<name> <value>` per line:  ./dgo authentik state
 #: In its database (data/authentik/db, read in authentik-postgres): the users, the applications and the flows — -1
 #: for a table this version does not have. In authentik-server: the files of its uploads (data/authentik/media) and
 #: of its email templates (data/authentik/templates). Counts only, never a name or a value. The data move

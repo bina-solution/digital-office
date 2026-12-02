@@ -1,42 +1,42 @@
-"""bbox agent — the office agent from the terminal, over agent.v1 (ai/context/agent-contract.md).
+"""dgo agent — the office agent from the terminal, over agent.v1 (context/dgo/agent-contract.md).
 
 Everything the office UI can do with a session is a verb here, with the same words:
 
-  bbox agent list                                 the sessions (running / idle, title, goal)
-  bbox agent new  [-t title] [-p preset] [-f file]… [-F] <text|->   a session, first message sent
-  bbox agent send [--steer] [-f file]… [-F] <id> <text|->            queue a message (or steer into the running turn)
-  bbox agent follow <id> [--history N] [--thinking] [-v]             live: tool calls, results, text as they happen
-  bbox agent watch                                every session live, one screen
-  bbox agent show <id> · log <id> [-n N] · wait <id> [--timeout S]
-  bbox agent cancel <id> · rename <id> <title> · fork <id> [--at-seq N]
-  bbox agent cmd <id> "/command …" · commands <id>          the harness's slash commands
-  bbox agent goal <id> [get|set <objective> [--rounds N]|pause|resume|clear|complete]
-  bbox agent model <id> [--set provider/model[@effort] [--default]] · models · presets · preset <id> <name>
-      --set is for that session; the office's default model (new sessions, the seder) stays, unless --default
-  bbox agent upload <id> <file> · subagents <id> · search <query>
-  bbox agent login [--force] · whoami · doctor    the connection, and a hop-by-hop trace with timings
+  dgo agent list                                 the sessions (running / idle, title, goal)
+  dgo agent new  [-t title] [-p preset] [-f file]… [-F] <text|->   a session, first message sent
+  dgo agent send [--steer] [-f file]… [-F] <id> <text|->            queue a message (or steer into the running turn)
+  dgo agent follow <id> [--history N] [--thinking] [-v]             live: tool calls, results, text as they happen
+  dgo agent watch                                every session live, one screen
+  dgo agent show <id> · log <id> [-n N] · wait <id> [--timeout S]
+  dgo agent cancel <id> · rename <id> <title> · fork <id> [--at-seq N]
+  dgo agent cmd <id> "/command …" · commands <id>          the harness's slash commands
+  dgo agent goal <id> [get|set <objective> [--rounds N]|pause|resume|clear|complete]
+  dgo agent model <id> [--set provider/model[@effort] [--default]] · models · presets · preset <id> <name>
+      --set is for that session; the office's default model (new sessions) stays, unless --default
+  dgo agent upload <id> <file> · subagents <id> · search <query>
+  dgo agent login [--force] · whoami · doctor    the connection, and a hop-by-hop trace with timings
 
 A LINKED office's agent, over the link (DGO-32) — the offices are the owner's, and the agent of one
 drives the other exactly as the local one does:
-  bbox agent --office macbook list                the MacBook's sessions, reached through the tunnel
-  bbox agent --office macbook send <id> "…"       …every verb below, with the same semantics
+  dgo agent --office macbook list                the MacBook's sessions, reached through the tunnel
+  dgo agent --office macbook send <id> "…"       …every verb below, with the same semantics
   The office must appear in this office's `remote:`/`serve:` block (`platform.state.yaml`, written by
   dgo-extend on converge) and the credential comes from the vault; `--url`/`--token` still win.
-  An office with NO link here, one of this office's computers (`bbox computers ssh list`): the same
+  An office with NO link here, one of this office's computers (`dgo computers ssh list`): the same
   command runs on its machine over ssh, in its own checkout, with its own token (DGO-1684):
-  bbox agent --office exampleu --app bina-claude list   Exampleu's Claude, until its link exists
+  dgo agent --office exampleu --app bina-claude list   Exampleu's Claude, until its link exists
 
 ANOTHER agent app of this office, by id (DGO-1074) — every verb, the same contract:
-  bbox agent --app bina-claude list               the Claude desktop app's sessions (apps/bina-claude)
-  bbox agent --app bina-claude new -F "…"         a question to Claude, followed to the end of the turn
+  dgo agent --app bina-claude list               the Claude desktop app's sessions (apps/bina-claude)
+  dgo agent --app bina-claude new -F "…"         a question to Claude, followed to the end of the turn
 
 The agent's work items live in the office's project tool (Plane, apps/project-pln) and are his:
-  bbox agent tasks [list|show|start|done|comment|take] …   his tasks — `bbox project-pln tasks --as <agent>`, one implementation
-  bbox agent do <DGO-12> [more words] [-s <id>] [-F]      hand him a work item: "complete task @project-pln/DGO-12" (a new session, or -s into one)
-The agent's name may come first (`bbox agent azaria tasks list`); it selects whose tasks — default: the office agent.
+  dgo agent tasks [list|show|start|done|comment|take] …   his tasks — `dgo project-pln tasks --as <agent>`, one implementation
+  dgo agent do <DGO-12> [more words] [-s <id>] [-F]      hand him a work item: "complete task @project-pln/DGO-12" (a new session, or -s into one)
+The agent's name may come first (`dgo agent azaria tasks list`); it selects whose tasks — default: the office agent.
 
 <id> may be a unique prefix (a10c). "-" reads the text from stdin so a long brief keeps its lines:
-  bbox agent new -t "vps1" -F - < brief.md
+  dgo agent new -t "vps1" -F - < brief.md
 --json on any read verb prints the contract's JSON; piped output is plain lines; Ctrl-C detaches
 (the session keeps running) unless --cancel-on-interrupt.
 
@@ -224,7 +224,7 @@ def _through_line(c: Client, sent, sid: str, follow: bool) -> Optional[str]:
                 return None
             return sid
     except KeyboardInterrupt:
-        print(dim(f"detached — it stays in line and goes by itself (bbox agent show {sid} says where it is)"), file=sys.stderr)
+        print(dim(f"detached — it stays in line and goes by itself (dgo agent show {sid} says where it is)"), file=sys.stderr)
         raise
 
 
@@ -291,7 +291,7 @@ def _follow(c: Client, sid: str, until_idle: bool = False, history: int = 0, thi
             c.call("POST", f"/v1/sessions/{sid}/cancel", {})
             out(yellow("cancelled the running turn"))
             return 130
-        out(dim("detached — the session keeps running (bbox agent follow to re-attach; --cancel-on-interrupt to stop it)"))
+        out(dim("detached — the session keeps running (dgo agent follow to re-attach; --cancel-on-interrupt to stop it)"))
         return 130
     finally:
         r.stop()
@@ -626,16 +626,16 @@ TASK_REF = re.compile(r"^[A-Z][A-Z0-9]{1,9}-\d+$")
 
 
 def cmd_tasks(c: Client, a) -> int:
-    """`bbox agent tasks …` = `bbox project-pln tasks --as <agent> …`: the project tool owns the
+    """`dgo agent tasks …` = `dgo project-pln tasks --as <agent> …`: the project tool owns the
     tasks and the one implementation of listing/moving them; this is the agent's view of it."""
     hook = REPO / "apps/project-pln/hooks/tasks"
     if not hook.exists():
         raise AgentError("the project tool has no `tasks` verb yet (work item DGO-8 — apps/project-pln/hooks/tasks); "
-                         "until it lands: bbox project-pln plan dgo-dev, and the items at http://plane.localhost:8080/", 4)
+                         "until it lands: dgo project-pln plan dgo-dev, and the items at http://plane.localhost:8080/", 4)
     words = list(a.words or [])
     if not words:
         words = ["list"]
-    cmd = [str(REPO / "bbox"), "project-pln", "tasks", *words]
+    cmd = [str(REPO / "dgo"), "project-pln", "tasks", *words]
     if "--as" not in words:
         cmd += ["--as", a.agent]
     # the project the agent's work lives in: the office's dev project unless told otherwise
@@ -707,7 +707,7 @@ def cmd_doctor(c: Client, a) -> int:
             out(f"  {mark} {name:<34} {dim(f'{ms:>7.0f} ms') if ms is not None else '':>12}  {note}")
 
     if not a.json:
-        out(bold("bbox agent — connection trace"))
+        out(bold("dgo agent — connection trace"))
     t = time.time()
     try:
         prov = c.provider_cache or provider(c.office)
@@ -715,7 +715,7 @@ def cmd_doctor(c: Client, a) -> int:
             + (f" (office {c.office})" if c.office else ""))
     except AgentError as e:
         row("provider manifest", False, None, e.message); prov = None
-    row("token", bool(c.token), 0, f"source: {c.token_source}" + ("" if c.token else " — run: bbox agent login"))
+    row("token", bool(c.token), 0, f"source: {c.token_source}" + ("" if c.token else " — run: dgo agent login"))
     host, port = c.url.split("://", 1)[1].split("/")[0].rsplit(":", 1) if ":" in c.url.split("://", 1)[1] else (c.url.split("://", 1)[1], "80")
     t = time.time()
     try:
@@ -748,7 +748,7 @@ def cmd_doctor(c: Client, a) -> int:
             except AgentError as e:
                 row("GET /v1/sessions (cached)", False, (time.time() - t) * 1000, e.message)
     if not tcp_ok and prov:
-        if sys.platform == "darwin" and not os.environ.get("BBOX_IN_GUEST"):
+        if sys.platform == "darwin" and not (os.environ.get("DGO_IN_GUEST") or os.environ.get("BBOX_IN_GUEST")):
             t = time.time()
             try:
                 st = subprocess.run(["bash", str(REPO / "packaging/macos/engine.sh"), "status"], capture_output=True, text=True, timeout=60).stdout.strip()
@@ -756,7 +756,7 @@ def cmd_doctor(c: Client, a) -> int:
             except (OSError, subprocess.TimeoutExpired) as e:
                 row("macOS engine", False, None, str(e))
         out(yellow(f"  → the {prov['app']} container must publish {port} on the docker host's loopback (docker-compose.yml `ports`);"
-                   f" a container created before that line needs one recreate: bbox run {prov['app']}"))
+                   f" a container created before that line needs one recreate: dgo run {prov['app']}"))
     if a.json:
         jout([{"hop": n, "ok": o, "ms": m, "note": x} for n, o, m, x in rows])
     return 0 if all(o for _, o, _, _ in rows) else 1
@@ -764,7 +764,7 @@ def cmd_doctor(c: Client, a) -> int:
 
 # ── argument parsing ────────────────────────────────────────────────────────────
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="bbox agent", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="dgo agent", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--url", help="provider URL (default: cached, else http://127.0.0.1:3081)")
     ap.add_argument("--token", help="action token (default: cached; obtained through the engine on first use)")
@@ -775,7 +775,7 @@ def build_parser() -> argparse.ArgumentParser:
                                   "any app whose capability speaks agent.v1")
     ap.add_argument("--timeout", type=float, default=None, help="seconds per call (default 240)")
     ap.add_argument("-q", "--quiet", action="store_true")
-    # the global flags are accepted after the verb too (`bbox agent list --json`): each subparser
+    # the global flags are accepted after the verb too (`dgo agent list --json`): each subparser
     # carries copies whose default is SUPPRESS, so an unset copy never overwrites the global value
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
@@ -850,7 +850,7 @@ def main(argv=None) -> int:
     ap = build_parser()
     argv = list(sys.argv[1:] if argv is None else argv)
     typed = list(argv)
-    # `bbox agent azaria tasks list`: the agent's name first selects whose tasks these are
+    # `dgo agent azaria tasks list`: the agent's name first selects whose tasks these are
     agent = DEFAULT_AGENT
     if argv and argv[0].lower() in AGENT_NAMES:
         agent = AGENT_NAMES[argv.pop(0).lower()]

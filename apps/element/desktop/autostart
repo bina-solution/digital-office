@@ -2,7 +2,7 @@
 # /usr/local/bin/element-desktop-session — the Selkies session's one application: Element Desktop (DGO-1264).
 # openbox runs it (through ~/.config/openbox/autostart, which names only this file) as the image's user `abc`,
 # with HOME=/config, the volume's `desktop` folder. POSIX sh: that is how the session runs it. Taken from
-# apps/_template-wrapped/desktop/autostart.template.
+# platform-base/app-management/templates/wrapped/desktop/autostart.template.
 
 # The keyring Element keeps its Matrix session in. Its password is minted once into HOME and unlocks it at
 # every start, so the sign-in survives a recreate (without an unlocked keyring the client asks again).

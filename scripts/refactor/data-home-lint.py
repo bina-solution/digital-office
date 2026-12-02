@@ -8,7 +8,7 @@ data of any dgo app should alwase be saved to local mapped drive drirectly into 
 backup to simply need to copy that data folder and have all!! statfull data dgo has created. Nothing should be saved
 into the continers or drive that are not mapped to the apps data folder and no other hidden place!!!!»
 
-So the standard (ai/context/build-your-first-app.md, «Where an app keeps its state»): an app's state is host folders
+So the standard (context/dgo/build-your-first-app.md, «Where an app keeps its state»): an app's state is host folders
 `data/<app>/<store>` of the DGO folder, bound from its compose as `../../data/<app>/<store>`; a docker named volume
 holds only what `data.cache` says can be fetched again; no image VOLUME is left to an anonymous volume. This gate reads
 that from the tree alone (no docker, no .env), per app of apps/ and platform-base/:
@@ -30,7 +30,7 @@ that matches nothing fails too (stale), so the list only shrinks. `waived:` in t
 are not state (the backup's own destination, a job's scratch), each with its reason.
 
 What a running office does that the tree cannot show — a write into the container layer, an anonymous volume of an
-image built elsewhere — is `bbox data check` (platform/manager/datahome.py check).
+image built elsewhere — is `dgo data check` (platform/manager/datahome.py check).
 
 Exit 0 = no finding outside the list; 1 = a finding, or a stale entry.
 """
@@ -344,7 +344,7 @@ def run(repo):
         print(f"  {a:22} STALE  «{e}» is listed in {LIST} and matches nothing: take it off")
     if new or stale:
         print(f"G118 FAIL — {len(new)} finding(s) outside {LIST}, {len(stale)} stale entr(ies). The standard: "
-              f"ai/context/build-your-first-app.md «Where an app keeps its state»")
+              f"context/dgo/build-your-first-app.md «Where an app keeps its state»")
         return 1
     print(f"G118 PASS — every finding is listed: {n_pending} still to move (DGO-2019), {n_waived} waived with a "
           f"reason")

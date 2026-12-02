@@ -41,7 +41,7 @@ strings are visible to static analysis; a computed return is out of scope.
 
 WHAT THIS DELIBERATELY DOES NOT CHECK: the reverse direction (an allowlist entry with no producing
 literal) is intentionally not flagged — `figure_document_type`/`extract_invoice_google_ai` are exactly
-this shape today (retired-by-guard, not deleted, see `ai/context/archive/indox-pre-2026-09/EXTRACTION-REFACTOR-PLAN.md`), and an
+this shape today (retired-by-guard, not deleted, see `context/private/docs/archive/indox-pre-2026-09/EXTRACTION-REFACTOR-PLAN.md`), and an
 allowlist may legitimately carry a name for a decide branch reachable only via a computed expression
 this gate cannot see. Flagging that direction would either be permanent noise or force deleting
 intentionally-dormant code just to silence a gate — the same false-positive shape G39 already ruled

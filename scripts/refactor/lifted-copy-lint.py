@@ -8,7 +8,7 @@ WHY
 
 Some engines are generic and lifted, not shared: an app never reaches into another (AGENTS.md, layout), so an app
 that needs one carries its own copy, with a header that says where it came from. The web engine is the case that
-made this a gate (ai/context/web-engine.md marks webengine.py and browser_session.py «generic (lift as-is)»):
+made this a gate (context/dgo/web-engine.md marks webengine.py and browser_session.py «generic (lift as-is)»):
   apps/domains/webengine.py            → apps/social-list/, apps/digital-assets/
   apps/domain-internic/browser_session.py → apps/social-list/
 Every lifted copy says «Keep the two copies in step», and nothing kept them: a fix made in one copy is absent in

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: collect [category …] — one collection pass through the office browser, and what it added:  ./bbox newsflow collect [category …]
+#: collect [category …] — one collection pass through the office browser, and what it added:  ./dgo newsflow collect [category …]
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 body='{"categories":[]}'

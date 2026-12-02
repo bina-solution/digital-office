@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: sync — how the sync of the Telegram chats is doing (reads; starts nothing):  ./bbox telegram-tv sync
+#: sync — how the sync of the Telegram chats is doing (reads; starts nothing):  ./dgo telegram-tv sync
 # Pipes the app's own CLI (apps/telegram-tv/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

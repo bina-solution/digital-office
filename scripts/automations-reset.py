@@ -2,7 +2,7 @@
 """
 automations-reset — clean the incoming-documents AUTOMATION STATE for the current tenant.
 
-Distinct from `bbox reset` (which is `docker compose down -v`, an INFRA wipe). This clears the
+Distinct from `dgo reset` (which is `docker compose down -v`, an INFRA wipe). This clears the
 *application* state so the tenant is a clean slate for re-onboarding:
 
   reset-indox        : clear data rows in the data tab + log tabs; trash files in the 5 Drive folders
@@ -23,6 +23,8 @@ if hasattr(_sys.stdout, "reconfigure"): _sys.stdout.reconfigure(encoding="utf-8"
 import sys, os, json, time, subprocess, urllib.request, urllib.parse, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import n8n_db  # noqa: E402 — where n8n's database is: its own Postgres, or the platform's sql (DGO-2542)
 DRY = '--dry-run' in sys.argv
 FORCE = '--force' in sys.argv
 SKIP = {k.replace('--no-', '') for k in sys.argv if k.startswith('--no-')}
@@ -96,7 +98,7 @@ def run_wf(name, node, cred_type, cred_id, http_params, start='Run'):
         rest('POST', f'/rest/workflows/{wid}/run', {"startNodes": [{"name": "Run"}], "triggerToStartFrom": {"name": "Manual", "data": {"main": [[{"json": {}}]]}}})
         time.sleep(4)
         # fetch latest execution
-        ex = subprocess.run(['docker', 'exec', f'n8n-postgres-{env("DEPLOYMENT_NAME","owner-laptop")}', 'psql', '-U', 'example', '-d', 'n8n', '-tAc',
+        ex = subprocess.run(['docker', 'exec', n8n_db.container(env("DEPLOYMENT_NAME", "owner-laptop"), ROOT), 'psql', *n8n_db.HOST, '-U', 'example', '-d', 'n8n', '-tAc',
                              f"select id from execution_entity where \"workflowId\"='{wid}' order by \"startedAt\" desc limit 1;"], capture_output=True, text=True, encoding='utf-8', errors='replace').stdout.strip()
         d = rest('GET', f'/rest/executions/{ex}?includeData=true').get('data', {})
         if not d.get('data'):
@@ -179,7 +181,7 @@ def trash_files_batched(fid):
         dn = env('DEPLOYMENT_NAME', 'owner-laptop')
         for _ in range(30):
             time.sleep(3)
-            ex = subprocess.run(['docker', 'exec', f'n8n-postgres-{dn}', 'psql', '-U', 'example', '-d', 'n8n', '-tAc',
+            ex = subprocess.run(['docker', 'exec', n8n_db.container(dn, ROOT), 'psql', *n8n_db.HOST, '-U', 'example', '-d', 'n8n', '-tAc',
                                  f"select status from execution_entity where \"workflowId\"='{wid}' order by \"startedAt\" desc limit 1;"],
                                 capture_output=True, text=True, encoding='utf-8', errors='replace').stdout.strip()
             if ex and ex != 'running':

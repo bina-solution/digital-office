@@ -101,6 +101,7 @@ class Stub(http.server.BaseHTTPRequestHandler):
         cls.ledger, cls.indox, cls.instances = LEDGER, INDOX, INSTANCES
         cls.big, cls.clamp, cls.cut, cls.unordered, cls.drive_big = 0, None, False, 0, 0
         cls.per_instance, cls.lacks, cls.stuck = None, "", False
+        cls.drive_rev, cls.indox_rev = None, None          # the providers' change numbers (None: they have none)
 
     def log_message(self, *a):
         pass
@@ -133,6 +134,8 @@ class Stub(http.server.BaseHTTPRequestHandler):
         if p.startswith("/documents/"):
             row = next((r for r in Stub.ledger if str(r["id"]) == p.split("/")[2]), None)
             return self._json(200, row) if row else self._json(404, {"error": "not_found"})
+        if p == "/api/changes":
+            return self._json(200, {"rev": Stub.drive_rev, "build": "t"})
         if p == "/api/fs":
             path = urllib.parse.unquote_plus(q.get("path", "/"))
             return self._json(200, DRIVE[path]) if path in DRIVE else self._json(404, {"error": "אין כלום בנתיב"})
@@ -159,6 +162,12 @@ class Stub(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(n) or b"{}")
         if self.path.startswith("/incomingDocuments/repos/incoming-documents-main/documents/query"):
+            if body.get("with_count") and body.get("mode") == "filter":   # the change number's question
+                if Stub.indox_rev is None:
+                    return self._json(400, {"success": False, "error": "invalid identifier: updated_at"})
+                rows = Stub.indox if Stub.per_instance is None else []
+                return self._json(200, {"success": True, "rows": [{"updated_at": Stub.indox_rev}], "count": 1,
+                                        "total": len(rows)})
             Stub.bodies.append(body)
             if Stub.lacks and Stub.lacks in (body.get("select") or []):
                 return self._json(400, {"success": False, "error": f"invalid identifier: {Stub.lacks}"})
@@ -656,6 +665,93 @@ class Documents(unittest.TestCase):
                 server.run_sync()
                 server.run_sync()
                 self.assertEqual(said.count("documents.sync.recovered"), 1, said)
+            server.INDEX.db.close()
+
+    # 25 (DGO-2214): the loop's pass asks the drive one question, and reads it only when its number moved
+    def test_an_idle_pass_asks_one_question_and_lists_no_folder(self):
+        base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        env, idx, revs = {"DOCUMENTS_PROVIDERS": "drive", "DOCUMENTS_DRIVE_URL": base}, self.fresh(), {}
+        Stub.drive_rev = "1764000000.000-3-5"
+        first = core.sync(idx, core.resolve(env=env), revs=revs)
+        self.assertTrue(first[0]["ok"] and not first[0].get("unchanged"), first)
+        Stub.log = []
+        again = core.sync(idx, core.resolve(env=env), revs=revs)   # the same number once more: read whole again
+        self.assertIn(("GET", "/api/files"), Stub.log)              # (a write that committed behind the number)
+        self.assertFalse(again[0].get("unchanged"), again)
+        before, Stub.log = self.ids(idx), []
+        idle = core.sync(idx, core.resolve(env=env), revs=revs)
+        self.assertEqual([p for _, p in Stub.log], ["/api/changes"], "an idle pass read the drive")
+        self.assertEqual((idle[0]["ok"], idle[0].get("unchanged"), idle[0]["count"]), (True, True, len(before)), idle)
+        self.assertEqual(self.ids(idx), before)
+        self.assertTrue(idx.status()[0]["said"].startswith("סונכרן"), idx.status())
+        new = dict(DRIVE["/מסמכים"], files=list(DRIVE["/מסמכים"]["files"]) + [
+            {"id": "f9", "name": "חדש.pdf", "created": "2026-11-25 09:00"}])
+        with mock.patch.dict(DRIVE, {"/מסמכים": new}):
+            Stub.drive_rev, Stub.log = "1764000300.000-4-5", []
+            moved = core.sync(idx, core.resolve(env=env), revs=revs)
+        self.assertIn(("GET", "/api/files"), Stub.log)
+        self.assertEqual(moved[0]["added"], 1, moved)          # seen in the SAME pass its number moved
+        Stub.drive_rev, Stub.log = None, []                     # an engine with no number: the whole read, as before
+        core.sync(idx, core.resolve(env=env), revs=revs)
+        self.assertIn(("GET", "/api/files"), Stub.log)
+        Stub.drive_rev = "r"
+        core.sync(idx, core.resolve(env=env), revs=revs)
+        core.sync(idx, core.resolve(env=env), revs=revs)
+        with mock.patch.object(core, "FULL_EVERY", 0):          # the daily whole read, whatever the number says
+            Stub.log = []
+            core.sync(idx, core.resolve(env=env), revs=revs)
+        self.assertIn(("GET", "/api/files"), Stub.log)
+        Stub.log = []
+        core.sync(idx, core.resolve(env=env))                   # a manual sync (no revs) always reads whole
+        self.assertIn(("GET", "/api/files"), Stub.log)
+
+    # 26: INDOX's number is its newest updated_at and its count, per instance; a table without one is read whole
+    def test_indox_is_read_whole_only_when_its_number_moves(self):
+        idx, revs = self.fresh(), {}
+        env = dict(self.env, DOCUMENTS_PROVIDERS="indox")
+        Stub.indox_rev = "2026-11-25T08:00:00+00:00"
+        core.sync(idx, core.resolve(env=env), revs=revs)
+        n, Stub.bodies = len(Stub.bodies), []
+        self.assertGreater(n, 0)
+        core.sync(idx, core.resolve(env=env), revs=revs)         # the same number once more: read whole again
+        self.assertEqual(len(Stub.bodies), n)
+        Stub.bodies = []
+        core.sync(idx, core.resolve(env=env), revs=revs)
+        self.assertEqual(Stub.bodies, [], "an idle pass paged INDOX")
+        Stub.indox_rev = "2026-11-25T08:05:00+00:00"
+        core.sync(idx, core.resolve(env=env), revs=revs)
+        self.assertEqual(len(Stub.bodies), n, "a moved number reads the table whole")
+        Stub.indox_rev, Stub.bodies = None, []                  # updated_at refused (400): the whole read every pass
+        core.sync(idx, core.resolve(env=env), revs=revs)
+        core.sync(idx, core.resolve(env=env), revs=revs)
+        self.assertEqual(len(Stub.bodies), 2 * n)
+
+    # 27: the loop's gate keeps the failure and its end told once each
+    def test_the_gated_loop_tells_a_failure_once_and_reads_nothing_when_idle(self):
+        tmp = tempfile.mkdtemp()
+        base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        env = {"DOCUMENTS_PROVIDERS": "drive", "DOCUMENTS_DRIVE_URL": base, "DOCUMENTS_DB": os.path.join(tmp, "g.sqlite")}
+        with mock.patch.dict(os.environ, env):
+            server = importlib.import_module("server")
+            server.INDEX, said = core.Index(os.path.join(tmp, "g.sqlite")), []
+            server.REVS.clear()
+            Stub.drive_rev = "1764000000.000-3-5"
+            with mock.patch.object(server, "_emit", lambda kind, title, data=None: said.append(kind)):
+                server.run_sync(gate=True)                        # the first read fills the index: «changed»
+                server.run_sync(gate=True)                        # the same number once more: read whole again
+                Stub.log, said[:] = [], []
+                server.run_sync(gate=True)
+                self.assertNotIn(("GET", "/api/files"), Stub.log)
+                self.assertEqual(said, [], said)
+                os.environ["DOCUMENTS_DRIVE_URL"] = "http://127.0.0.1:9"
+                for _ in range(3):
+                    server.run_sync(gate=True)
+                self.assertEqual(said.count("documents.sync.failed"), 1, said)
+                os.environ["DOCUMENTS_DRIVE_URL"] = base
+                server.run_sync(gate=True)
+                server.run_sync(gate=True)
+                self.assertEqual(said.count("documents.sync.recovered"), 1, said)
+            server.REVS.clear()
             server.INDEX.db.close()
 
 

@@ -9,11 +9,11 @@ description: "The timeline of everything that runs in the office at once — n8n
 
 It is for administrators only, off in a new install, and is in the «Any Concurrency» tile in the «Infrastructure» group. [Raphael](/en/apps/raphael) reads from it.
 
-Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./bbox run` brings it up:
+Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./dgo run` brings it up:
 
 ```bash
-./bbox apps enable any-concurrency
-./bbox run
+./dgo apps enable any-concurrency
+./dgo run
 ```
 
 ## It only reads
@@ -24,11 +24,11 @@ Its sources: n8n's database (read only), its queue and its event log, the edge r
 
 | Command | What it does |
 |---|---|
-| `./bbox any-concurrency sources` | Every source: on, answering, and the latest event |
-| `./bbox any-concurrency queue` | n8n's queue now |
-| `./bbox any-concurrency executions` | n8n's runs in the time window |
-| `./bbox any-concurrency spans` | A window's time bars. You can give hours and sources |
-| `./bbox any-concurrency verify` | Fails when the container is not running or when a source that is on does not answer |
+| `./dgo any-concurrency sources` | Every source: on, answering, and the latest event |
+| `./dgo any-concurrency queue` | n8n's queue now |
+| `./dgo any-concurrency executions` | n8n's runs in the time window |
+| `./dgo any-concurrency spans` | A window's time bars. You can give hours and sources |
+| `./dgo any-concurrency verify` | Fails when the container is not running or when a source that is on does not answer |
 
 `verify` also fails when it cannot read the health state. About log lines it only warns, and exits 0. Read the output, not only the exit code.
 

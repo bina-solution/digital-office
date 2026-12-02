@@ -24,7 +24,7 @@ path — the only version of "the starting state" that cannot drift from the pro
 
 IDEMPOTENT. Every object is looked up before it is written and reported as `kept`; a user's password
 is set only when the user is CREATED, so re-running never invalidates a password the owner has since
-changed — which matters, because this runs on every `./bbox run`.
+changed — which matters, because this runs on every `./dgo run`.
 
 SAFE ON AN INSTANCE THAT IS ALREADY SOMEONE'S. If an instance admin exists under a different email,
 this refuses to add a second one and says so: an office's Plane is not a place to quietly acquire a
@@ -199,7 +199,7 @@ def declared_values() -> dict:
     `format=env` and NOT the route's default JSON body, which is MASKED on purpose
     (`env={k: mask(v)}`, `mask()` being `v[:3] + "…" + v[-2:]`). This function used to read the
     mask as if it were the declaration, and on 2026-10-01 that is exactly what happened: the owner
-    arrived here as `sol…om` (`person86@example.com` under `mask()`), so the bootstrap CREATED a
+    arrived here as `sol…om` (`person45@example.com` under `mask()`), so the bootstrap CREATED a
     user with that address, made him the instance administrator and the owner of the declared
     workspace, and released the real owner — all while reporting success. A masked value is a
     rendering of a secret, never the secret.
@@ -276,7 +276,7 @@ if existing_admin and (existing_admin.user.email or "").lower() != email:
         stop(0)
     # The handover. Declared AND explicit: the operator names whose instance this is
     # (PLANE_OWNER_EMAIL) and says it a second time with PLANE_OWNER_TAKE_OVER=1, because releasing an
-    # administrator is not something a `bbox run` may conclude on its own — a typo in one variable
+    # administrator is not something a `dgo run` may conclude on its own — a typo in one variable
     # would otherwise move an instance out from under its owner. The old row is SOFT-deleted and named
     # in the output, so running again with the old address puts it back.
     existing_admin.delete()

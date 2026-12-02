@@ -11,20 +11,20 @@ So deleting the folder does not delete the data, and deleting the volumes does n
 ## Before you start
 
 - Want to keep something? [Back up](/en/backup) first.
-- Every command runs from the office's folder. On Windows every `./bbox` is `bbox.cmd`.
+- Every command runs from the office's folder. On Windows every `./dgo` is `dgo.cmd`.
 
 ## The steps
 
-1. **Stop, and keep the data.** The containers come down and the data stays. `./bbox run` brings the office up again, as it was.
+1. **Stop, and keep the data.** The containers come down and the data stays. `./dgo run` brings the office up again, as it was.
 
    ```bash
-   ./bbox stop
+   ./dgo stop
    ```
 
 2. **Delete all the office's data.** The command asks before it deletes. It deletes every volume of this office: the databases, Redis, n8n and the other apps. There is no way back without a backup.
 
    ```bash
-   ./bbox reset
+   ./dgo reset
    ```
 
 3. **Remove what was installed, by computer:**
@@ -32,7 +32,7 @@ So deleting the folder does not delete the data, and deleting the volumes does n
    - **macOS:** the office's engine is a virtual machine of its own. This command deletes its disk, and with it every image, container and volume of the office on the Mac. It requires `--force`:
 
      ```bash
-     ./bbox engine destroy --force
+     ./dgo engine destroy --force
      ```
 
      Everything the engine downloaded and set up is in the folder `~/.bbox/macos`. Deleting the folder removes the engine entirely.
@@ -43,8 +43,8 @@ So deleting the folder does not delete the data, and deleting the volumes does n
 
 ## How to check it worked
 
-- After `./bbox stop`: `./bbox status` shows no running containers.
-- On macOS, after `./bbox engine destroy --force`: `./bbox engine status` prints `not created`. Check before you delete `~/.bbox/macos`, because without the folder the command downloads the engine's parts again.
+- After `./dgo stop`: `./dgo status` shows no running containers.
+- On macOS, after `./dgo engine destroy --force`: `./dgo engine status` prints `not created`. Check before you delete `~/.bbox/macos`, because without the folder the command downloads the engine's parts again.
 
 ## Going further
 

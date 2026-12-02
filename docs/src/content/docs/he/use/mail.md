@@ -27,7 +27,7 @@ description: לחבר תיבת דואר, לקרוא ולמצוא מיילים, �
 1. **התיבות, וברירת המחדל:**
 
    ```bash
-   ./bbox mail profile list
+   ./dgo mail profile list
    ```
 
    התיבה שמסומנת ב-`*` היא ברירת המחדל.
@@ -35,7 +35,7 @@ description: לחבר תיבת דואר, לקרוא ולמצוא מיילים, �
 2. **המיילים החדשים בתיבה:**
 
    ```bash
-   ./bbox mail -p <mailbox> inbox 5
+   ./dgo mail -p <mailbox> inbox 5
    ```
 
    בלי מספר: עשרה.
@@ -43,7 +43,7 @@ description: לחבר תיבת דואר, לקרוא ולמצוא מיילים, �
 3. **חיפוש:**
 
    ```bash
-   ./bbox mail -p <mailbox> find "from:bank" 5
+   ./dgo mail -p <mailbox> find "from:bank" 5
    ```
 
    החיפוש כתוב בשפת החיפוש של Gmail.
@@ -51,7 +51,7 @@ description: לחבר תיבת דואר, לקרוא ולמצוא מיילים, �
 4. **מייל אחד:**
 
    ```bash
-   ./bbox mail -p <mailbox> read <id>
+   ./dgo mail -p <mailbox> read <id>
    ```
 
 `-p` בוחר תיבה לפי הכתובת, השם או המזהה שלה.
@@ -59,8 +59,8 @@ description: לחבר תיבת דואר, לקרוא ולמצוא מיילים, �
 ## לסמן ולתייג
 
 ```bash
-./bbox mail -p <mailbox> mark <id> starred
-./bbox mail -p <mailbox> tag <id> +<label>
+./dgo mail -p <mailbox> mark <id> starred
+./dgo mail -p <mailbox> tag <id> +<label>
 ```
 
 סימון ותיוג משנים את התיבה עצמה, גם ב-Gmail. פקודה שכותבת לא רצה בלי `-p`, כדי שלא תכתוב לתיבה שלא בחרתם.
@@ -76,8 +76,8 @@ description: לחבר תיבת דואר, לקרוא ולמצוא מיילים, �
 ## איך בודקים שזה עבד
 
 ```bash
-./bbox mail profile list
-./bbox mail -p <mailbox> inbox 1
+./dgo mail profile list
+./dgo mail -p <mailbox> inbox 1
 ```
 
 מה תראו: התיבה שחיברתם, והמייל האחרון בה.

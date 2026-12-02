@@ -45,6 +45,7 @@
       "type": "protocol",
       "interface": "brand.v1",
       "endpoint": "http://digital-assets:8985",
+      "link": true,
       "required_ops": [
         "getBrand"
       ]

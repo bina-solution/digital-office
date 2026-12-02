@@ -50,7 +50,12 @@ APP_DIRS = ("hooks",)
 ROOT_PATHS = ("platform.state.yaml", "platform.state.default.yaml", "compose.yml", "platform",
               ".generated/compose.yml", ".generated/routing.override.yml",
               ".generated/connections.override.yml", ".generated/resolved.json",
-              ".generated/compose.runtime.yml")
+              ".generated/compose.runtime.yml",
+              # an app compiled without the parts the office does not run (DGO-2542): compose.yml includes
+              # the copy under .generated/parts/, the names such a part leaves to another app, and which parts
+              # are off — or on only for what they serve — which the next compile reads
+              ".generated/parts", ".generated/parts.override.yml", ".generated/parts.off",
+              ".generated/parts.served")
 
 # Never recurse into these, wherever they appear. `.generated/generations` holds up to 20 archived
 # copies of the whole compiled output — rollback history that is meaningless on a fresh install.
@@ -148,7 +153,7 @@ def main() -> int:
     stats = {"files": 0, "bytes": 0, "empty_dirs": 0, "absent": []}
 
     if not (REPO / ".generated" / "compose.yml").is_file():
-        print("stage-control: no .generated/compose.yml — run 'bbox reconcile' first", file=sys.stderr)
+        print("stage-control: no .generated/compose.yml — run 'dgo reconcile' first", file=sys.stderr)
         return 1
     if not (REPO / RUNTIME_COMPOSE).is_file():
         print(f"stage-control: no {RUNTIME_COMPOSE.as_posix()} — run make-runtime-compose.py first",

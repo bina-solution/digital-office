@@ -38,6 +38,15 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# The office's ONE flow.v1 publisher, mounted at /opt/dgo by the compose file: a work item that MOVED between two
+# builds — in Plane's own screen or by any verb — is told on dgo:flow:project-pln (`tell_moves`, DGO-1885). No
+# publisher mounted (an image run on its own) is no stream, and the feed is what it was.
+sys.path.insert(0, "/opt/dgo")
+try:
+    import flowpub
+except ImportError:                                                  # noqa: BLE001 — the stream is optional
+    flowpub = None
+
 PORT = int(os.environ.get("PLANE_SPANS_PORT", "3006"))
 BASE = (os.environ.get("PLANE_API_URL") or "http://127.0.0.1").rstrip("/")
 VAULT = (os.environ.get("CONNECTIONS_URL") or "http://connections:8990").rstrip("/")
@@ -52,7 +61,10 @@ CACHE_SECONDS = float(os.environ.get("PLANE_SPANS_CACHE", "30"))
 REBUILD_SPACING = float(os.environ.get("PLANE_SPANS_SPACING", "4"))
 
 _lock = threading.Lock()
-_cache: dict = {"at": 0.0, "spans": [], "tried": 0.0, "took": 0.0}
+_cache: dict = {"at": 0.0, "spans": [], "tried": 0.0, "took": 0.0, "ids": None, "ids_at": 0}
+#: the most moves one build tells one by one; more is one line (a first build after a long stop, a bulk edit)
+TELL_MAX = int(os.environ.get("PLANE_FLOW_TELL_MAX", "50"))
+APP = "project-pln"
 # One rebuild at a time, however many pollers — the FIRST one too. The timeline gives up on a call after 25 s
 # (SPAN_SOURCE_TIMEOUT_S) and asks again 5 s later, while the request thread it left keeps building; with the
 # first build unguarded, a restart ran ~8 full builds side by side on the HP (2026-11-17, DGO-1340).
@@ -208,7 +220,41 @@ def _refresh() -> list:
         if spans is None:
             return _cache["spans"]
         _cache.update(at=_cache["tried"], spans=spans)
+        prev, _cache["ids"] = _cache["ids"], {sp["id"] for sp in spans}
+        prev_at, _cache["ids_at"] = _cache["ids_at"], int(t0 * 1000)
+    # a move is news only when its own time is after the build before began (less a minute): an item a partial
+    # build left out comes back in the next one with its old times, and is not a move (the second reader, DGO-1885)
+    tell_moves(prev, spans, after=prev_at - 60_000 if prev_at else 0)
     return spans
+
+
+def tell_moves(prev: set | None, spans: list, pub=None, after: int = 0) -> int:
+    """Tell every work item that moved since the build before: a span id this build has and that one did not
+    (`<PROJECT>:<item>:started` or `…:completed`) is the item entering that group — whoever moved it, in Plane's own
+    screen or by a verb — when the move's own time (a started item's last transition, a completed one's end) is not
+    before `after`. The first build after a start is the baseline and tells nothing: its past is the plane
+    lane's, not news. The title is the item's ref and name and its state now; never a description or a comment.
+    Returns how many events were queued. Never raises: the stream is not the feed's business."""
+    pub = pub or flowpub
+    if pub is None or prev is None:
+        return 0
+    moved = [sp for sp in spans if sp["id"] not in prev and sp["id"].rsplit(":", 1)[-1] in ("started", "completed")
+             and ((sp["e"] if sp["id"].endswith(":completed") else sp["s"]) or 0) >= after]
+    told = 0
+    try:
+        for sp in moved[:TELL_MAX]:
+            meta = sp.get("meta") or {}
+            done = sp["id"].endswith(":completed")
+            state = meta.get("state") or ("הושלם" if done else "בתהליך")
+            told += bool(pub.emit(APP, "task.done" if done else "task.in_progress", f"{sp['svc']} → {state}"[:200],
+                                  data={"ref": sp["label"], "project": meta.get("project", ""), "state": state,
+                                        "module": meta.get("module", ""), "via": "board"}))
+        if len(moved) > TELL_MAX:
+            told += bool(pub.emit(APP, "task.moved", f"עוד {len(moved) - TELL_MAX} פריטים זזו מאז הבנייה הקודמת",
+                                  data={"count": len(moved) - TELL_MAX, "via": "board"}))
+    except Exception as e:                                           # noqa: BLE001
+        log(f"flow: {type(e).__name__}: {e}")
+    return told
 
 
 class NotReady(Exception):

@@ -10,12 +10,12 @@ description: "The guardian agent: n8n flows that scan the office on a schedule a
 It is off in a new install. Turning it on also starts n8n.
 
 ```bash
-./bbox apps enable raphael
-./bbox run
-./bbox raphael start
+./dgo apps enable raphael
+./dgo run
+./dgo raphael start
 ```
 
-`./bbox run` already brings the flows up. `./bbox raphael start` makes sure they are in n8n, and from then on they run by themselves. It needs n8n running, and a valid `N8N_API_KEY` key in `.env`. If there is none, it creates one with `N8N_OWNER_EMAIL` and `N8N_OWNER_PASSWORD`.
+`./dgo run` already brings the flows up. `./dgo raphael start` makes sure they are in n8n, and from then on they run by themselves. It needs n8n running, and a valid `N8N_API_KEY` key in `.env`. If there is none, it creates one with `N8N_OWNER_EMAIL` and `N8N_OWNER_PASSWORD`.
 
 ## What it scans, and when
 

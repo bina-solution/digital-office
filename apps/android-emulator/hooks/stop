@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: stop — stop the device (its bar on «כל מקביל» closes):  ./bbox android-emulator stop
+#: stop — stop the device (its bar on «כל מקביל» closes):  ./dgo android-emulator stop
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"

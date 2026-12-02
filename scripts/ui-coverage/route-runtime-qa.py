@@ -47,7 +47,7 @@ resolves when the file is absent or empty (or with `--resolve`), WARNS and conti
 fails, and then runs this file in the browser image. Run standalone — inside an image that carries
 Playwright + Chromium, on the office network, with the checkout mounted — it is the same driver:
 
-    docker run --rm --network traefik-network -v "$PWD:/w" -w /w \\
+    docker run --rm --network "$(scripts/shared-network)" -v "$PWD:/w" -w /w \\
       --entrypoint python3 <an-image-with-playwright> \\
       scripts/ui-coverage/route-runtime-qa.py --url http://console:8000
 """
@@ -201,7 +201,7 @@ def measure(page, base: str, module: str, proxy: str, route: str, redirect: bool
     if refused:
         return {"arrived": False, "mirrored": False, "frame": urlparse(frame.url).path, "hash": "",
                 "why": "the admins' door refused this run's identity (its 403 card) — sign in as an admin "
-                       "(--storage-state from bbox flow-qa-session)"}
+                       "(--storage-state from dgo flow-qa-session)"}
     fr = urlparse(frame.url)
     # THE FRAME'S ADDRESS KEEPS ITS QUERY (fixed 2026-11-09). `norm` throws away everything after `?`
     # by design — it is the PATH comparison — and it was used here, so `got_path` could never carry a
@@ -582,7 +582,7 @@ def main() -> int:
                          "(MACHINE_BASE_URL=http://machine:8080,cad=http://cad:3000). Default: each "
                          "app's own console module url, from its app.json")
     ap.add_argument("--storage-state", default="",
-                    help="a signed-in browser (bbox flow-qa-session writes ci-artifacts/flow-qa/storage-state.json):"
+                    help="a signed-in browser (dgo flow-qa-session writes ci-artifacts/flow-qa/storage-state.json):"
                          " with it, --url is the office's real console address and nothing is forged")
     ap.add_argument("--no-identity", action="store_true",
                     help="send no identity at all — through traefik on an office whose SSO is off, traefik writes it")
@@ -593,7 +593,7 @@ def main() -> int:
         # DGO-1813: the console believes a groups header only from a sign-in hop from stage two on; until then it
         # NAMES this run in its log (console-unproved-admin). Said here so the run is not read as signed in.
         print("note: no --storage-state — the admin identity is FORGED in headers (refused by the console from "
-              "DGO-1813's stage two; mint a session with `bbox flow-qa-session` and pass it, or --no-identity through "
+              "DGO-1813's stage two; mint a session with `dgo flow-qa-session` and pass it, or --no-identity through "
               "traefik on an office whose SSO is off)")
 
     params: dict = {}

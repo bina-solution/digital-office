@@ -69,7 +69,7 @@ def apply_stage(stage_dir, prof):
     THIS IS THE ONLY THING THAT DELIVERS A `settings:` KNOB TO A WORKFLOW. It therefore does not get
     to fail quietly. The manifest path was `production/n8n/perf-manifest.json` and the file moved to
     `apps/n8n/` in commit 16b92ecd; the missing-file branch below simply `return`ed, so from
-    that commit onward every `bbox n8n push` staged the workflows at their defaults while the profile
+    that commit onward every `dgo n8n push` staged the workflows at their defaults while the profile
     claimed otherwise — the same shape of failure the settings upsert was fixed for, one layer over.
     A manifest that is not where this file expects it is now a hard error.
     """
@@ -131,10 +131,10 @@ def main():
     if '--settings-only' in sys.argv:
         print('[perf-profile] --settings-only: nothing to do. The perf_* settings rows had no '
               'reader and the upsert was removed; workflow knobs are delivered by --stage at '
-              '`bbox n8n push` (apps/n8n/perf-manifest.json).')
+              '`dgo n8n push` (apps/n8n/perf-manifest.json).')
         return 0
 
-    # `--env-only` is likewise now a synonym for the default. bbox passes it from ensure_perf_profile
+    # `--env-only` is likewise now a synonym for the default. dgo passes it from ensure_perf_profile
     # to mean "do not touch the database at this point"; nothing here touches it any more.
 
     # ── 1. rewrite .env: drop old marked block + any duplicate owned keys, append fresh block
@@ -169,7 +169,7 @@ def main():
     # `.generated/` is NOT made here. It is the compiler's evidence that this checkout has compiled
     # before (`reconcile.ensure_state` refuses to start such a checkout from the product default), and
     # this step runs before the first compile on a fresh one (scripts/ci-env.sh): made here, every
-    # `git clone` + `bbox run` refused itself until somebody removed the empty directory by hand
+    # `git clone` + `dgo run` refused itself until somebody removed the empty directory by hand
     # (DGO-1023, the cloud proof of 5f5b995b). The lint reads the state first, then makes it to write.
     gen = os.path.join(ROOT, '.generated')
     rc = subprocess.call([sys.executable, os.path.join(ROOT, 'scripts', 'refactor', 'cpu-budget-lint.py'),

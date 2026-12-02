@@ -7,11 +7,11 @@ description: "The app that links offices: a linked office and an office installe
 
 «Office extension» (`dgo-extend`) manages the [links](/en/concepts/link) between this office and other offices. It is for administrators only, off in a new install, and is in the «Office extension» tile in the «Infrastructure» group. On the command line its name is `dgo`.
 
-Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./bbox run` brings the app up:
+Turn it on from the apps screen, which goes all the way, or from the command line. There `apps enable` only writes the decision, and `./dgo run` brings the app up:
 
 ```bash
-./bbox apps enable dgo-extend
-./bbox run
+./dgo apps enable dgo-extend
+./dgo run
 ```
 
 ## Two kinds of linked office
@@ -44,12 +44,12 @@ The centre marks that office's tiles by this answer.
 
 | Command | What it does |
 |---|---|
-| `./bbox dgo` | This office and the offices linked to it |
-| `./bbox dgo link status` | For each link: tunnel, handshake, door and list of apps |
-| `./bbox dgo link history` | Every change of every link: when it held, and who fixed it |
-| `./bbox dgo link up <office>` | Brings up a link to a declared office. `down` takes it down |
-| `./bbox dgo identity fingerprint` | Who this office is. The identity is kept in the backup |
-| `./bbox remote <office> <alias>` | The doors of an app in a linked office |
+| `./dgo link` | This office and the offices linked to it |
+| `./dgo link status` | For each link: tunnel, handshake, door and list of apps |
+| `./dgo link history` | Every change of every link: when it held, and who fixed it |
+| `./dgo link up <office>` | Brings up a link to a declared office. `down` takes it down |
+| `./dgo link identity fingerprint` | Who this office is. The identity is kept in the backup |
+| `./dgo remote <office> <alias>` | The doors of an app in a linked office |
 
 A link to a linked office is disconnected from its screen, not by a command from here.
 
@@ -66,7 +66,7 @@ The install goes through fixed stages, and each stage can be followed:
 3. **Engine:** Docker version 28.5.2, pinned. See [Requirements](/en/start/requirements).
 4. **Settings:** an existing `.env` only grows. A secret that already exists is not created again.
 5. **Apps:** the declaration is all of that office's apps. What it does not mention is turned off.
-6. **Run and check:** `./bbox run`, then a check that the version, the services and the centre answer.
+6. **Run and check:** `./dgo run`, then a check that the version, the services and the centre answer.
 
 The version in the declaration must already be on the code server, because the computer pulls it from there. Deleting a declaration does not touch the computer, its files or its data.
 
@@ -80,7 +80,7 @@ A link that dropped repairs itself in two ways: a new port in place of a port bl
 - **A link's record that disappeared:** nothing detects it, and there is no fix.
 - **A public address that changed:** the address is set when the link is written, and nothing checks it again.
 - **A declared office after a restart** gives nothing until the office that installed it runs the link stage again.
-- **A new office** cannot be linked after its first run: its identity is created only on the second run, or with `./bbox dgo identity mint`.
+- **A new office** cannot be linked after its first run: its identity is created only on the second run, or with `./dgo link identity mint`.
 
 By the project's rules, a link that does not come back by itself is a fault, and each of these is recorded as a fault, open or being handled.
 

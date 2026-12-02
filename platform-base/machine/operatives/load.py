@@ -3,7 +3,7 @@
 memory, disk, unhealthy containers, and the host under a VM when it is short.
 
 The machine recipe pipes into it — `curl -s http://machine:8080/api/overview | python3
-platform-base/machine/operatives/load.py`, or the same path through `./bbox remote <office> machine …`,
+platform-base/machine/operatives/load.py`, or the same path through `./dgo remote <office> machine …`,
 whose first line (`HTTP <status>  GET <url>`) it skips and whose office it names. The overview is
 ~150 KB (every container, the disk's breakdown, the history): read whole, the fields that matter sit
 in the middle a model's context cuts out. An answer that is not an overview is printed as it came and

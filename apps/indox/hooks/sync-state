@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #: per-sync counts from the reconcile ledger (reached as `sync state`)
-# bbox indox sync state — per-sync state from the sync-v3 reconcile ledger.
+# dgo indox sync state — per-sync state from the sync-v3 reconcile ledger.
 # Reports, per registry source, engine + delivered/review + open attempts/backoff + cursor mode.
 #
 # [v1 retirement 2026-08-25] This used to open with a SyncApi STATUS call over /indox-manage,
@@ -26,7 +26,7 @@ done
 IFS='|' read -r _IID SCH <<<"$(indox_resolve_instance "${_INST_ARG}")"
 [ -n "${SCH:-}" ] || exit 1
 
-# ---- sync-v3 view: registry engine + ledger convergence gate (ai/context/archive/indox-pre-2026-09/sync-v3-plan.md) ----
+# ---- sync-v3 view: registry engine + ledger convergence gate (context/private/docs/archive/indox-pre-2026-09/sync-v3-plan.md) ----
 # Ledger reads are instant (indexed counts) - no folder/label walking.
 SB_CONTAINER="${SB_CONTAINER:-supabase-db-${DN}}"
 # PIPE NAME vs LEDGER IDENTITY. Since phase 6b every sync_ledger/sync_cursor row's

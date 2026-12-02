@@ -3,7 +3,7 @@
 # has no business being pulled on every install. Enable it when you need to inspect the cache.
 services:
   redisinsight:
-    image: redis/redisinsight:3.8.0
+    image: redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84
     deploy:
       resources:
         limits:
@@ -13,7 +13,7 @@ services:
     restart: unless-stopped
     volumes:
     # in the DGO folder's data/redisinsight/state (DGO-2019; it was the volume redisinsight_data, moved once by
-    # `bbox run`). The image runs as `node`: a new folder takes the image's owner from its /data (the engine's SEED)
+    # `dgo run`). The image runs as `node`: a new folder takes the image's owner from its /data (the engine's SEED)
     - ../../data/redisinsight/state:/data
     networks:
     - traefik-network

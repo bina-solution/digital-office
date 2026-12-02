@@ -21,17 +21,18 @@ service installed by hand on a machine. It runs where an office enables it (the 
 - Its registration is on the volume (`/state/registration`, copied in at each listener start, never printed). The
   Dell's is its host runner's own (`portable-ssd`), moved there 2026-11-20 (DGO-1797); github-runner.service is
   retired, /opt/actions-runner kept as the backup. One registration holds ONE GitHub session: never run both. Back
-  to the host only on the owner's word: pause, `./bbox apps disable ci-runner`, then the unit via as-host-root.sh.
+  to the host only when the office decides the container cannot serve (said in a line first): pause,
+  `./dgo apps disable ci-runner`, then the unit via as-host-root.sh.
 
 ## How to operate it
-- `./bbox ci-runner status` — up or not (from the heartbeat: older than a minute is «לא רץ»), the labels GitHub holds
+- `./dgo ci-runner status` — up or not (from the heartbeat: older than a minute is «לא רץ»), the labels GitHub holds
   for this runner, the job running now. `--json` for a program.
-- `./bbox ci-runner jobs [n]` — the last job events: who asked, which workflow and commit, how long it waited.
-- `./bbox ci-runner queue` — every queued run of the repository on GitHub (needs the office's GitHub token in the
+- `./dgo ci-runner jobs [n]` — the last job events: who asked, which workflow and commit, how long it waited.
+- `./dgo ci-runner queue` — every queued run of the repository on GitHub (needs the office's GitHub token in the
   vault; says so if not).
-- `./bbox ci-runner pause` / `resume` — the listener stops BETWEEN jobs: the job running finishes, the next ones stay
+- `./dgo ci-runner pause` / `resume` — the listener stops BETWEEN jobs: the job running finishes, the next ones stay
   queued on GitHub for another runner with the same labels (the HP's) / it starts again.
-- `./bbox ci-runner flow` — the event stream: `job.waiting`, `job.started` with `job.ended` or `job.failed` (refused
+- `./dgo ci-runner flow` — the event stream: `job.waiting`, `job.started` with `job.ended` or `job.failed` (refused
   at the door) as one bar on «כל מקביל», `runner.paused`, `runner.resumed`.
 - API: `GET /api/status`, `GET /api/jobs?n=`, `GET /api/queue`, `POST /api/pause`, `POST /api/resume`; the writes are
   the app's own CLI's (loopback) for now.
@@ -42,7 +43,7 @@ heavy slot, ≤ 300 s). Who: the app's CLI (loopback), or an office listed in `C
 whose request the link's door SIGNED — the platform's one verifier, `platform-base/connections/link_identity.py`,
 mounted at `/opt/dgo`; an address is never enough here. The server queues; `door.py work` (kept alive by `agent.sh`)
 runs one at a time in the office's checkout, in a clean environment and its own process group; each is a bar on
-«כל מקביל». `./bbox ci-runner door [<words…>]`; API `/api/door/names`, `/api/door/jobs[/<id>[/log]]`.
+«כל מקביל». `./dgo ci-runner door [<words…>]`; API `/api/door/names`, `/api/door/jobs[/<id>[/log]]`.
 
 ## Not yet — said, not hidden
 - The desk as a condition (after a week of «would wait» lines, AGENTS rule 8); load never is. A short job (`decide`)

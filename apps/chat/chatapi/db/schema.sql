@@ -4,7 +4,7 @@
 -- attachments, mentions and read state used to live here too; they live on the buzz relay
 -- (`chat-relay`) since 2026-09-02, because read state, pin lists, typing, presence, threads,
 -- reactions, edits, group roles and full-text search were each going to be another table and
--- another hand-written query here. See ai/context/chat-buzz-engine-plan.md for the argument and
+-- another hand-written query here. See context/private/docs/chat-buzz-engine-plan.md for the argument and
 -- the measured evidence; chat-service-plan.md §3 is the decision it reverses, and only that.
 --
 -- What did NOT move, and why it is still here: a PROFILE is an authorisation fact about THIS

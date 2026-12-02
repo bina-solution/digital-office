@@ -12,7 +12,7 @@ Where the facts live (and where they deliberately do not)
 ---------------------------------------------------------
 EVERY machine is a connection INSTANCE in the credential plane
 (`platform-base/connections`, the vault), protocol `computer_ssh`, secret `{host, port, user, …}`.
-That is the whole design, and it is the same one drive and mail use (ai/context/
+That is the whole design, and it is the same one drive and mail use (context/
 platform-service-contract.md §1): the vault is the one copy of the fleet, the console renders its
 instance switcher from the service contract, and an app never holds a machine's address in its own
 config. Nothing about a machine lives in a table of ours; there is no database here at all.
@@ -62,7 +62,7 @@ log = logging.getLogger("computers")
 # ── the fourth channel: what ran on a computer, on `dgo:flow:computers` (flow.v1, DGO-1797) ─────────
 # Through the office's ONE publisher, platform-base/redis/flowpub.py, mounted read-only at /opt/dgo
 # (docker-compose.yml): «כל מקביל» draws every command as a bar on the row «מחשבים», and agents hear it
-# (`./bbox computers flow`). What goes out is which computer, who asked, the command's FIRST WORD, its exit
+# (`./dgo computers flow`). What goes out is which computer, who asked, the command's FIRST WORD, its exit
 # and its time — never the rest of the line (an argument may carry a secret), its stdin or its output. An
 # image run without the mount publishes nothing and works the same.
 sys.path.insert(0, "/opt/dgo")
@@ -136,7 +136,11 @@ LOCAL_INSTANCE = "computer_local-local"   # <protocol>-local, the synthetic priv
 LOCAL_LABEL = "המחשב הזה"
 LOCAL_USER = os.environ.get("COMPUTERS_LOCAL_USER", "root")
 LOCAL_PORT = int(os.environ.get("COMPUTERS_LOCAL_PORT", "22"))
-NETWORK = os.environ.get("COMPUTERS_NETWORK", "traefik-network")
+# The office's own name for it, where the office has one (an office beside another stack: .env
+# BBOX_SHARED_NETWORK, which the compiler hands every container — DGO-2368). COMPUTERS_NETWORK wins when the
+# office set it to something; its compose default, the literal default name, does not win over the office's own.
+_ASKED = os.environ.get("COMPUTERS_NETWORK") or ""
+NETWORK = (_ASKED if _ASKED and _ASKED != "traefik-network" else "") or os.environ.get("BBOX_SHARED_NETWORK") or "traefik-network"
 FALLBACK_GATEWAY = os.environ.get("COMPUTERS_LOCAL_HOST", "172.18.0.1")
 MAX_TIMEOUT = 600
 DEFAULT_TIMEOUT = 60
@@ -293,18 +297,49 @@ def local_gateway() -> str:
 _VT = 10
 
 
-def vault_list() -> tuple[list[dict], str | None]:
+# The fleet's rows (public fields only), kept VAULT_TTL seconds: a linked office's dashboard asks this app for the
+# fleet and for each machine's status all day, and every vault read decrypts the whole vault — measured on the HP,
+# 2026-11-24 (DGO-2216): 294 list reads and 188 secret reads in 30 minutes with nobody at work. Kept only when the
+# vault answered; forgotten on this app's own writes; a machine the kept rows lack is asked for again before it is
+# called unknown; the routes that ACT on a machine (exec, a shell, a transfer, a share) read the vault fresh.
+VAULT_TTL = max(0.0, float(os.environ.get("COMPUTERS_VAULT_TTL", "30") or 30))
+_list_lock = threading.Lock()
+_list_cache: dict = {"at": 0.0, "rows": None, "gen": 0}
+
+
+def _forget_list() -> None:
+    with _list_lock:
+        _list_cache.update(at=0.0, rows=None, gen=_list_cache["gen"] + 1)
+
+
+def vault_list(fresh: bool = False) -> tuple[list[dict], str | None]:
     """(instances, error) for computer_ssh. The ERROR is returned rather than swallowed: "the vault
     is down" and "there are no machines" both look like an empty list, and only one of them is a
-    reason to tell the owner nothing is configured."""
+    reason to tell the owner nothing is configured. Kept VAULT_TTL seconds; fresh: asked now. An
+    answer that a forget overtook while it was asked is used once and not kept (its generation)."""
+    now = time.time()
+    with _list_lock:
+        if not fresh and _list_cache["rows"] is not None and now - _list_cache["at"] < VAULT_TTL:
+            return [dict(i) for i in _list_cache["rows"]], None
+        gen = _list_cache["gen"]
     try:
         r = requests.get(f"{CONNECTIONS_URL}/api/instances",
                          params={"protocol": PROTOCOL}, timeout=_VT)
         r.raise_for_status()
-        return list((r.json() or {}).get("instances", [])), None
-    except (requests.RequestException, ValueError) as e:
+        rows = [i for i in ((r.json() or {}).get("instances") or []) if isinstance(i, dict)]
+    except (requests.RequestException, ValueError, AttributeError) as e:
         log.warning("vault_list: %r", e)
-        return [], "שירות החיבורים אינו זמין"
+        return [], "שירות החיבורים אינו זמין"          # never kept: the next call asks again
+    with _list_lock:
+        if _list_cache["gen"] == gen:
+            _list_cache.update(at=now, rows=rows)
+    return [dict(i) for i in rows], None
+
+
+def forget_vault(cid: str | None = None) -> None:
+    """The kept fleet (and one machine's secret, or all of them) are dropped: the next call asks the vault."""
+    _forget_list()
+    forget_secret(cid)
 
 
 def vault_secret(cid: str) -> dict | None:
@@ -318,34 +353,51 @@ def vault_secret(cid: str) -> dict | None:
 
 
 # The vault is one round trip per instance, and a fleet listing asks about every machine twice
-# (once to identify it, once to build its row). This cache holds the LAST answer per instance for a
-# few seconds — long enough to cover a page render, short enough that an edit made elsewhere is
-# visible by the next poll. It is dropped for an instance on every write this service performs.
+# (once to identify it, once to build its row). This cache holds the LAST answer per instance for
+# VAULT_TTL seconds, the fleet's own (DGO-2216) — an edit made elsewhere is seen within it, and a probe
+# the machine refuses for its key forgets it at once. It is dropped for an instance on every write this
+# service performs. A vault that did not answer is never kept: the next call asks again.
 _secret_lock = threading.Lock()
 _secret_cache: dict[str, tuple[float, dict | None]] = {}
-_SECRET_TTL = 5.0
+_SECRET_TTL = VAULT_TTL
+_secret_gen = [0]                                         # moved by every forget: an answer it overtook is not kept
+_secret_failed: dict[str, float] = {}                     # cid → when the vault last did not answer for it
+_SECRET_RETRY_S = 10.0
 
 
 def secret_for(inst: dict) -> dict:
-    """The `secret` body of an instance, cached briefly. {} when there is none or the vault is down."""
+    """The `secret` body of an instance, kept _SECRET_TTL seconds. {} when there is none or the vault is down —
+    a vault that did not answer is asked again only after _SECRET_RETRY_S (measured on the HP, 2026-11-25: 29 secret
+    reads in an hour timed out at 10 s each while the vault was overloaded, every fleet listing waiting on them)."""
     cid = inst.get("id")
     if not cid:
         return {}
     now = time.time()
     with _secret_lock:
         hit = _secret_cache.get(cid)
+        gen = _secret_gen[0]
+        failed = _secret_failed.get(cid, 0.0)
     if hit and now - hit[0] < _SECRET_TTL:
         return hit[1] or {}
+    if now - failed < _SECRET_RETRY_S:
+        return {}
     body = vault_secret(cid)
-    sec = (body or {}).get("secret") or {}
+    if body is None:                                      # the vault did not answer: not «no secret», and not kept
+        with _secret_lock:
+            _secret_failed[cid] = time.time()
+        return {}
+    sec = body.get("secret") or {} if isinstance(body, dict) else {}
     with _secret_lock:
-        _secret_cache[cid] = (now, sec)
+        if _secret_gen[0] == gen:
+            _secret_cache[cid] = (now, sec)
     return sec
 
 
 def forget_secret(cid: str | None = None) -> None:
     with _secret_lock:
+        _secret_gen[0] += 1
         _secret_cache.pop(cid, None) if cid else _secret_cache.clear()
+        _secret_failed.pop(cid, None) if cid else _secret_failed.clear()
 
 
 def vault_add(secret: dict, label: str, account_hint: str | None) -> tuple[dict, int]:
@@ -359,6 +411,8 @@ def vault_add(secret: dict, label: str, account_hint: str | None) -> tuple[dict,
         return {"error": "הוולט החזיר תשובה שאינה JSON"}, 502
     except requests.RequestException as e:
         return {"error": f"שירות החיבורים אינו זמין: {e}"}, 502
+    finally:
+        forget_vault()
 
 
 def vault_delete(cid: str) -> tuple[dict, int]:
@@ -369,6 +423,8 @@ def vault_delete(cid: str) -> tuple[dict, int]:
         return {"error": "הוולט החזיר תשובה שאינה JSON"}, 502
     except requests.RequestException as e:
         return {"error": f"שירות החיבורים אינו זמין: {e}"}, 502
+    finally:
+        forget_vault(cid)
 
 
 def is_local_instance(inst: dict, host: str) -> bool:
@@ -422,6 +478,8 @@ def vault_write(rec: dict) -> tuple[dict, int]:
         return {"error": "הוולט החזיר תשובה שאינה JSON"}, 502
     except requests.RequestException as e:
         return {"error": f"שירות החיבורים אינו זמין: {e}"}, 502
+    finally:
+        forget_vault(LOCAL_INSTANCE)
 
 
 def vault_ensure_local(host: str, user: str, port: int) -> None:
@@ -787,6 +845,9 @@ def probe(cid: str, host: str, port: int, user: str, secret: dict,
     ssh_failed = bool(res.get("stderr")) and data is None and (res.get("code") or 0) != 0
     if ssh_failed:
         state, reason, action = classify_stderr(res.get("stderr") or "", res.get("code") or 255)
+        low = (res.get("stderr") or "").lower()
+        if "permission denied" in low or "publickey" in low:
+            forget_secret(cid)        # the machine refused the key: a key rotated in the vault is read on the next try
         if builtin and "connection refused" in (res.get("stderr") or "").lower():
             # THE MACHINE THE OFFICE RUNS ON, AND NOTHING LISTENS FOR SSH ON IT. That is an office's
             # own choice — the owner's ruling for hp-laptop is that it runs no SSH server — and not
@@ -1073,6 +1134,18 @@ async def _to_its_office(request: Request, call_next):
 
 
 @app.middleware("http")
+async def _screen_revalidates(request: Request, call_next):
+    """The screen (its page and /static) is asked again on every load, and an unchanged file answers 304. With no
+    Cache-Control a browser kept the script it had for hours after a release: the card that gained swap and C:
+    (group msgs 2300, 2308) drew the old two readings in the owner's console until a hard reload."""
+    resp = await call_next(request)
+    path = request.url.path
+    if request.method == "GET" and not path.startswith(("/api/", "/share/")) and "cache-control" not in resp.headers:
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.middleware("http")
 async def _who_is_asking(request: Request, call_next):
     path = request.url.path
     if request.method not in WRITE_METHODS or path.startswith("/share/"):
@@ -1122,7 +1195,7 @@ async def _who_is_asking(request: Request, call_next):
 @app.get("/api/callers")
 def api_callers():
     """The writes that had no known caller since this process started — what `enforce` would refuse. The
-    gate counts these per office before `COMPUTERS_EXEC_AUTH=enforce` (`./bbox computers callers`). A plain
+    gate counts these per office before `COMPUTERS_EXEC_AUTH=enforce` (`./dgo computers callers`). A plain
     def: FastAPI runs it in its threadpool, where the reverse lookups of the sources belong."""
     rows = sorted(({**r, "name": _name_of(r["source"]) if r["source"][:1].isdigit() else ""}
                    for r in list(_REFUSED.values())), key=lambda r: -r["count"])
@@ -1203,6 +1276,13 @@ async def api_host_cleanup(action_id: str):
     return JSONResponse(body, status_code=r.status_code)
 
 
+def _resolve_now(cid: str, host: str) -> tuple[dict | None, JSONResponse | None]:
+    """_resolve, the vault read now and the machine's secret with it: for a route that ACTS on the machine (a
+    command, a shell, a transfer, a share) — a machine removed or a key rotated elsewhere is never used."""
+    forget_vault(cid)
+    return _resolve(cid, host)
+
+
 def _resolve(cid: str, host: str) -> tuple[dict | None, JSONResponse | None]:
     """(computer, error_response). Everything that mutates or probes a machine goes through here,
     so no route invents its own idea of what a computer is."""
@@ -1210,6 +1290,12 @@ def _resolve(cid: str, host: str) -> tuple[dict | None, JSONResponse | None]:
     if verr:
         return None, _err(verr, 502)
     inst = next((i for i in insts if i.get("id") == cid), None)
+    if not inst:
+        _forget_list()                                    # the kept fleet may predate it: «unknown» only when fresh
+        insts, verr = vault_list()
+        if verr:
+            return None, _err(verr, 502)
+        inst = next((i for i in insts if i.get("id") == cid), None)
     if not inst:
         return None, _err(f"לא נמצא מחשב בזהות {cid}", 404)
     rec = computer_record(inst, host)
@@ -1500,7 +1586,7 @@ async def api_computers_post(request: Request):
 @app.delete("/api/computers/{cid}")
 def api_computers_delete(cid: str):
     host = local_gateway()
-    insts, err = vault_list()
+    insts, err = vault_list(fresh=True)                 # a removal is judged on the vault as it is now
     if err:
         return _err(err, 502)
     inst = next((i for i in insts if i.get("id") == cid), None)
@@ -1551,7 +1637,7 @@ async def api_computer_exec(cid: str, request: Request):
             raw = None
         if raw is None or len(raw) > STDIN_MAX:
             return _err(f"stdin חייב להיות טקסט של עד {STDIN_MAX} בתים", 400)
-    rec, bad = _resolve(cid, local_gateway())
+    rec, bad = _resolve_now(cid, local_gateway())
     if bad:
         return bad
     sec, _ = _computer_ctx(rec, local_gateway())
@@ -1672,7 +1758,7 @@ async def _shell_body(request: Request):
 def _shell_open(cid: str, cols: int, rows: int, owner: str):
     """(session, None) or (None, the refusal) — the vault's reads, the key check and the pty, all of it in the
     threadpool: each vault read may wait its full timeout, and none of that is the event loop's."""
-    rec, bad = _resolve(cid, local_gateway())
+    rec, bad = _resolve_now(cid, local_gateway())
     if bad:
         return None, bad
     sec, _ = _computer_ctx(rec, local_gateway())
@@ -1774,10 +1860,10 @@ async def api_transfer(cid: str, request: Request):
     volume = (body.get("volume") or "").strip()
     if not to or not volume:
         return _err("חסרים to (מכונת היעד) ו-volume", 400)
-    rec, bad = _resolve(cid, local_gateway())
+    rec, bad = _resolve_now(cid, local_gateway())
     if bad:
         return bad
-    dst, bad_dst = _resolve(to, local_gateway())
+    dst, bad_dst = _resolve_now(to, local_gateway())
     if bad_dst:
         return bad_dst
     try:   # said here, not as a queued job that fails in its thread a moment later (the second reader)
@@ -1855,7 +1941,7 @@ async def api_authorize_command(cid: str):
     business logging into a machine it has not been authorised on, and the owner should see the
     command that changes that machine before it runs.
     """
-    rec, bad = _resolve(cid, local_gateway())
+    rec, bad = _resolve_now(cid, local_gateway())
     if bad:
         return bad
     pub = public_key()
@@ -1896,7 +1982,7 @@ async def api_share_create(cid: str, request: Request):
         return _err("חסר שם הלשכה שמקבלת את השיתוף (to): אותיות, ספרות, ._-", 400)
     if not blob:
         return _err("המפתח הציבורי אינו תקין (ssh-ed25519 …)", 400)
-    rec, bad = _resolve(cid, local_gateway())
+    rec, bad = _resolve_now(cid, local_gateway())
     if bad:
         return bad
     if rec.get("shared"):
@@ -1942,7 +2028,7 @@ async def api_share_revoke(sid: str):
     computer = row.get("computer")
     if not computer:
         return _err("השיתוף חסר את המחשב שלו — הסר אותו ידנית מ־shares.json", 409, id=sid)
-    rec, bad = _resolve(computer, local_gateway())
+    rec, bad = _resolve_now(computer, local_gateway())
     removed = False
     if not bad:
         sec, _ = _computer_ctx(rec, local_gateway())
@@ -1982,7 +2068,7 @@ async def share_door(ws: WebSocket, token: str):
     row = await run_in_threadpool(share.find, STATE_DIR, token)
     rec = None
     if row:
-        rec, _ = await run_in_threadpool(_resolve, row.get("computer"), local_gateway())
+        rec, _ = await run_in_threadpool(_resolve_now, row.get("computer"), local_gateway())   # it acts: read now
     if not rec:
         await ws.close(code=1008)
         return

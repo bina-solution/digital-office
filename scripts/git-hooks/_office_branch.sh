@@ -1,7 +1,7 @@
 # _office_branch.sh — sourced by the pre-push and reference-transaction hooks: the office's branch rule, held by git
 # itself (DGO-1764, after DGO-1461). Not a hook: git runs only files named after a hook.
 #
-# WHY IN GIT. The Bash hook (.claude/hooks/office-branch.py) reads a command's TEXT and guesses what git will do; four
+# WHY IN GIT. The Bash hook (scripts/claude-hooks/office-branch.py) reads a command's TEXT and guesses what git will do; four
 # readers in a row found shell shapes it could not read (DGO-1461). Here git hands over what it is about to do — the
 # refs a transaction moves, the refs a push sends — whatever the shell syntax, alias, script or tool that asked.
 #
@@ -19,7 +19,7 @@
 #   - THE FILES. Git writes the working tree and the index BEFORE the refs, so a refused checkout, switch or reset has
 #     already changed the files when the hook says no; a commit after it would carry that change on the office's
 #     branch, and its push is a fast-forward. The refusal says so (`git status`), and the Bash hook
-#     (.claude/hooks/office-branch.py), which reads the command BEFORE it runs, stays as the first layer.
+#     (scripts/claude-hooks/office-branch.py), which reads the command BEFORE it runs, stays as the first layer.
 #   - `branch -c/-C/-m/-M` under the files backend copy or rename without the hook seeing the new name — and
 #     `branch -C <other> <office>` from a detached HEAD lands another branch's tip ON the office's branch unseen
 #     (pre-push still refuses pushing what is not a fast-forward of it).

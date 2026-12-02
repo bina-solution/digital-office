@@ -310,7 +310,7 @@ def create_notification(source, title, *, source_id=None, body="", level="info",
 
 # ── the fourth channel: every notice, also on `dgo:flow:notifications` (flow.v1, DGO-1402) ────────
 # Through the office's ONE publisher, platform-base/redis/flowpub.py, mounted read-only at /opt/dgo
-# (docker-compose.yml) — «כל מקביל» draws it as the row «התראות», agents hear it (`./bbox notifications
+# (docker-compose.yml) — «כל מקביל» draws it as the row «התראות», agents hear it (`./dgo notifications
 # flow`), and the control centre's relay to the owner's group reads it (apps/dashboard/group.py, DGO-1329).
 # The type carries the level (`notice.error` is drawn red). `data` carries the id, who raised it, its
 # source_id, its level, `new`, the audience (`to`) and its ANSWERS (`actions`, checked by flow.py) — the

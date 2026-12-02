@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+#: door-code — a one-time way in for someone the address gate keeps out (a new phone, a new network): prints a link that approves the browser that opens it (15 minutes, once):  ./dgo forward-auth door-code
+# door-code — the way back in past the address gate (0.4, v040-107; platform-base/forward-auth/device.go).
+#
+#   dgo forward-auth door-code     print https://signin.<domain>/door?code=XXXXXXXX
+#
+# Opening the link approves that browser as a device (the `dgo_device` cookie, 400 days) and leads to the sign-in
+# page — it is NOT a sign-in: the person still types their password. The code is printed only here, on the office's
+# own machine; the service keeps its SHA-256 alone, and at most 5 live codes. Runs the image's own binary on the
+# service's own store (`dc run`, the invite hook's way: a scratch image has no shell).
+set -euo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+out="$("${REPO_ROOT}/scripts/dc" run --rm --no-deps -T forward-auth -door-code 2>&1 | tr -d '\r' | tail -n 2 || true)"
+case "${out}" in
+  *"/door?code="*) printf '[forward-auth] %s\n' "${out//$'\n'/$'\n'[forward-auth] }" ;;
+  *) echo "[forward-auth] no door code: ${out##*-door-code: }" >&2; exit 1 ;;
+esac

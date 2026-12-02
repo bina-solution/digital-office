@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what this app holds, one `<name> <value>` per line:  ./bbox connections state
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo connections state
 #: Whether the app opens its vault with the office's key (/healthz: readable or unreadable; nothing while it has no
 #: vault), and the lines of the grants log and its rotated copy (every broker decision: a secret handed out, a
 #: refusal). Never a secret, a name or a count of what the vault holds. The data move (platform/manager/datahome.py,

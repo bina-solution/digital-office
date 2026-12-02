@@ -7,7 +7,7 @@ whose hash the side keeps), answers only its own questions, sees them in place, 
 side has signed, ONE final copy is made — every answer and signature drawn into the pages, the certificate of every
 side appended, one office seal — and every side downloads it from the same link.
 
-No product the research found lets each visitor of one link pick their own side (research_notes/DGO-2139…/02), so
+No product the research found lets each visitor of one link pick their own side (context/private/research/DGO-2139…/02), so
 the claim is this app's own: atomic (one UPDATE that only an open side satisfies), bound to the device, guarded by
 a personal code when the office sets one, and never silent — taking a side another browser holds is asked for, and
 the trail says so. «opened» is said by a person's browser (a POST), never by a GET: a chat app's preview bot fetches

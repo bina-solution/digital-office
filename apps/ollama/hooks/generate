@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: generate — one answer to one prompt from a local model:  ./bbox ollama generate "<prompt>" -m <model> [--system "…"] [--max N] [--think] [--office <office>] [--json]
+#: generate — one answer to one prompt from a local model:  ./dgo ollama generate "<prompt>" -m <model> [--system "…"] [--max N] [--think] [--office <office>] [--json]
 # apps/ollama/llm.py does the asking (POST /api/generate, not streamed): through this office's front, or a linked
 # office's Ollama with --office. A prompt of "-" is read from stdin.
 set -uo pipefail

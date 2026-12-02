@@ -37,9 +37,9 @@ concurrency:
 jobs:
   bundle:
     runs-on: [self-hosted, portable, ssd]
-    timeout-minutes: 165   # 120 for the job + up to 45 that ops/prejob_waitfree.sh may hold it (memory, heat, a fresh boot)
+    timeout-minutes: 165   # 120 for the job + up to 45 that apps/ci-runner/prejob.sh may hold it (memory, heat, a fresh boot)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Toolchain
         run: |
@@ -63,7 +63,7 @@ jobs:
           python3 platform/manager/reconcile.py render
 
       # The bundle must contain every image the compiled stack references, so they all have to
-      # exist locally first. This is `bbox run`'s build+pull path without the bring-up.
+      # exist locally first. This is `dgo run`'s build+pull path without the bring-up.
       - name: Build first-party images and pull the rest
         run: |
           set -euo pipefail
@@ -106,7 +106,7 @@ jobs:
 
       - name: Upload
         if: ${{ !inputs.measure_only && inputs.upload }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: offline-bundle
           path: |

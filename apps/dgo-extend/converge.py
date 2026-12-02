@@ -9,7 +9,7 @@ is idempotent, so a first install, an upgrade and a repair are the same operatio
 Every command runs on the machine through `apps/computers` (POST /api/computers/<id>/exec). Nothing
 here holds a key or opens a socket to a machine.
 
-Long steps (an apt install, `./bbox run` building images for half an hour) must not live inside one
+Long steps (an apt install, `./dgo run` building images for half an hour) must not live inside one
 SSH round trip: `computers` caps a command at 600 s, and a dropped connection would kill the work
 with it. So a long step is written to the machine as a script and started DETACHED (setsid), and
 this module polls its exit-code file and log tail until it finishes. The work survives this
@@ -81,7 +81,7 @@ STEP_TITLES = {
     "env": "הגדרות (.env)",
     "login": "פרטי כניסה",
     "state": "האפליקציות",
-    "run": "הפעלה (bbox run)",
+    "run": "הפעלה (dgo run)",
     "accounts": "כתובות החשבונות",
     "link": "מנהרות וקישורים",
     "unlink": "ביטול קישור",
@@ -226,7 +226,7 @@ def start_detached(office: dict, name: str, script: str, secret: bool = False) -
     # exists to protect the control script (it can carry a one-shot git token); inherited by the step
     # itself it made `git checkout` write every file it rewrote with mode 600, and a 600
     # worker-liveness.sh bind-mounted into a container running as `node` is a healthcheck that answers
-    # `Permission denied` — which is how `bbox run` reported "n8n-worker-2 is unhealthy" on vps1 and
+    # `Permission denied` — which is how `dgo run` reported "n8n-worker-2 is unhealthy" on vps1 and
     # left the office half up (measured 2026-09-30).
     detach = (f"nohup setsid bash -c 'umask 022; bash {d}/{name}.sh > {d}/{name}.log 2>&1; "
               f"echo $? > {d}/{name}.rc' </dev/null >/dev/null 2>&1 &\n")
@@ -1128,19 +1128,37 @@ if [ "$fresh" = 0 ] && [ -n "$cur" ] && [ {1 if allow_rollback else 0} != 1 ] \\
   echo "ROLLBACK: $(git rev-list --count {q(commit)}..$cur) commits on this machine are not in {commit[:12]} (HEAD $(git rev-parse --short=12 "$cur"))"
   exit 3
 fi
-# platform.state.yaml is DERIVED from the declaration on every converge (step: state), so a local
-# copy of it is never work to keep. Anything else changed by hand on the machine is kept in a stash.
-# The fallback matters after the split: an office whose file is no longer tracked has nothing for
-# `git checkout` to restore, and the product default is what the state step then derives from.
-git checkout -- platform.state.yaml 2>/dev/null || cp -a platform.state.default.yaml platform.state.yaml 2>/dev/null || true
+# THE OFFICE'S OWN STATE (C18, v040-919). platform.state.yaml is this office's own file, never git's:
+# the line stops tracking it, and a tracked platform.state.default.yaml is what a new office starts
+# from. So the copy this machine has is set aside here, byte for byte, before git moves the tree, and
+# put back once it has; only a machine that has none gets one, from the version's default (ensure_state's
+# rule: create, never replace). This step used to restore git's copy first (`git checkout --`: the HOME
+# office's, while the file was tracked), and, once it is not, its fallback copied the default OVER the
+# office's own. While the checkout still tracks the file, git's copy stands in for it meanwhile, so
+# neither the stash nor the checkout below takes, or refuses, a change of it. Anything else changed by
+# hand on the machine is kept in a stash.
+own=""
+if [ -f platform.state.yaml ]; then
+  own="$(mktemp "$(git rev-parse --git-dir)/dgo-own-state.XXXXXX")" && cp -p platform.state.yaml "$own" \\
+    || {{ echo "STATE: platform.state.yaml could not be set aside, so nothing was moved"; exit 4; }}
+  if git ls-files --error-unmatch platform.state.yaml >/dev/null 2>&1; then
+    git checkout -- platform.state.yaml 2>/dev/null || true   # failing, the stash holds its change; the copy stands
+  elif ! git check-ignore -q platform.state.yaml; then
+    rm -f platform.state.yaml   # untracked and not ignored: a checkout of a commit that tracks it would refuse
+  fi
+fi
 if ! git diff --quiet || ! git diff --cached --quiet; then
   echo "STASHED: $(git diff --name-only | tr '\\n' ' ')"
   git stash push -m "dgo-extend: local changes before {commit[:12]}"
 fi
 git -c advice.detachedHead=false checkout --quiet --detach {q(commit)}
+if [ -n "$own" ]; then
+  cp -p "$own" platform.state.yaml && rm -f "$own" \\
+    || echo "STATE: putting this office's own platform.state.yaml back failed; it is kept in $own"
+fi
 # A release copy carries no platform.state.yaml (a new office starts from the product default), and
-# on a fresh clone the fallback above ran before the commit put any file in the tree — the state step
-# then found no file to write (examplef, 2026-10-22). Now that the files are here, make it.
+# on a fresh clone nothing was here to keep — the state step then found no file to write (examplef,
+# 2026-10-22). Now that the version's files are here, make it from its default.
 [ -f platform.state.yaml ] || cp -a platform.state.default.yaml platform.state.yaml 2>/dev/null || true
 echo "HEAD=$(git rev-parse HEAD)"
 """
@@ -1205,7 +1223,7 @@ def step_engine(office: dict, ctx: dict, emit) -> dict:
 #: check of step_env refused it — examplef again (DGO-1495). So every key scripts/env-secrets.py names counts
 #: too (TABLE minted, APP_MADE issued by its app, EXTERNAL pasted by the owner), read from its source with
 #: `ast`, never run: a copy still has each one the template leaves empty empty or absent, while an office's own
-#: `.env` has the minted ones filled (ci-env.sh, `bbox run`, ENV_MERGE and the Linux package's header.sh mint
+#: `.env` has the minted ones filled (ci-env.sh, `dgo run`, ENV_MERGE and the Linux package's header.sh mint
 #: them; debian-install.sh only copies) and a pasted provider key makes a hand-made file the office's own. A
 #: checkout without the generator is from before part 2, and its template still carries values. With neither
 #: to compare, the check FAILS rather than answer: an answer of «not a copy» would let ENV_MERGE fill the copy's
@@ -1636,12 +1654,12 @@ def _address_domains(doc: dict) -> list[str]:
 def rename_script(path_q: str, old: str, new: str) -> str:
     """The detached script the `accounts` step runs on the machine (start_detached puts `set -e` above it).
 
-    `rc=0; … || rc=$?` and not `…; echo "RC=$?"`: under `set -e` the group exits at a failing bbox before
+    `rc=0; … || rc=$?` and not `…; echo "RC=$?"`: under `set -e` the group exits at a failing dgo before
     its echo, the RC line was lost exactly when an app refused, and a refusal stopped the whole converge
     (the fifth reader). awk keeps the verdict pass (the first pass's «waiting» is expected and settled by
     the second) and the facts — RC, CHANGED — and the run holds a lock, so a run left going after a timeout
     and the next converge's never move addresses at once: the second says RC=busy and is tried again.
-    The lock lives with the engine's other job locks (data/.locks/, gitignored), and bbox runs with fd 9
+    The lock lives with the engine's other job locks (data/.locks/, gitignored), and dgo runs with fd 9
     CLOSED (`9>&-`): a dockerd it starts in the background would otherwise inherit the lock and hold it for
     as long as it runs — every later run «busy», with nothing saying why (the sixth reader). A lock this
     user cannot take (a data/.locks/ a root container made first; no `flock` on the machine) is skipped,
@@ -1652,7 +1670,7 @@ def rename_script(path_q: str, old: str, new: str) -> str:
             "  exec 9>>\"$L\"\n"
             "  if ! flock -n 9; then echo RC=busy; exit 0; fi\n"
             "fi\n"
-            f"{{ rc=0; ./bbox rename-address {q(old)} {q(new)} 9>&- 2>&1 || rc=$?; echo \"RC=$rc\"; }} "
+            f"{{ rc=0; ./bbox rename-address {q(old)} {q(new)} 9>&- 2>&1 || rc=$?; echo \"RC=$rc\"; }} "  # that office's release: until cli-108
             "| awk '/rename-address: second pass/{p=1} p || /^RC=/ || /^CHANGED=/ || /rror/'\n")
 
 
@@ -1660,7 +1678,7 @@ def step_accounts(office: dict, ctx: dict, emit) -> dict:
     """The accounts follow the domain (EXF-34). The env step moved every HOST and left every ADDRESS
     (`admin@<old>`): it is the sign-in of an account n8n, Plane, GlitchTip and authentik already hold,
     and the platform signs in with it. Here, with the stack up, each app moves its own accounts and then
-    its own keys — `bbox rename-address <old> <new>` on the machine, every enabled app that has the hook —
+    its own keys — `dgo rename-address <old> <new>` on the machine, every enabled app that has the hook —
     and the vault's login is read again, so it names the address the account now has.
 
     Runs only while the record says addresses may still be behind (`addresses_from`, set by the env step),
@@ -1680,7 +1698,10 @@ def step_accounts(office: dict, ctx: dict, emit) -> dict:
     if not pending:
         return {"summary": "אין כתובות חשבונות להעביר"}
     p = q(office["path"])
-    probe = exec_on(office["machine"], f"grep -q 'rename-address)' {p}/bbox", 20).get("code")
+    # the verb lives in the command's file: `dgo` since cli-102 (DGO-2484), where `bbox` is a one-line alias; an office
+    # on older code has it in `bbox` — `grep -s`, so a missing dgo is a miss there and dgo answers
+    probe = exec_on(office["machine"], f"grep -qs 'rename-address)' {p}/dgo || grep -q 'rename-address)' {p}/bbox",  # until cli-108
+                    20).get("code")
     if probe == 1:
         return {"summary": "הקוד של הלשכה עוד לא יודע להעביר את כתובות החשבונות — נשאר ברשומה",
                 "warnings": ["הרץ את שלב code עם גרסה שיש בה את EXF-34; הכתובות יועברו בהרצה שאחריה"]}
@@ -1743,8 +1764,9 @@ __SETS__
 }
 declared_sets
 # The declaration is the WHOLE app set of this office, not "these and whatever the version enables".
-# `code` checks out a commit whose platform.state.yaml is the HOME office's (that file is tracked, so
-# it describes the home office). Without this pass a 2-core remote would inherit every app the home
+# The file this step starts from is not the declaration: the version's default (19 apps on), or, on a
+# commit from before the line stopped tracking it, the HOME office's copy (that file was tracked, so
+# it described the home office). Without this pass a 2-core remote would inherit every app the home
 # office runs — browser42, bina-ds, project-pln — which is a machine-size decision taken by a file
 # nobody declared for it. Anything enabled on the machine and NOT named here is switched off.
 undeclared_off() {
@@ -1809,17 +1831,20 @@ stop_app() {
 for a in $(printf '%s' "__OFF_DECLARED__" | tr ',' ' '); do [ -n "$a" ] && stop_app "$a"; done
 for a in $(printf '%s' "$EXTRA" | tr ',' ' '); do [ -n "$a" ] && stop_app "$a"; done
 # The file this step writes is what every later step READS. A state file that does not parse is a
-# machine that cannot converge again, so it is checked here and restored from the checkout if the
-# write went wrong — then the declaration is re-applied on top of the restored copy.
+# machine that cannot converge again, so it is checked here and, if the write went wrong, made again
+# from the version's default — never git's copy (C18: the file is the office's own, and git's was the
+# HOME office's while it was tracked); the unreadable one stays beside it — then the declaration is
+# re-applied on top of the new copy.
 if ! python3 -c "import yaml;yaml.safe_load(open('platform.state.yaml'))" 2>/dev/null; then
   echo "STATE_REPAIRED=1"
   cp -p platform.state.yaml "platform.state.yaml.bak-unreadable-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
-  git checkout -- platform.state.yaml
+  cp platform.state.default.yaml platform.state.yaml
   declared_sets
-  # ...and the WHOLE declaration, not half of it: the restored copy is the tracked one, which enables
-  # every app the home office runs. Re-applying only the named apps left the rest at those defaults —
-  # measured 2026-10-02 on vps1: "31 apps enabled" after a repair, browser42 and project-pln among
-  # them, on a machine whose declaration names 22.
+  # ...and the WHOLE declaration, not half of it: the default enables apps this office's declaration
+  # may not name (as the tracked copy, before, enabled every app the home office runs). Re-applying
+  # only the named apps left the rest at those defaults — measured 2026-10-02 on vps1: "31 apps
+  # enabled" after a repair, browser42 and project-pln among them, on a machine whose declaration
+  # names 22.
   undeclared_off
   echo "OFF=$EXTRA"
   for a in $(printf '%s' "$EXTRA" | tr ',' ' '); do [ -n "$a" ] && stop_app "$a"; done
@@ -1893,7 +1918,7 @@ def step_state(office: dict, ctx: dict, emit) -> dict:
     stopped = [ln.split("=", 1)[1].strip() for ln in out.splitlines() if ln.startswith("STOPPED=")]
     warn_repaired = ""
     if f.get("STATE_REPAIRED"):
-        warn_repaired = "platform.state.yaml לא היה קריא — שוחזר מהמאגר והוצהר מחדש"
+        warn_repaired = "platform.state.yaml לא היה קריא — נוצר מחדש מברירת המחדל של הגרסה והוצהר מחדש"
     ctx["enabled"] = on
     if off:
         emit("כובו (לא הוצהרו ללשכה הזו): " + ", ".join(off))
@@ -1929,11 +1954,11 @@ def step_run(office: dict, ctx: dict, emit) -> dict:
     # source.allow_rollback); a run that ended «NOT up» with exit 3 (DGO-995) would make wait_detached raise first,
     # with only the log's tail — so it asks for the run's old ending, and judges it here.
     start_detached(office, "run",
-                   f"cd {q(office['path'])}\n{back}BBOX_RUN_FATAL_EXIT=0 BBOX_WAIT_TIMEOUT=${{BBOX_WAIT_TIMEOUT:-900}} ./bbox run\n")
+                   f"cd {q(office['path'])}\n{back}BBOX_RUN_FATAL_EXIT=0 BBOX_WAIT_TIMEOUT=${{BBOX_WAIT_TIMEOUT:-900}} ./bbox run\n")  # that office's release: until cli-108
     wait_detached(office, "run", emit, limit=3 * 3600, every=15)
     # The run's exit is not this step's answer: a failing `docker compose up` (an image it cannot
     # pull, a name conflict, a port already taken) is printed, and this step reported a green
-    # "bbox run הסתיים בהצלחה" over a stack that was only half brought up — measured 2026-09-29,
+    # "dgo run הסתיים בהצלחה" over a stack that was only half brought up — measured 2026-09-29,
     # where an unpullable image left the office's console answering 502 while this step said ok.
     # Docker's own failures are greppable, and they are read from the WHOLE log rather than from the
     # last poll's tail.
@@ -1951,7 +1976,7 @@ def step_run(office: dict, ctx: dict, emit) -> dict:
         raise StepFailed("ההרצה נעצרה על שגיאת Docker — הלשכה לא הורמה במלואה",
                          "השגיאות למטה. תקן את ההצהרה (למשל אפליקציה שאי אפשר להרים במכונה הזו) והרץ שוב.",
                          "\n".join(fails)[-1500:])
-    return {"summary": "bbox run הסתיים בהצלחה"}
+    return {"summary": "dgo run הסתיים בהצלחה"}
 
 
 HEALTH = r"""
@@ -1976,7 +2001,7 @@ if cerr="$(./scripts/dc config -q 2>&1 >/dev/null)"; then
   else echo "compose=ok"; fi
 else
   echo "compose=invalid"
-  line="$(printf '%s\n' "$cerr" | awk '!/^time=/ && !(/^\[bbox\] / && !/^\[bbox\] error/) && NF { print; exit }')"
+  line="$(printf '%s\n' "$cerr" | awk '!/^time=/ && !(/^\[(bbox|dgo)\] / && !/^\[(bbox|dgo)\] error/) && NF { print; exit }')"
   case "$line" in   # a file compose could not parse — «failed to read|load X: line N: …» — by file and line only
     *": line "[0-9]*) line="$(printf '%s' "$line" | sed -E 's/^(.*): line ([0-9]+).*$/\1: line \2 — malformed/')" ;;
   esac
@@ -2094,7 +2119,7 @@ def step_health(office: dict, ctx: dict, emit) -> dict:
     if f.get("unhealthy") not in ("0", None) or f.get("restarting") not in ("0", None):
         warn.append(f"קונטיינרים לא בריאים: {f.get('bad')}")
     cerr = f.get("compose_error") or ""
-    if f.get("compose") == "invalid" and cerr.startswith(("dc:", "[bbox] error")):
+    if f.get("compose") == "invalid" and cerr.startswith(("dc:", "[dgo] error", "[bbox] error")):
         raise StepFailed("dc במכונה מסרב לרוץ — כל פקודת dc נכשלת",
                          "הקונטיינרים שרצים ממשיכים. השורה אומרת מה חסר במכונה (‎.env, ‏compose); "
                          "אם צעד אחר כותב את ‎.env ברגע זה — הרץ שוב בעוד דקה.", cerr)
@@ -2104,7 +2129,7 @@ def step_health(office: dict, ctx: dict, emit) -> dict:
                          "תקן את ההצהרה שהשורה הזו מונה, ושחרר גרסה.", cerr)
     if f.get("compose") == "empty":
         raise StepFailed("פרויקט ה־compose של הלשכה ריק — dc אינו רואה אף שירות",
-                         "הקבצים המהודרים חסרים (‎.generated); ‏`./bbox run` מהדר אותם מחדש.")
+                         "הקבצים המהודרים חסרים (‎.generated); ‏`./dgo run` מהדר אותם מחדש.")
     if not f.get("head", "").startswith(commit[:7]):
         raise StepFailed("הגרסה שרצה אינה הגרסה המוצהרת", "הרץ שוב.")
     if not ok_edge:
@@ -2572,7 +2597,7 @@ def declarations() -> list[dict]:
 
     Two records answer "which peer is this": a DECLARATION (`kind` absent or `office`) describes a
     machine this office converges over SSH, and a PAIRED record (`kind: paired`,
-    `ai/context/dgo-pairing-contract.md`) describes a peer that joined from the pairing screens and has
+    `context/dgo/dgo-pairing-contract.md`) describes a peer that joined from the pairing screens and has
     no machine here at all. Both are peers of this office, so both are returned — and a caller that
     means "an office I can converge" asks for `machine_declarations()`, because a paired record has no
     machine, no path and no source, and `converge` must refuse it rather than fall over inside a step.
@@ -2843,7 +2868,7 @@ def _home_office() -> dict:
         # here, where the sentence can say what to run.
         # `mint`, by name: the bare verb only PRINTS an identity, and there is none to print.
         raise StepFailed("אין זהות ללשכה הזאת — הקישור לא יכול להיווצר",
-                         "הרץ `bbox dgo identity mint` על המכונה שמריצה את האפליקציה.")
+                         "הרץ `dgo link identity mint` על המכונה שמריצה את האפליקציה.")
     doc["identity"] = pub
     # Written only when something CHANGED: this runs on every catalog fetch and every projection pass,
     # and an unconditional rewrite was the open window the record was lost through.
@@ -3001,7 +3026,7 @@ def set_home_label(label: str) -> str:
 
 # ── the `serve:` block the PEER's state file carries (DGO-30, DGO-32) ───────────────────────────#: The instance id of the credential a SERVING office hands to the office that consumes its agent.
 #: Deterministic and derived from facts both ends can see (the serving office's id and the app's),
-#: so the handoff and `bbox agent`'s lookup cannot disagree about the name of the same secret.
+#: so the handoff and `dgo agent`'s lookup cannot disagree about the name of the same secret.
 def agent_instance(office: str, app: str) -> str:
     return f"dgo_link-serve-{office}-{app}-agent"
 
@@ -3039,7 +3064,7 @@ def _local_sso_user() -> str:
 
     Read from the office's own `.env` through `computers`, not from this container's environment: the
     app is deliberately not handed the identity of the office it runs in, and `AUTHENTIK_BOOTSTRAP_USER`
-    is the account `bbox run` creates. A failure is not fatal — the declaration may name the user
+    is the account `dgo run` creates. A failure is not fatal — the declaration may name the user
     itself — so an unreadable `.env` leaves the answer empty rather than failing a converge.
     """
     if not HOME_REPO:
@@ -3158,7 +3183,7 @@ def _serve_block(office: dict, home: dict) -> list[dict]:
 #: THE PROJECTION WINS, and this step stands aside where it has written: `projection.py` builds the
 #: same block on the consuming side from the serving office's own catalog, and marks each entry with
 #: when that catalog was read (`fetched`). Two writers of one meaning is exactly the drift the
-#: remote-apps contract (`ai/context/dgo-remote-apps.md`) exists to end — so the declared block is
+#: remote-apps contract (`context/private/docs/dgo-remote-apps.md`) exists to end — so the declared block is
 #: written only where no entry carries that mark. An empty block is a declaration too: it removes
 #: what an earlier converge wrote.
 SERVE_WRITER = r'''
@@ -3430,7 +3455,7 @@ def _served_ports_local(office: dict, slot: int | None = None, registry: dict | 
     pair = int(slot or (office.get("tunnel") or {}).get("slot") or 0)
     if not pair:
         raise StepFailed(f"ללשכה {(office.get('id'))!r} אין slot מוצהר — אין פורט לדלת הקישור",
-                         "הרץ קודם קישור (`bbox dgo link`) כדי שהזוג יקבל /24 משלו.")
+                         "הרץ קודם קישור (`dgo link`) כדי שהזוג יקבל /24 משלו.")
     out = {linkproxy.DOOR_APP: linkproxy.door_port(pair),
            "dgo-extend": int(catalog.CATALOG_PORT)}
     # WHAT THAT PEER IS GIVEN, the way the proxy narrows it (`linkproxy.build_multi`'s `given`): an office
@@ -3545,7 +3570,7 @@ def step_link(office: dict, ctx: dict, emit) -> dict:
                          "הצהר על tunnel.slot פנוי ללשכה הזאת (1–254) והרץ שוב.")
     declared_endpoint = (office.get("tunnel") or {}).get("endpoint") or office.get("domain") or ""
     # The address to DIAL comes from the fleet first: `computers` already knows where that machine is
-    # (`host: 93.184.216.5`), it is the same fact the SSH connection uses, and it does not depend on a
+    # (`host: 93.184.216.1`), it is the same fact the SSH connection uses, and it does not depend on a
     # resolver inside a container (the platform's containers cannot resolve public names — measured).
     try:
         peer_endpoint = (machine_record(office["machine"]).get("host") or "").strip()
@@ -4209,12 +4234,13 @@ def _handoff_agents(office: dict, home: dict, direction: str, emit) -> dict:
 
     Only the office that serves has anything to hand over, and only for apps whose manifest declares
     an `agent.v1` capability. Reported rather than fatal: a link whose tunnel is up is a working
-    link, and a credential that could not be written is a sentence the owner must read (`bbox agent`
-    on the far side will refuse with the same name), not a converge that rolls back a tunnel.
+    link, and a credential that could not be written is a sentence the office reads in the link's
+    report (`dgo agent` on the far side will refuse with the same name), not a converge that rolls
+    back a tunnel.
 
     The instance carries the ADDRESS as well as the token (`10.79.<slot>.<this side>`, this office's
     own end of the pair), and its label — so the consuming office can resolve the agent from the
-    credential plane alone. That is the door `bbox agent --office <office>` uses when the compiled
+    credential plane alone. That is the door `dgo agent --office <office>` uses when the compiled
     `remote:`/`serve:` block is not on the machine yet, and it is a fact this side owns: the office
     that answers knows where it answers from.
     """

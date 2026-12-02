@@ -405,7 +405,7 @@ def env(key: str, default: str = "") -> str:
 
 
 def _docker_env() -> dict:
-    """bbox exports DOCKER_HOST (scripts/lib.sh bbox_select_engine) before dispatching a hook, so
+    """dgo exports DOCKER_HOST (scripts/lib.sh dgo_select_engine) before dispatching a hook, so
     a bare `docker` is already pointed at the project engine. Run standalone there is nothing to
     inherit, and a bare `docker` then hits the WRONG engine and cheerfully reports the stack down.
     BBOX_DOCKER_SOCK is a bare PATH, not a URL — assigning it straight to DOCKER_HOST yields

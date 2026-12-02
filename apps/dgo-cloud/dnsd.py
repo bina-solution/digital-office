@@ -80,7 +80,7 @@ class Zone:
         parts = rel.split(".")
         if parts[0] == "_acme-challenge" and len(parts) == 2:
             vals = [r["value"] for r in self.s.all("SELECT value FROM acme WHERE fqdn=? ORDER BY id DESC LIMIT 4", q)]
-            if not self._node(parts[1]):
+            if not self._node(parts[1]) and not self._office(parts[1]):
                 return 3, [], True
             if qtype in ("TXT", "ANY"):
                 # the length byte counts BYTES (an ACME value is ASCII; anything else is measured, not assumed)
@@ -94,6 +94,10 @@ class Zone:
         if qtype in ("A", "ANY") and node["ip"]:
             recs.append(("A", socket.inet_aton(node["ip"])))
         return 0, recs, not recs
+
+    def _office(self, label):
+        """An office granted its own DNS-01 challenge (DGO-2614): it gets that TXT name here, nothing else."""
+        return self.s.one("SELECT name FROM offices WHERE name=?", label)
 
     def _node(self, label):
         return self.s.one("SELECT name, ip FROM nodes WHERE name=? AND ip<>'' AND state NOT IN "

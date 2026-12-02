@@ -3,7 +3,7 @@
     python3 scripts/test_remote_local.py      (or: python -m pytest scripts/test_remote_local.py -q)
 
 A fixture checkout (apps/ and platform-base/ with a manifest each) stands in for the office's own. The request
-itself is remote.py's existing call: measured live on the MacBook, `bbox console api GET /healthz` → HTTP 200
+itself is remote.py's existing call: measured live on the MacBook, `dgo console api GET /healthz` → HTTP 200
 through a container on the office network. On the code before DGO-1245 every case here but the URL refusal fails:
 there is no office `.`, and no resolve_local (the URL refusal is cmd_call's own, older rule, kept).
 """
@@ -121,8 +121,24 @@ def test_the_app_without_a_path_lists_its_doors_and_its_ops():
     text = out.getvalue()
     assert rc == 0, text
     assert "door        llm" in text and "http://one:1" in text, text
-    assert "op          tags" in text and "GET /api/tags" in text and "bbox one tags" in text, text
-    assert "bbox one api <METHOD> <path>" in text, text
+    assert "op          tags" in text and "GET /api/tags" in text and "dgo one tags" in text, text
+    assert "dgo one api <METHOD> <path>" in text, text
+
+
+def test_the_module_runs_with_only_what_a_delegated_run_carries():
+    """A delegated run executes remote.py's source in a container with `_module_sources()` beside it and nothing
+    else — no checkout. A module-level import of anything more (DGO-2368's network reader, at first) kills every
+    `dgo via` / `bbox <app> api` that is delegated, on import."""
+    import subprocess
+    d = pathlib.Path(tempfile.mkdtemp())
+    atexit.register(shutil.rmtree, d, True)
+    for rel, text in remote._module_sources().items():
+        (d / rel).parent.mkdir(parents=True, exist_ok=True)
+        (d / rel).write_text(text, encoding="utf-8")
+    (d / "remote.py").write_text((HERE / "remote.py").read_text(encoding="utf-8"), encoding="utf-8")
+    probe = f"import sys; sys.path.insert(0, {str(d)!r}); import remote; print('ok')"
+    r = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, cwd=d)
+    assert r.stdout.strip() == "ok", r.stderr[-400:]
 
 
 def test_a_path_that_is_a_url_is_refused_before_anything_is_resolved():

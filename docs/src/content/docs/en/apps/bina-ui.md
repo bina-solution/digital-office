@@ -23,7 +23,7 @@ An app must stay installable on its own, so it holds a copy of the parts and doe
 - **Every copy is identical to the source.** A copy that changed fails the check.
 - **A screen writes no colour of its own.** It uses only names from the palette, such as `var(--ink)` or `var(--accent)`. A colour written directly in a screen fails the check, except exceptions defined by name, such as the site's icon, a QR code or a provider's mark.
 
-How to add the copy to a new screen: `ai/context/build-your-first-app.md`, in the chapter on the screen.
+How to add the copy to a new screen: `context/dgo/build-your-first-app.md`, in the chapter on the screen.
 
 ## Going further
 

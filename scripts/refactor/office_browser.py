@@ -23,13 +23,19 @@ import subprocess
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "scripts"))
+from shared_network import office_network  # noqa: E402  the office's own network name (DGO-2368)
 IMAGE = "ui-capture:latest"
 
 
 def lane() -> tuple[list[str] | None, bool, str]:
     """(the command a script path is appended to, is it inside the image, why there is none)."""
     if shutil.which("docker") and _image(IMAGE):
-        return (["docker", "run", "--rm", "--network", "traefik-network", "-v", f"{REPO}:/repo",
+        try:
+            net = office_network(REPO)
+        except ValueError as e:
+            return None, False, str(e)
+        return (["docker", "run", "--rm", "--network", net, "-v", f"{REPO}:/repo",
                  "-w", "/repo", "-e", "UI_CHROME_BIN=/usr/bin/chromium", IMAGE, "python3"], True, "")
     try:
         import playwright  # noqa: F401

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -37,7 +38,7 @@ func ComposeFilesCmd(repo string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "not rendered — run: python3 platform/manager/reconcile.py render")
 		return 1
 	}
-	files, err := composeFiles(repo)
+	files, err := composeFiles(repo, stderr)
 	if err != nil {
 		return failed(err, stderr)
 	}
@@ -47,12 +48,23 @@ func ComposeFilesCmd(repo string, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// composeFiles is compose_files(): the canonical -f order; the overlays last.
-func composeFiles(repo string) ([]string, error) {
+// composeFiles is compose_files(): the canonical -f order; the overlays last. What it says on stderr is
+// the shared network's refusal alone (sharedNetworkListed), as Python prints it.
+func composeFiles(repo string, stderr io.Writer) ([]string, error) {
 	gen := filepath.Join(repo, genDir)
 	files := []string{genDir + "/compose.yml"}
+	// the shared network's own name right after the compiled file, written now — or, where it cannot be
+	// given, a file that exists nowhere and is named for the reason (DGO-2368)
+	shared, err := sharedNetworkListed(repo, gen, stderr)
+	if err != nil {
+		return nil, err
+	}
+	if shared != "" {
+		files = append(files, genDir+"/"+shared)
+	}
 	// the bounded log after the connections overlay, as compose_files() lists it (DGO-1393)
-	for _, f := range []string{"routing.override.yml", "remote.override.yml", "connections.override.yml", "logging.override.yml"} {
+	// the names a part this office does not run leaves to another app after the reverse plane's (DGO-2542)
+	for _, f := range []string{"routing.override.yml", "remote.override.yml", partsOverlayName, "connections.override.yml", "logging.override.yml"} {
 		if exists(filepath.Join(gen, f)) {
 			files = append(files, genDir+"/"+f)
 		}
@@ -76,6 +88,151 @@ func composeFiles(repo string) ([]string, error) {
 
 // exists is Path.exists(): there — a directory too.
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// ── the shared network's own name (DGO-2368) ─────────────────────────────────────────────────────
+//
+// An office beside another stack on one engine must not join that stack's `traefik-network`: both answer
+// to the same short aliases. Its .env names another docker NAME for the network (BBOX_SHARED_NETWORK); the
+// key stays `traefik-network` in every compose file. One generated top-level overlay carries the name and,
+// for every compiled service, the label that tells the edge which of the container's addresses to dial —
+// the one place the name is written, so what was validated is what runs.
+
+// sharedNetwork is SHARED_NETWORK, sharedOverlay is _SHARED_OVERLAY.
+const sharedNetwork, sharedOverlay = "traefik-network", "shared-network.override.yml"
+
+// networkName is _NETWORK_NAME: what docker accepts as a network's name.
+var networkName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
+// sharedNameMeant is _SHARED_NAME_MEANT: a .env line that means to assign BBOX_SHARED_NETWORK, however it
+// is spelled — after a byte-order mark, after spaces, after `export`, with spaces before the `=`.
+var sharedNameMeant = regexp.MustCompile("^" + string(rune(0xFEFF)) + "?[ \t]*(?:export[ \t]+)?BBOX_SHARED_NETWORK[ \t]*=")
+
+// sharedNetworkName is shared_network_name(): the name .env gives the shared network, as written — "" for
+// none, or for the default written out. The name itself or nothing: a reference, a comment after it, a
+// space inside quotes or one of docker's own three stops the render, because a fallback would join the
+// very network the office was told to avoid. So does a line that means to name it and is not one the
+// reader takes (`export KEY=…`, a space before the key or around the `=`): compose's own reader takes
+// some of those, and here it would read as "no name".
+func sharedNetworkName(repo string, env *dotenv) (string, error) {
+	if path := envPath(repo); isRegular(path) {
+		text, err := readEnvText(path)
+		if err != nil {
+			return "", died(".env: %v", err)
+		}
+		for _, ln := range strings.Split(text, "\n") {
+			if !strings.Contains(ln, "BBOX_SHARED_NETWORK") || !sharedNameMeant.MatchString(ln) {
+				continue
+			}
+			if k, _, ok := envAssignment(ln); !ok || k != "BBOX_SHARED_NETWORK" {
+				return "", &exit{"FATAL .env: the line " + pyval.Repr(ln) + " is not read as an assignment — write " +
+					"`BBOX_SHARED_NETWORK=<name>` from the first column, with no `export` and no " +
+					"space around the `=`"}
+			}
+		}
+	}
+	raw := env.vals["BBOX_SHARED_NETWORK"]
+	if raw == "" || raw == sharedNetwork {
+		return "", nil
+	}
+	if !networkName.MatchString(raw) || raw == "bridge" || raw == "host" || raw == "none" {
+		return "", &exit{"FATAL .env: BBOX_SHARED_NETWORK=" + pyval.Repr(raw) + " is not a docker network name written on its own " +
+			"(letters, digits, `_`, `.`, `-`, a letter or a digit first; no reference, no comment " +
+			"after it, and not bridge, host or none)"}
+	}
+	return raw, nil
+}
+
+// sharedNetworkOverlay is shared_network_overlay(name, services): the network's name and the label of
+// every service, as one overlay — "" for no name.
+func sharedNetworkOverlay(name string, services []string) string {
+	if name == "" {
+		return ""
+	}
+	lines := []string{"# GENERATED by platform/manager/reconcile.py — DO NOT EDIT.",
+		"# This office's .env names its shared network (BBOX_SHARED_NETWORK): it lives beside another",
+		"# stack on this engine, whose own `traefik-network` it must not join.",
+		"networks:", "  " + sharedNetwork + ":", "    external: true", `    name: "` + name + `"`}
+	if len(services) > 0 {
+		sort.Strings(services)
+		lines = append(lines, "services:")
+		for _, svc := range services {
+			lines = append(lines, "  "+svc+":", "    labels:", `      traefik.docker.network: "`+name+`"`,
+				"    environment:", `      BBOX_SHARED_NETWORK: "`+name+`"`)
+		}
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// serviceNames is the compiled set as a list, for the overlay to sort.
+func serviceNames(compiled map[string]bool) []string {
+	names := make([]string, 0, len(compiled))
+	for svc := range compiled {
+		names = append(names, svc)
+	}
+	return names
+}
+
+// renderSharedNetwork is render_shared_network(): the overlay written for an office that names its
+// network, removed for one that names none. The compiled set is read only where there is a name to give;
+// what cannot be read stops the render, as renderLogging's does.
+func renderSharedNetwork(repo, gen string, env *dotenv) error {
+	name, err := sharedNetworkName(repo, env)
+	if err != nil {
+		return err
+	}
+	out := filepath.Join(gen, sharedOverlay)
+	if name == "" {
+		return unlink(out)
+	}
+	compiled, err := compiledServices(repo)
+	if err != nil {
+		return err
+	}
+	return write(out, sharedNetworkOverlay(name, serviceNames(compiled)))
+}
+
+// sharedNetworkListed is _shared_network_listed(): what compose is handed for the shared network, decided
+// now — "" for an office that names none (and an overlay an earlier name left is removed), else the
+// overlay, WRITTEN HERE from .env's name and the services compiled at this moment (unchanged bytes are
+// not rewritten). It fails closed: where the name cannot be given — the value is no name, the compiled
+// set cannot be read — the answer is a file that exists nowhere, named for the reason, and the reason is
+// said on stderr. Never an exit: scripts/lib.sh compose_args reads the verb's stdout alone, and an exit
+// there is a compose with no -f at all.
+func sharedNetworkListed(repo, gen string, stderr io.Writer) (string, error) {
+	env, err := readDotenv(repo)
+	if err != nil {
+		return "", err
+	}
+	name, err := sharedNetworkName(repo, env)
+	if err != nil {
+		var x *exit
+		if !errors.As(err, &x) {
+			return "", err
+		}
+		fmt.Fprintln(stderr, x.msg)
+		return "REFUSED-BBOX_SHARED_NETWORK-in-env-is-no-docker-network-name.yml", nil
+	}
+	out := filepath.Join(gen, sharedOverlay)
+	if name == "" {
+		_ = unlink(out) // one that cannot be removed is left: it is not listed, so compose does not read it
+		return "", nil
+	}
+	compiled, err := compiledServices(repo)
+	if err != nil {
+		if isGap(err) {
+			return "", err
+		}
+		fmt.Fprintln(stderr, "FATAL .env names the shared network "+pyval.Repr(name)+" (BBOX_SHARED_NETWORK) but the compiled services "+
+			"cannot be read — run: python3 platform/manager/reconcile.py render")
+		return "REFUSED-shared-network-services-cannot-be-read-run-reconcile-render.yml", nil
+	}
+	if err := write(out, sharedNetworkOverlay(name, serviceNames(compiled))); err != nil {
+		fmt.Fprintln(stderr, "FATAL .env names the shared network "+pyval.Repr(name)+" (BBOX_SHARED_NETWORK) but .generated/"+
+			sharedOverlay+" cannot be written — render again as the user that owns .generated/")
+		return "REFUSED-shared-network-overlay-cannot-be-written-render-again.yml", nil
+	}
+	return sharedOverlay, nil
+}
 
 // gapError is a document the YAML reader refuses by its design where PyYAML reads it — an anchor, a
 // merge key, a tag, an integer past 64 bits. dgo cannot know what reconcile.py would answer from it,

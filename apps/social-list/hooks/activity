@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: activity — the log of everything done on the owner's behalf on the networks:  ./bbox social-list activity
+#: activity — the log of everything done on the owner's behalf on the networks:  ./dgo social-list activity
 # Pipes the app's own CLI (apps/social-list/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

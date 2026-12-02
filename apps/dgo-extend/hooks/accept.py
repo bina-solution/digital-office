@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """accept — the DGO-553 acceptance, run instead of remembered.
 
-    ./bbox dgo accept            # every linked office
-    ./bbox dgo accept macbook    # one of them
-    ./bbox dgo accept --self-test  # the verdicts themselves, against canned facts (an office that
+    ./dgo link accept            # every linked office
+    ./dgo link accept macbook    # one of them
+    ./dgo link accept --self-test  # the verdicts themselves, against canned facts (an office that
                                    # IS updated, one that is old, one that is down) — because a
                                    # checker whose green path has never run proves nothing
 

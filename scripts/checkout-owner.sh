@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # checkout-owner.sh — what root writes in the office checkout stays usable by the checkout's owner (DGO-1324).
 #
-#     scripts/checkout-owner.sh setup        what `bbox run` declares: git's shared mode, the hooks, .git's group bits
+#     scripts/checkout-owner.sh setup        what `dgo run` declares: git's shared mode, the hooks, .git's group bits
 #     scripts/checkout-owner.sh restore      (the git hooks, follow.sh) give the owner the paths on stdin, NUL-separated
 #
 # WHY. The checkout belongs to a user (the uid:gid of .git — 1000 on the HP), and the sessions that edit it run as that

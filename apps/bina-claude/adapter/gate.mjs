@@ -3,7 +3,7 @@
 // Run by bina-claude-desktop (Dockerfile.desktop, desktop/svc-bina-gate) in front of its stream, a screen
 // with the engine's socket behind it. An identity header proves nothing — any container on traefik-network
 // can send one it made up (the second reader of DGO-1074; the forged-header finding in
-// ai/context/dgo-security.md). So the stream listens on the container's loopback, and this door admits a
+// context/private/docs/dgo-security.md). So the stream listens on the container's loopback, and this door admits a
 // connection only from an address that the office's own DNS gives to the two hops a person's browser
 // really comes through: traefik (the edge, which carries the websocket) and the console (which proxies the
 // page). A container cannot answer from another container's address on the bridge; a header it can write,

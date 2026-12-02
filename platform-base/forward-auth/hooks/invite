@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-#: invite — bring a person into this office: a one-time link where they choose their own password (7 days):  ./bbox forward-auth invite galit galit@example.com רות   (--list · --revoke <user>)
+#: invite — bring a person into this office: a one-time link where they choose their own password (7 days):  ./dgo forward-auth invite galit galit@example.com רות   (--list · --revoke <user>)
 # invite — the owner's door for a second person (DGO-1751, platform-base/forward-auth/invite.go).
 #
-#   bbox forward-auth invite <user> <email> [display]   print the person's one-time link
-#   bbox forward-auth invite --list                      the live invitations (never a code)
-#   bbox forward-auth invite --revoke <user>             drop a person's invitation
+#   dgo forward-auth invite <user> <email> [display]   send the person their one-time link
+#   dgo forward-auth invite --list                      the live invitations (never a code)
+#   dgo forward-auth invite --revoke <user>             drop a person's invitation
 #
-# The service keeps only the code's SHA-256; the code goes to ONE place, this terminal, as the link. Send it
-# to the person yourself. A new invitation for the same person replaces the old link. The person becomes a
-# user of the group `people`: every app behind the sign-in opens for them but the office's admins' apps (an
+# The service keeps only the code's SHA-256; the code goes to ONE place: the person's email, by the office's own
+# mail (owner_link.py), and this terminal hears «sent to g...@example.com». Where the office cannot send, it says
+# why and prints the link, to send yourself. A new invitation for the same person replaces the old link. The
+# person becomes a user of the group `people`: every app behind the sign-in opens for them but the office's admins' apps (an
 # app.json's `people: admins`), which answer 403 (DGO-1755). Runs the image's own binary on the service's own store
 # (`dc run`, the prepare hook's way: a scratch image has no shell to write with).
 set -euo pipefail
@@ -25,12 +26,12 @@ case "${1:-}" in
     run -invites
     exit $? ;;
   --revoke)
-    [ -n "${2:-}" ] || { echo "usage: bbox forward-auth invite --revoke <user>" >&2; exit 2; }
+    [ -n "${2:-}" ] || { echo "usage: dgo forward-auth invite --revoke <user>" >&2; exit 2; }
     printf '%s\n' "$2" | run -revoke-invite
     exit $? ;;
 esac
 
-[ $# -ge 2 ] && [ $# -le 3 ] || { echo "usage: bbox forward-auth invite <user> <email> [display]" >&2; exit 2; }
+[ $# -ge 2 ] && [ $# -le 3 ] || { echo "usage: dgo forward-auth invite <user> <email> [display]" >&2; exit 2; }
 # the service's last line is the code, or its refusal (compose's own warnings come before it)
 code="$(printf '%s\n' "$*" | run -invite 2>&1 | tr -d '\r' | tail -n 1 || true)"
 case "${code}" in
@@ -52,6 +53,21 @@ domain="$(read_env_value DEPLOYMENT_DOMAIN)"
 signin="${signin//\$\{DEPLOYMENT_DOMAIN\}/${domain:-localhost}}"
 console="${console//\$\{DEPLOYMENT_DOMAIN\}/${domain:-localhost}}"
 proto="${proto:-http}"
-echo "[forward-auth] the invitation for $1: ${proto}://${signin:-signin.localhost}/invite?code=${code}&rd=${proto}://${console:-console.localhost}/"
-echo "[forward-auth]   send it to the person; it works once, for 7 days, and a new invitation replaces it"
+link="${proto}://${signin:-signin.localhost}/invite?code=${code}&rd=${proto}://${console:-console.localhost}/"
+# The link goes to the person, by the office's own mail (owner_link.py, rep-hp-261130-133005): what is printed is
+# where it went. Where the office cannot send, the reason is said and the link printed, as before.
+mail_domain="$(read_env_value MAIL_DOMAIN)"
+mail_domain="${mail_domain//\$\{DEPLOYMENT_DOMAIN\}/${domain:-localhost}}"
+rc=0
+out="$(printf '%s\n' "${link}" | python3 "$(npath "${REPO_ROOT}")/platform-base/forward-auth/owner_link.py" --what=invite \
+       "--email=$2" "--name=${3:-$1}" "--office=$(read_env_value BUSINESS_NAME)" \
+       "--from=office@${mail_domain:-${domain:-localhost}}" "--env-file=$(npath "${REPO_ROOT}")/.env" "--repo=$(npath "${REPO_ROOT}")" 2>&1)" || rc=$?
+if [ "${rc}" = 0 ]; then
+  echo "[forward-auth] the invitation for $1: ${out}"
+  echo "[forward-auth]   it works once, for 7 days, and a new invitation replaces it"
+else
+  printf '%s\n' "${out}" | sed 's/^/[forward-auth] /'
+  echo "[forward-auth] the invitation for $1: ${link}"
+  echo "[forward-auth]   send it to the person; it works once, for 7 days, and a new invitation replaces it"
+fi
 echo "[forward-auth]   they open the office's work apps, not its admins' (computers, apps, connections, n8n, agents, the owner's accounts — app.json people: admins), nor a linked office's (DGO-1755)"

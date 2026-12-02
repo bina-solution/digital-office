@@ -118,7 +118,7 @@ GATES=(
   identity-header-lint      # G86  every consumer of the identity-header family is enumerated and declares it
   # ── The static half of the exposure question the pentest behind `rap-009` answered live: what a
   # compose file puts on a HOST interface. The doc is the owner's own exported security session
-  # (`ai/context/dgo-security-session.md`, re-sent 2026-10-09), and its first two rules are the ones
+  # (`context/private/docs/dgo-security-session.md`, re-sent 2026-10-09), and its first two rules are the ones
   # the pentest found broken — traefik publishing `6379`/`15432` on `0.0.0.0` (Docker's port publish
   # bypasses the host firewall) and the engine socket read-write in six containers. Static,
   # office-free, ~1 s — GREEN on a clean clone with 5 known red + 8 justified exposures, every one
@@ -136,16 +136,16 @@ GATES=(
   # kept a working `authorization: Basic` there, published with the public repo from 2026-10-19 until
   # the export's second reader found it (DGO-975 → DGO-980). Static, office-free, ~1 s.
   pinned-credential-lint    # G87  no committed n8n workflow pins a credential its trigger captured
-  # ── A help text is not code — until a here-document makes it code. `bbox help`'s `usage()` is one
+  # ── A help text is not code — until a here-document makes it code. `dgo help`'s `usage()` is one
   # unquoted `cat <<EOF` (it must expand ${c1}/${c0}/${DN}), so a backtick written in the help text
-  # as if it were a sentence RAN: `hooks/update`, on every `bbox help`, measured 2026-10-24. Static,
+  # as if it were a sentence RAN: `hooks/update`, on every `dgo help`, measured 2026-10-24. Static,
   # office-free, ~1 s over 206 shell files — and a file with no extension whose shebang names a
   # shell is one of them, wherever it lives under `apps/` or `platform-base/` (that is where the
   # defect was born: `apps/n8n/hooks/pull`).
   heredoc-substitution-lint # G88  an unquoted here-document's TEXT is never executed
   # ── The private repo is read by every office's checkout, a client's server included, and nothing
   # asked it what the public export asks of what it publishes: on its first run (2026-11-03) this
-  # found an OpenSSH private key in ai/context/, its public half still trusted on the Dell (DGO-1223).
+  # found an OpenSSH private key in context/, its public half still trusted on the Dell (DGO-1223).
   # The export's own definition of a secret, over every tracked text file — ~35 s for N files.
   tracked-secret-lint       # G92  no tracked file carries a private key or a provider's token
   # ── Every install that copies the template ran on its secrets: the offices shared their database
@@ -158,7 +158,7 @@ GATES=(
   checkout-owner-lint       # G94  the checkout's owner can write every path a session writes
   # ── The owner's links (DGO-1433): eleven forms built by hand in seven places, none opened past the sign-in —
   # `/a/bina-claude.hp-laptop/` answered unknown_app on his phone twice. One form now (`<hub console>/go/<ref>`)
-  # and one builder (`bbox console link`); this keeps a new hand-built one out. Static, office-free, ~2 s.
+  # and one builder (`dgo console link`); this keeps a new hand-built one out. Static, office-free, ~2 s.
   office-link-lint          # G95  a link a person is given is built by the one builder, never by hand
   # ── The gate this whole class of defect asked for: a host that shows a PERSON a screen must not
   # declare itself `auth: none`. n8n did exactly that with hand-written labels that carried no
@@ -181,7 +181,7 @@ GATES=(
   one-claude-lint           # G105 one Claude: the desktop app's one tile, no terminal
   # ── A tile opens a screen, never an API (EXU-21, Exampleu 2026-11-09: «מודלים מקומיים» showed only «Ollama is
   # running»). Asked through THIS checkout's console, as a browser comes in; no such console = nothing to ask.
-  # Known to fail on an office whose Ollama tile has no screen yet (EXU-21's screen waits on the owner's pick).
+  # Known to fail on an office whose Ollama tile has no screen yet (until EXU-21's screen is built).
   tile-screen-lint          # G106 every framed tile answers a page
   # ── The side menu stands in the component's grid (`.appgrid`), sized by it alone (DGO-1591, the owner's product
   # review: «חצי תפריט … לא נפתח, לא נסגר»). Static, office-free.
@@ -210,6 +210,9 @@ GATES=(
   # ── A bind mount of a FILE keeps the inode it was given, and git replaces files: the HP's n8n workers lost their
   # liveness script (I/O error, 11-18), browser42's runner three of its files (11-10). Stage 1 warns (exit 0).
   single-file-bind-lint     # G119 no compose mounts a single tracked file; mount the app's directory instead
+  # ── An office beside another stack names its shared network (.env BBOX_SHARED_NETWORK, DGO-2368); code that writes
+  # `traefik-network` as a docker NAME reaches the other stack's network there. Stage 1 warns (exit 0) with the list.
+  shared-network-name-lint  # G120 the shared network's docker name comes from one place, never the literal default
   # ── «Backup simply copies that data folder» (the owner, 2026-11-18, DGO-2019): an app's state is in data/<app>/ and
   # nowhere else. A ratchet over platform/data-home-pending.yaml, which is only ever shortened. From d349cecd2 only
   # ci-verify.yml named it, and ci-verify does not run on the line, so no proof ran it until it joined this list, once
@@ -227,23 +230,32 @@ GATES=(
   # by name: every ai/context document is published or excluded, each exclusion with a reason
   # (DGO-1642). Static, office-free, ~0.1 s.
   vault-sources-lint        # G112 every ai/context document is published to the vault or excluded by name
+  # ── What a workflow runs is named by a commit, never by a tag its owner can move (the tj-actions incident,
+  # CVE-2025-30066; DGO-2582 wci-504). Static, office-free, ~0.3 s.
+  actions-pin-lint          # G121 every `uses:` pinned to a 40-hex commit (a shrinking baseline for the rest)
+  # ── No file is tracked that the tree's own .gitignore names: a pull would carry one office's lock, build or state
+  # to every other (C19, v040-002). Static, office-free, ~0.1 s.
+  tracked-ignored-lint      # G122 nothing tracked-and-ignored but keep-files, KEPT and a shrinking baseline
+  # ── The command is `dgo` (msg 2207, DGO-2484): every use of `bbox` as the CLI, counted by shape and folder against
+  # a baseline that only falls (cli-101). Static, office-free, ~10 s.
+  bbox-caller-lint          # G127 no new use of the old name as the CLI («./bbox», «bbox.cmd», the socket…) — write dgo
 )
 
 #: Gates that also ship a --self-test. Proving a gate CAN fail is part of running it: a gate only
 #: ever observed passing has not been tested (GATES.md, "Adding a gate", step 3).
-SELF_TESTED=(image-pin-lint capability-use-lint stalled-pagination-lint unread-error-lint undefined-name-lint desktop-windows-lint palette-lint embed-coverage-lint embed-route-lint route-claim-lint screen-words-lint registry-drift-lint raw-exception-lint issue-file-lint manifest-lint layer0-lint engine-bypass-lint state-writer-lint legacy-ref-lint browser42-site-neutrality-lint paginated-list-lint source-id-lint dangling-workflow-ref-lint trigger-schema-drift-lint fixture-live-key-lint switch-fallback-lint dead-activation-lint n8n-loop-order-lint drive-connection-lint app-tag-lint noop-success-lint dropped-signal-lint node-credential-lint swallowed-subcall-lint fixture-delete-scope-lint credential-blank-lint plane-tests-lint compose-pin-lint endpoint-credential-lint open-destructive-webhook-lint identity-header-lint exposure-lint link-write-guard-lint counted-plural-lint pinned-credential-lint heredoc-substitution-lint cpu-budget-lint tracked-secret-lint env-template-secret-lint checkout-owner-lint office-link-lint human-ui-auth-lint no-phone-home-lint reporter-target-lint webhook-auth-lint one-claude-lint tile-screen-lint menu-host-lint wrapped-app-lint schema-migration-drift-lint lifted-copy-lint app-standard-lint empty-env-lint log-rotation-lint public-route-lint ops-faces-lint single-file-bind-lint data-home-lint)
+SELF_TESTED=(bbox-caller-lint tracked-ignored-lint shared-network-name-lint image-pin-lint capability-use-lint stalled-pagination-lint unread-error-lint undefined-name-lint desktop-windows-lint palette-lint embed-coverage-lint embed-route-lint route-claim-lint screen-words-lint registry-drift-lint raw-exception-lint issue-file-lint manifest-lint layer0-lint engine-bypass-lint state-writer-lint legacy-ref-lint browser42-site-neutrality-lint paginated-list-lint source-id-lint dangling-workflow-ref-lint trigger-schema-drift-lint fixture-live-key-lint switch-fallback-lint dead-activation-lint n8n-loop-order-lint drive-connection-lint app-tag-lint noop-success-lint dropped-signal-lint node-credential-lint swallowed-subcall-lint fixture-delete-scope-lint credential-blank-lint plane-tests-lint compose-pin-lint endpoint-credential-lint open-destructive-webhook-lint identity-header-lint exposure-lint link-write-guard-lint counted-plural-lint pinned-credential-lint heredoc-substitution-lint cpu-budget-lint tracked-secret-lint env-template-secret-lint checkout-owner-lint office-link-lint human-ui-auth-lint no-phone-home-lint reporter-target-lint webhook-auth-lint one-claude-lint tile-screen-lint menu-host-lint wrapped-app-lint schema-migration-drift-lint lifted-copy-lint app-standard-lint empty-env-lint log-rotation-lint public-route-lint ops-faces-lint single-file-bind-lint data-home-lint actions-pin-lint ownership-lint)
 
 #: Gates CI runs with --strict: the end state, not the scoreboard a migration reads. This runner
 #: called every gate bare, so for as long as they had findings G9 (layering) and G25 (capability
-#: use) FAILED in ci-verify.yml while `scripts/ci/gates.sh` and `bbox baseline` showed them green —
+#: use) FAILED in ci-verify.yml while `scripts/ci/gates.sh` and `dgo baseline` showed them green —
 #: the two lists this file exists to end, one level down. --verify-ci now compares the flags too.
 STRICT=(ownership-lint layering-lint blueprint-dep-lint capability-use-lint)
 
-#: The gates over ~10 s each on the Dell (2026-11-19, research_notes/CICD 2026-11/tables.md §8; every gates log says
+#: The gates over ~10 s each on the Dell (2026-11-19, context/private/research/CICD 2026-11/tables.md §8; every gates log says
 #: each gate's seconds since DGO-2123). FAIL FAST: a version's proof runs `--fast` first — every self-test and every
 #: OTHER gate, about two minutes — and `--slow`, these, only once that passed. A red a seconds-long gate finds then
 #: ends the proof in minutes, not after the half hour: 4 of the week's 9 red proofs carried one, and batch 87 stood
-#: red all night on one (G75, DGO-2111). No flag runs them all in the one order — `bbox baseline`,
+#: red all night on one (G75, DGO-2111). No flag runs them all in the one order — `dgo baseline`,
 #: fresh-machine-check. A name here that is not in GATES is refused by --verify-ci.
 SLOW=(plane-tests-lint tracked-secret-lint undefined-name-lint unread-error-lint dropped-signal-lint tenancy-lint source-id-lint app-tag-lint app-standard-lint swallowed-subcall-lint open-destructive-webhook-lint drive-connection-lint workflow-input-lint trigger-schema-drift-lint switch-fallback-lint noop-success-lint node-credential-lint n8n-loop-order-lint fixture-delete-scope-lint endpoint-credential-lint dead-activation-lint dangling-workflow-ref-lint webhook-auth-lint engine-bypass-lint compile-lint)
 

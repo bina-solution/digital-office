@@ -56,7 +56,7 @@ run() {   # run <name> <want exit> <must print> -- <args…>
 }
 STUB_PLAN=created run "created: the item and its link, exit 0" 0 "http://console.localhost" -- 'הקונסול לא נטען'
 STUB_PLAN=refused run "refused: the reason and the one command, exit 1" 1 "Plane refused the token" -- 't'
-STUB_PLAN=refused run "refused: never «run the report again»" 1 "./bbox project-pln plan reports-hp --only rep-hp-" -- 't'
+STUB_PLAN=refused run "refused: never «run the report again»" 1 "./dgo project-pln plan reports-hp --only rep-hp-" -- 't'
 STUB_PLAN=late    run "created, then a failure: still exit 0, the failure shown" 0 "DGO-99 was created" -- 't'
 STUB_PLAN=updated run "a key already in Plane: said loudly" 0 "ALREADY an item" -- 't'
 run "--help: the usage, exit 0" 0 "report --said" -- --help

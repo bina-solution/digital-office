@@ -6,12 +6,12 @@
 > its machine. Do **not** set up `sshd` on it from this document. What follows is the record of the
 > DECLARED route — an office this one installs over SSH — which is still how vps1 is run, and is
 > kept for a machine that is meant to be run that way. The current picture is in
-> [README.md](README.md); the model is in [dgo-remote-apps.md](../../ai/context/dgo-remote-apps.md).
+> [README.md](README.md); the model is in [dgo-remote-apps.md](../../context/private/docs/dgo-remote-apps.md).
 
 Owner's goal (2026-10-01): the MacBook is the bottleneck (A18 Pro, 2 fast cores, 8 GB, on battery —
 load averaged 100–160). A second machine becomes **a full office linked to the Mac**; the heavy apps
 are **installed and run there**, and appear at the Mac as **remote apps** — the model and the whole
-data path are in [dgo-remote-apps.md](../../ai/context/dgo-remote-apps.md). There is no "placement":
+data path are in [dgo-remote-apps.md](../../context/private/docs/dgo-remote-apps.md). There is no "placement":
 an app runs where it runs.
 
 **The destination changed during the work (2026-10-01 18:05).** The first target was the portable
@@ -46,7 +46,7 @@ whether a WSL machine can host an office at all — `WSL=`, `SYSTEMD=` and `PATH
 
 * **systemd must be on** (`/etc/wsl.conf` → `[boot] systemd=true`). Docker CE is a systemd service
   here, and the project's own engine is the one that runs the stack
-  ([running-on-wsl.md](../../ai/context/running-on-wsl.md)); a distro without systemd cannot start it.
+  ([running-on-wsl.md](../../context/dgo/running-on-wsl.md)); a distro without systemd cannot start it.
 * **the checkout must be on the distro's ext4** (`/home/<user>/…` or `/opt/…`), never `/mnt/c`: 9p
   reports every file as 777, `chmod` is a silent no-op, and `acme.json`'s required `600` becomes
   impossible — traefik then falls back to a self-signed certificate with no error anywhere.
@@ -57,7 +57,7 @@ whether a WSL machine can host an office at all — `WSL=`, `SYSTEMD=` and `PATH
 `ssh <user>@<host> <command>` — no `sudo`, no login shell, no wrapper (`apps/computers/app.py`,
 `ssh_run`). A converge run as a non-root user cannot `apt-get install` (the engine step), cannot
 write `/opt`, and cannot talk to the Docker socket. On WSL the project's own path is root
-(`bbox.cmd run` ≡ `wsl -d Ubuntu -u root -- bash -lc …`), so the office should be declared with
+(`dgo.cmd run` ≡ `wsl -d Ubuntu -u root -- bash -lc …`), so the office should be declared with
 **user `root`** — which means the same key in root's `authorized_keys`:
 
 ```bash
@@ -158,7 +158,7 @@ Two consequences, both measured rather than assumed:
 
 ## 2. Link the two offices
 
-`bbox dgo link up` on the Mac, with the WSL side listening: the Mac is behind the house NAT and the
+`dgo link up` on the Mac, with the WSL side listening: the Mac is behind the house NAT and the
 WSL distro has a stable LAN address in mirrored mode, so the peer dials (`tunnel.dial: peer`).
 WireGuard UDP 51820 must reach 192.0.2.104 — in mirrored networking that is a Windows firewall
 rule, which is the same place the 2222 rule lives. Acceptance: `wg show` on both sides and a ping
@@ -206,7 +206,7 @@ disabled only after the second office's copy serves the same workflows.
 **The transfer ORDER is not this document's to own.** The table above is the SIZING view (what each
 app costs while it runs, so the destination can be judged); the order — with the measured size of
 every app's volumes, the downtime per app, the round-trip proof that starts it, and the traps a
-plausible-looking plan misses — is [`ai/context/moving-an-office.md`](../../ai/context/moving-an-office.md)
+plausible-looking plan misses — is [`context/dgo/moving-an-office.md`](../../context/dgo/moving-an-office.md)
 §4, owned by the move lane (DGO-37). That order differs from the first draft written here (which put
 browser42 first because it is QA-only): it opens with a tiny app moved **and brought back** — the
 cheapest proof that the whole path works in both directions — and makes `git` last, because `git` is
@@ -223,7 +223,7 @@ after its data is there, with a rollback that starts it here again if anything f
 never two half-empty copies.
 
 That path is the `move` lane's (DGO-37): the step-by-step, the exact preconditions and what each step's
-output must show are in [moving-an-office.md](../../ai/context/moving-an-office.md) — `computers`
+output must show are in [moving-an-office.md](../../context/dgo/moving-an-office.md) — `computers`
 moves BYTES (`/stream`, resumable and verified), `dgo-extend` moves an APP (`/api/office/<oid>/move`),
 and no key crosses between the machines. Treat the order in §3 as the queue that document is fed.
 
@@ -233,7 +233,7 @@ Per app, in the same order, and **only after** the second office's copy answers:
 
 1. prove the remote app from here — the tile marked with the office name, plus
    `curl -s http://<alias>.second-office:<port>/healthz` from inside the engine (the `<alias>.<office>` alias);
-2. `./bbox apps disable <id>` at home (the writer of `platform.state.yaml`);
+2. `./dgo apps disable <id>` at home (the writer of `platform.state.yaml`);
 3. `./scripts/dc up -d --remove-orphans`, then `uptime` and `docker stats` — the load dropping is the
    point of the whole exercise.
 
@@ -248,7 +248,7 @@ Disabling at home is what frees the Mac: the containers stop, the volumes stay
 * a backup of the app's volumes exists at home from the move itself, and `df -h /` at the Mac shows
   the room that was freed.
 
-## 7. The gate: `bbox dgo test 2`
+## 7. The gate: `dgo link test 2`
 
 `apps/dgo-extend/tests/phase2.py` is this lane's acceptance, written as measurements rather than
 verdicts — one check per clause of the sentence above:

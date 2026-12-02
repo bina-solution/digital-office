@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# route-runtime-qa.sh — the ONE command for the runtime half of G83 (`bbox route-runtime-qa`).
+# route-runtime-qa.sh — the ONE command for the runtime half of G83 (`dgo route-runtime-qa`).
 #
 # WHY THIS FILE EXISTS (rel-2). `route-runtime-qa.py` opens every view the inventory declares in a
 # real browser and requires it to be DRAWN at its own address. A view whose route carries a
@@ -20,10 +20,10 @@
 #   2. DRIVE — the same `docker run` the driver's docstring names: the one image on this engine that
 #      carries Playwright + Chromium, attached to the office network, with the checkout mounted.
 #
-# It does NOT bring the office up (`bbox run` does that) and it does NOT resolve when the file is
+# It does NOT bring the office up (`dgo run` does that) and it does NOT resolve when the file is
 # already there — a QA run is a measurement, not a seeder. The one side effect of a resolve is
 # `resolve_params.py`'s own, documented there: on an INDOX `test` instance whose repo is empty it seeds the demo
-# documents, exactly as `bbox ui-map` already does. `UI_QA_RESOLVE=never` turns the resolve off.
+# documents, exactly as `dgo ui-map` already does. `UI_QA_RESOLVE=never` turns the resolve off.
 #
 # USAGE
 #   bash scripts/ui-coverage/route-runtime-qa.sh            # the whole office, EXIT 0 = every view drawn
@@ -113,7 +113,7 @@ if [ -z "${IMAGE}" ]; then
   [ -n "${IMAGE}" ] || IMAGE="${DN}-sites-render:latest"
   if ! docker image inspect "${IMAGE}" >/dev/null 2>&1; then
     # …else the declared browser image (scripts/ui-coverage/capture-image.sh: the ONE declaration of
-    # a browser in this repo) — the same one `bbox flow-qa` runs in.
+    # a browser in this repo) — the same one `dgo flow-qa` runs in.
     . "${HERE}/capture-image.sh"
     ensure_capture_image "route-runtime-qa" \
       || die "no browser image: ${IMAGE} is not on this engine and the declared ui-capture could not be built"
@@ -122,13 +122,14 @@ if [ -z "${IMAGE}" ]; then
 fi
 docker image inspect "${IMAGE}" >/dev/null 2>&1 || die "browser image ${IMAGE} is not on this engine"
 
-docker network inspect traefik-network >/dev/null 2>&1 \
-  || die "no traefik-network on this engine — the office is not running here. Bring it up first: ./bbox run"
+OFFICE_NET="$(shared_network)" || die "the office's network has no name to read (DGO-2368) — render again"
+docker network inspect "${OFFICE_NET}" >/dev/null 2>&1 \
+  || die "no ${OFFICE_NET} on this engine — the office is not running here. Bring it up first: ./dgo run"
 
 say "image=${IMAGE}  (args: ${ARGS[*]:-all views})"
 # --shm-size: Chromium's own requirement (the default 64 MB crashes tabs during a long run).
 # The checkout is mounted at the same layout the driver imports from (drawn.py, inventory.py).
-docker run --rm --network traefik-network --shm-size=512m \
+docker run --rm --network "${OFFICE_NET}" --shm-size=512m \
   -v "$(npath "${REPO_ROOT}"):/w" -w /w \
   --entrypoint python3 "${IMAGE}" \
   -u scripts/ui-coverage/route-runtime-qa.py ${ARGS[@]+"${ARGS[@]}"}

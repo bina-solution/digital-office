@@ -1,5 +1,5 @@
 // docs.digital-office.co.il (DGO-1788) — Starlight, Hebrew first, English the second locale, llms.txt for agents.
-// The decisions are reports/DGO docs blueprint 2026.md (D1 the tool, D2 the languages, D8 docs for machines).
+// The decisions are context/private/reports/DGO docs blueprint 2026.md (D1 the tool, D2 the languages, D8 docs for machines).
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import starlightLlmsTxt from 'starlight-llms-txt';

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what this app holds, one `<name> <value>` per line:  ./bbox glitchtip state
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo glitchtip state
 #: In its database (data/glitchtip/db, read in glitchtip-postgres): its organisations, projects and users — never the
 #: events, which it prunes by age; -1 for a table this version does not have. In the app (data/glitchtip/uploads):
 #: the uploaded files. Counts only. The data move (platform/manager/datahome.py, DGO-2019) reads it before it moves a

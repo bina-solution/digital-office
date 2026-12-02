@@ -33,19 +33,21 @@ class Platform:
         self.name, self.in_guest = name, in_guest
 
     def __enter__(self):
-        self.old = (sys.platform, os.environ.get("BBOX_IN_GUEST"))
+        self.old = (sys.platform, os.environ.get("DGO_IN_GUEST"), os.environ.pop("BBOX_IN_GUEST", None))
         sys.platform = self.name
         if self.in_guest:
-            os.environ["BBOX_IN_GUEST"] = "1"
+            os.environ["DGO_IN_GUEST"] = "1"
         else:
-            os.environ.pop("BBOX_IN_GUEST", None)
+            os.environ.pop("DGO_IN_GUEST", None)
 
     def __exit__(self, *exc):
         sys.platform = self.old[0]
         if self.old[1] is None:
-            os.environ.pop("BBOX_IN_GUEST", None)
+            os.environ.pop("DGO_IN_GUEST", None)
         else:
-            os.environ["BBOX_IN_GUEST"] = self.old[1]
+            os.environ["DGO_IN_GUEST"] = self.old[1]
+        if self.old[2] is not None:
+            os.environ["BBOX_IN_GUEST"] = self.old[2]
 
 
 class EngineCmd(unittest.TestCase):
@@ -134,7 +136,7 @@ class Remote(unittest.TestCase):
 
 
 class BboxCallers(unittest.TestCase):
-    """The callers on a Mac's host that run `./bbox …` with a limit of their own hand the limit to the guest in
+    """The callers on a Mac's host that run `./dgo …` with a limit of their own hand the limit to the guest in
     BBOX_GUEST_TIMEOUT (engine.sh guest_shell), a little under theirs; with no limit they set nothing."""
 
     def capture(self, module, call):
@@ -160,7 +162,7 @@ class BboxCallers(unittest.TestCase):
         self.assertNotIn("BBOX_GUEST_TIMEOUT", env[0])
 
     def test_the_stop_hooks_plane_read(self):
-        spec = importlib.util.spec_from_file_location("work_left_under_test", HERE.parent / ".claude/hooks/work-left.py")
+        spec = importlib.util.spec_from_file_location("work_left_under_test", HERE.parent / "scripts/claude-hooks/work-left.py")
         wl = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(wl)
         env = self.capture(wl, lambda: wl.tasks(str(HERE.parent), 24, "list"))

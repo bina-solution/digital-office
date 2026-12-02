@@ -28,7 +28,8 @@ async function until(cond, ms = 9000) {
 
 // `docker exec … python3 -I -c <driver> <verb> [<id>]`, answered as the driver answers: `new` makes a session (its
 // record, and its live file «busy»: its first turn runs); `send` puts a turn into a session that is not in one, and is
-// refused «busy» otherwise; `live` names the dead files fake.json lists. fake.json: { refuse, slow, dead }.
+// refused «busy» otherwise; `live` names the dead files fake.json lists. fake.json: { refuse, refuseText, slow, dead }
+// (`refuseText`: {text: code} — one message's own refusal).
 const FAKE_DOCKER = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path");
 const root = process.env.FAKE_ROOT, desk = process.env.BINA_CLAUDE_DESKTOP_HOME;
@@ -46,6 +47,19 @@ const busy = (id) => fs.writeFileSync(liveFile(id), JSON.stringify({ hostSession
 setTimeout(() => {
   if (verb === "live") return say({ ok: true, dead: conf.dead || [] });
   if (conf.refuse) return say({ ok: false, code: conf.refuse, error: conf.error || "the fake driver refuses: " + conf.refuse, ...(conf.left ? { left: true } : {}) });
+  const own = (conf.refuseText || {})[text];
+  if (own) return say({ ok: false, code: own, error: "nothing was sent: the composer is not empty (the fake refuses " + text + ")" });
+  if (verb === "new" && conf.lateNew) {           // typed and sent, its session not seen in time: made, and «not-confirmed»
+    const dir = path.join(desk, ".config/Claude/claude-code-sessions/x/y");
+    const id = "local_fake" + (fs.readdirSync(dir).filter((f) => f.startsWith("local_fake")).length + 1);
+    const words = text.startsWith("\u2063bina-envelope\u2063") ? text.slice(text.indexOf("\\n") + 1) : text;
+    fs.mkdirSync(path.join(desk, ".claude/projects/p"), { recursive: true });
+    if (conf.lateNew !== "silent") fs.writeFileSync(path.join(desk, ".claude/projects/p", "cli-" + id + ".jsonl"), JSON.stringify({ type: "user", message: { role: "user", content: [   // as the app writes it (03:20Z)
+      { type: "text", text: "<system-reminder>\\nthe app's own context\\n</system-reminder>" },
+      { type: "text", text: "\\n\\n<pasted_content id=\\"1a2b\\">\\n" + words + "\\n</pasted_content id=\\"1a2b\\">" }] } }) + "\\n");
+    fs.writeFileSync(path.join(dir, id + ".json"), JSON.stringify({ sessionId: id, cliSessionId: "cli-" + id, title: words.slice(0, 30), createdAt: Date.now() }));
+    return say({ ok: false, code: "not-confirmed", error: "typed, its session not seen yet" });
+  }
   if (verb === "new") {
     const dir = path.join(desk, ".config/Claude/claude-code-sessions/x/y");
     const id = "local_fake" + (fs.readdirSync(dir).filter((f) => f.startsWith("local_fake")).length + 1);
@@ -96,7 +110,7 @@ async function adapter({ cap, busy = 0, idle = [], root = null }) {
     ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_ROOT: root, BBOX_REPO_HOST: REPO,
     BINA_CLAUDE_STATE: state, AGENT_TOKEN_FILE: path.join(state, "api-token"), BINA_CLAUDE_DESKTOP_HOME: desk,
     BINA_CLAUDE_ADAPTER_PORT: String(port), BINA_CLAUDE_MAX_TURNS: String(cap), BINA_CLAUDE_SIGNIN_WATCH: "off",
-    BINA_CLAUDE_HOME_FOLDER: "off", BINA_CLAUDE_DESKTOP_CONTAINER: "fake-desktop", BINA_CLAUDE_LINE_EVERY_MS: "100" } });
+    BINA_CLAUDE_HOME_FOLDER: "off", BINA_CLAUDE_DESKTOP_CONTAINER: "fake-desktop", BINA_CLAUDE_LINE_EVERY_MS: "100", BINA_CLAUDE_ADOPT_EVERY_MS: "200" } });
   let err = "";
   child.stderr.on("data", (d) => { err += d; });
   const base = `http://127.0.0.1:${port}`;
@@ -193,6 +207,24 @@ test("a retry while a drive runs is refused («locked»), never queued — the d
   assert.deepEqual(a.line(), [], "nothing queued");
   await sleep(500);
   assert.deepEqual(a.sent().map((x) => x.text), ["A"], "A went once");
+});
+
+test("another message while a drive runs waits in the line — never «locked» — and goes once that drive has ended (msg 2243)", async (t) => {
+  const a = await adapter({ cap: 8, idle: ["local_s", "local_o"] });
+  t.after(a.stop);
+  a.fake({ slow: 1500 });
+  const lane = a.call("POST", "/v1/sessions/local_o/messages", { text: "a lane's message" });   // driven at once
+  await sleep(400);
+  const his = await a.call("POST", "/v1/sessions/local_s/messages", { text: "היי" });            // the owner, meanwhile
+  assert.deepEqual([his.status, his.json && his.json.queued], [202, true], a.log());
+  const fresh = await a.call("POST", "/v1/sessions", { text: "שיחה חדשה" });                       // and a new conversation
+  assert.deepEqual([fresh.status, fresh.json && fresh.json.queued], [202, true], a.log());
+  assert.equal((await lane).status, 202);
+  a.fake({});
+  assert.ok(await until(() => a.sent().length === 3), a.log());
+  assert.deepEqual(a.sent().map((x) => x.text).sort(), ["a lane's message", "היי", "שיחה חדשה"].sort());
+  await sleep(500);
+  assert.equal(a.sent().length, 3, "each went once");
 });
 
 test("a queued message the driver may have delivered leaves the line, is never sent again, and its sender finds it by its id", async (t) => {
@@ -310,6 +342,46 @@ test("after a deploy, a promise whose start may have been delivered never starts
   assert.ok(a.calls().every((c) => c.verb !== "new"));
 });
 
+test("a promise whose start may have been delivered answers a LATER message «no-session», never its start's «not-confirmed»", async (t) => {
+  // DGO-2613: the group's relay renewed its session at the cap; the line's start ended «not-confirmed» (the session HAD
+  // started); every later message of the group got that same 502 «not-confirmed» — «typed, not seen yet» — and the
+  // relay took four hours of the owner's messages as delivered, typed nowhere
+  const a = await adapter({ cap: 1, busy: 1 });
+  t.after(a.stop);
+  const p = await a.call("POST", "/v1/sessions", { text: "brief" });
+  a.fake({ refuse: "not-confirmed" });
+  a.turnEnds("local_busy0");
+  const readP = async () => (await a.call("GET", `/v1/sessions/${p.json.id}`)).json;
+  assert.ok(await until(async () => (await readP()).failed === "not-confirmed"), a.log());
+  a.fake({});
+  const later = await a.call("POST", `/v1/sessions/${p.json.id}/messages`, { text: "כן תמחק", queue: false });
+  assert.deepEqual([later.status, later.json && later.json.code], [409, "no-session"], JSON.stringify(later.json));
+  assert.match(later.json.error, /not sent/);
+  const retry = await a.call("POST", `/v1/sessions/${p.json.id}/messages`, { text: "brief", queue: false });
+  assert.deepEqual([retry.status, retry.json && retry.json.code], [502, "not-confirmed"],
+    "a retry of the start's own message keeps the start's answer");
+  assert.deepEqual(a.sent(), [], "nothing was typed, and no second session was started");
+});
+
+test("a promise the LINE started from a later message answers a retry of THAT message with its start's answer", async (t) => {
+  // the second reader: m1 gave up having sent nothing, m2 (queued behind it) started the promise and ended «not-confirmed»
+  const a = await adapter({ cap: 1, busy: 1 });
+  t.after(a.stop);
+  const p = await a.call("POST", "/v1/sessions", { text: "m1" });
+  await a.call("POST", `/v1/sessions/${p.json.id}/messages`, { text: "m2" });
+  // m1: «the composer is not empty» (his draft) — two tries, given up, nothing sent; m2 then starts it, maybe typed
+  a.fake({ refuseText: { m1: "not-sent", m2: "not-confirmed" } });
+  a.turnEnds("local_busy0");
+  const readP = async () => (await a.call("GET", `/v1/sessions/${p.json.id}`)).json;
+  assert.ok(await until(async () => (await readP()).failed === "not-confirmed"), a.log());
+  a.fake({});
+  const m2 = await a.call("POST", `/v1/sessions/${p.json.id}/messages`, { text: "m2", queue: false });
+  assert.deepEqual([m2.status, m2.json && m2.json.code], [502, "not-confirmed"], "m2 may have been typed: never sent twice");
+  const m1 = await a.call("POST", `/v1/sessions/${p.json.id}/messages`, { text: "m1", queue: false });
+  assert.deepEqual([m1.status, m1.json && m1.json.code], [409, "no-session"], "m1 never went: said so");
+  assert.deepEqual(a.sent(), []);
+});
+
 test("every read of a session's messages carries what waits for it in the line", async (t) => {
   const a = await adapter({ cap: 1, busy: 1, idle: ["local_s"] });
   t.after(a.stop);
@@ -375,4 +447,37 @@ test("under the cap, and with no cap, a message goes to the driver at once", asy
   t.after(b.stop);
   const r2 = await b.call("POST", "/v1/sessions", { text: "now" });
   assert.equal(r2.status, 201, b.log());
+});
+
+test("a start that ended «not-confirmed» adopts the session the app shows with its words; its sender moves to it (msg 2177)", async (t) => {
+  const a = await adapter({ cap: 8 });
+  t.after(a.stop);
+  a.fake({ lateNew: true });
+  const p = await a.call("POST", "/v1/sessions", {});                       // a promise, then its first message
+  const m = await a.call("POST", `/v1/sessions/${p.json.id}/messages`, { text: "היי" });
+  assert.equal(m.json && m.json.code, "not-confirmed", a.log());
+  const now = async () => (await a.call("GET", `/v1/sessions/${p.json.id}`)).json;
+  assert.ok(await until(async () => (await now()).id === "local_fake1"), a.log());
+  assert.equal((await a.call("GET", "/v1/sessions/local_fake1")).json.from, p.json.id, "its row names the promise it came from");
+  assert.equal(a.calls().filter((c) => c.verb === "new").length, 1, "typed once, never again");
+});
+
+test("a late session is never guessed: two promises with the same words, or other words, adopt nothing (msg 2177)", async (t) => {
+  const a = await adapter({ cap: 8 });
+  t.after(a.stop);
+  a.fake({ lateNew: "silent" });                    // sessions made, their transcripts not written yet
+  const ids = [];
+  for (const text of ["היי", "היי", "שלום"]) {
+    const p = await a.call("POST", "/v1/sessions", {});
+    await a.call("POST", `/v1/sessions/${p.json.id}/messages`, { text });
+    ids.push(p.json.id);
+  }
+  const said = (id, words) => fs.writeFileSync(path.join(a.desk, ".claude/projects/p", `cli-${id}.jsonl`),
+                                              JSON.stringify({ type: "user", message: { content: words } }) + "\n");
+  said("local_fake1", "היי"); said("local_fake2", "היי"); said("local_fake3", "something else");
+  await sleep(1500);                                // seven looks
+  for (const id of ids) {
+    const r = (await a.call("GET", `/v1/sessions/${id}`)).json;
+    assert.deepEqual([r.id, r.failed], [id, "not-confirmed"], a.log());
+  }
 });

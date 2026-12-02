@@ -49,7 +49,7 @@ def main() -> int:
                      "echo 'service \"examplech-services\" has neither an image nor a build context specified: "
                      "invalid compose project' >&2\nexit 15")
     check(bad.get("compose") == "invalid" and bad.get("compose_error", "").startswith('service "examplech-services"'),
-          f"an invalid project is said with compose's own line — not its warnings, not a bbox notice: {bad}")
+          f"an invalid project is said with compose's own line — not its warnings, not a dgo notice: {bad}")
     leak = facts_with("echo 'failed to read /opt/o/.env: line 7: unexpected character \"-\" in variable name "
                       "\"API-KEY=sk-live-SECRETVALUE\"' >&2\nexit 1")
     check(leak.get("compose") == "invalid" and "SECRETVALUE" not in str(leak) and "sk-live" not in str(leak)
@@ -69,6 +69,10 @@ def main() -> int:
     dc = facts_with("echo '[bbox] error: .env has no DEPLOYMENT_NAME' >&2\nexit 1")
     check(dc.get("compose") == "invalid" and dc.get("compose_error", "").startswith("[bbox] error"),
           f"dc's own refusal is the line kept: {dc}")
+    said = facts_with("echo '[dgo] the docker config names the credential helper desktop.exe' >&2\n"
+                      "echo '[dgo] error: .env has no DEPLOYMENT_NAME' >&2\nexit 1")
+    check(said.get("compose_error", "").startswith("[dgo] error"),
+          f"under the name dgo too, a notice is skipped and the refusal is the line kept: {said}")
     empty = facts_with("exit 0", services="true")
     check(empty.get("compose") == "empty", f"a valid project with no services is said: {empty}")
     good = facts_with("exit 0")

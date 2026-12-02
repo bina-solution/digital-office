@@ -19,8 +19,8 @@ connects. It has no screen of its own: you never call it directly — work throu
 ## The four channels
 
 - **ui** — inside «קבצים»: each account is a drive under «כוננים»; «חיבור Google Drive» connects one.
-- **cli** — `./bbox drive -p <address> ls /…` (a Google account is named by its address);
-  `./bbox drive-google status` says whether the engine answers and lists its accounts.
+- **cli** — `./dgo drive -p <address> ls /…` (a Google account is named by its address);
+  `./dgo drive-google status` says whether the engine answers and lists its accounts.
 - **api** — `drive-engine.v1` at `http://drive-google:8989`: «קבצים»'s, not yours. Use «קבצים»'s routes
   with `connection_id=<the account's id>`.
 - **flow** — none of its own.

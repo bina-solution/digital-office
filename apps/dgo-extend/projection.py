@@ -30,7 +30,7 @@ reasons, so a peer's catalog can never leave this office unable to compile.
 It used to go through `computers`' `/exec` — a shell on the machine. An office with no door to its
 own machine (hp-laptop runs no SSH server, by its owner's ruling) could then show nothing a linked
 office gave it. When the control plane does not take the block, the pass keeps what it WANTED
-(`desired`) and the machine can still declare it itself: `./bbox dgo project` (hooks/project).
+(`desired`) and the machine can still declare it itself: `./dgo link project` (hooks/project).
 
 What this module refuses to do
 ------------------------------
@@ -192,7 +192,7 @@ def _entry(office: str, doc: dict, hidden: set, address: str) -> dict | None:
 #: Both used to be scripts this module carried and ran on "the machine that runs this office"
 #: through `computers` — an SSH door. Two offices in a row had none (a Windows host has no sshd; a
 #: MacBook's record of itself was stuck on a changed host key): the catalogs arrived, the screen
-#: said "up, 9 apps", no tile ever appeared, and a person had to run `bbox dgo project`. The office
+#: said "up, 9 apps", no tile ever appeared, and a person had to run `dgo link project`. The office
 #: reaching its own state must not depend on a door to its own machine.
 CONTROL_URL = os.environ.get("APPMGMT_URL", "http://app-management:8080").rstrip("/")
 #: This app's id there — the app whose running services an apply brings in line.
@@ -380,7 +380,7 @@ def _keep_pending(base: str, apps: list[str]) -> None:
 
 def apply_new_remote_apps(cv, home: dict, before: list[dict], after: list[dict],
                           base: str = DEFAULT_DIR, timeout: int = 420) -> dict:
-    """Turn a NEW remote app into a route and a tile, instead of waiting for someone to run `bbox run`.
+    """Turn a NEW remote app into a route and a tile, instead of waiting for someone to run `dgo run`.
 
     Measured twice on 2026-10-02, from both ends: a peer published an app, the projection wrote it
     into `platform.state.yaml`, its catalog grew — and the console showed nothing at all until a
@@ -424,7 +424,7 @@ def apply_now(cv, new: list[str], base: str = DEFAULT_DIR, timeout: int = 420) -
 
     For the pass above, and for the ONE act that compiles an app going away: an unpairing. That is
     a person's act, not a laptop asleep — and without it the office's tiles and routes stayed on the
-    console until the next `bbox run` (2026-10-08, hp-laptop: sixteen tiles of vps1 and 249 lines of
+    console until the next `dgo run` (2026-10-08, hp-laptop: sixteen tiles of vps1 and 249 lines of
     the edge's file, half an hour after the pair was removed)."""
     try:
         r = cv._http("POST", f"{CONTROL_URL}/api/apps/{SELF_APP}/apply", {}, timeout=timeout)
@@ -540,6 +540,11 @@ def apply_plan(block: list[dict], plan: dict) -> list[dict]:
             ours = (mine.get("agents") or {}).get(str(app.get("app") or ""))
             if ours and app.get("agent_api_port"):
                 app["agent_api_port"] = int(ours)
+            # A screen and its agent on one port (C39, `catalog.ONE_PORT`): the plan gives that door a
+            # listener of its own (`linkproxy.build_multi`). One it did not place is no door HERE — and a
+            # block naming the tile's port twice is refused by the compiler, the whole block with it.
+            if app.get("agent_api_port") and str(app.get("agent_api_port")) == str(app.get("port")):
+                app.pop("agent_api_port", None)
     return block
 
 
@@ -608,9 +613,9 @@ def pull_agents(cv, home: dict, oid: str, cat: dict, url: str, address: str = ""
     """Take, over the link, the credential of every agent `oid` gives this office (DGO-1127).
 
     The serving office's converge used to push it over ssh (`converge._handoff_agents`), so a pairing
-    and an office with no sshd never handed one over, and `bbox agent --office <oid>` was a 401. It is
+    and an office with no sshd never handed one over, and `dgo agent --office <oid>` was a 401. It is
     asked here, through the pair's control listener (`url` is the catalog's), with the secret both
-    ends of the pair hold, and kept where `bbox agent` and `bbox remote` look for it:
+    ends of the pair hold, and kept where `dgo agent` and `dgo remote` look for it:
     `converge.agent_instance(oid, app)`. Per app `{instance, ok, changed | reason}`; never raises."""
     import links
     now = time.time() if now is None else now
@@ -686,10 +691,13 @@ SECRET_PULL_SECONDS = 600
 _secret_pulls: dict = {}
 #: a vault instance id, `<protocol>-<suffix>` — the holder's app.py checks the same shape
 _SECRET_ID_RE = re.compile(r"[a-z][a-z0-9_]{1,40}-[a-z0-9][a-z0-9_.\-]{0,62}")
+#: a catalog row, `row:<connection id>` (C21) — the holder's app.py checks the same shape
+_ROW_REF_RE = re.compile(r"row:[a-z0-9][a-z0-9_.\-]{0,80}")
 
 
 def taken_secrets(oid: str) -> list[str]:
-    """What THIS office takes from `oid` — named one by one in its own .env, `DGO_TAKE_SECRETS=<office>=<instance>`.
+    """What THIS office takes from `oid` — named one by one in its own .env, `DGO_TAKE_SECRETS=<office>=<instance>`,
+    or `<office>=row:<connection id>` for a catalog row's value (C21).
 
     BOTH ends decide (the second reader, DGO-1330): the holder names what it gives (DGO_SERVE_SECRETS), and the
     puller names what it lets into its vault. A holder alone must never choose what lands here — not an id, not
@@ -698,7 +706,8 @@ def taken_secrets(oid: str) -> list[str]:
     for word in re.split(r"[,\s]+", os.environ.get("DGO_TAKE_SECRETS") or ""):
         who, _, iid = word.strip().partition("=")
         iid = iid.strip()
-        if who.strip().lower() == oid.lower() and _SECRET_ID_RE.fullmatch(iid) and iid not in out:
+        if who.strip().lower() == oid.lower() and (_SECRET_ID_RE.fullmatch(iid) or _ROW_REF_RE.fullmatch(iid)) \
+                and iid not in out:
             out.append(iid)
     return out
 
@@ -752,7 +761,8 @@ def pull_secrets(cv, home: dict, oid: str, url: str, now: float | None = None) -
     out = {}
     for iid in given:
         try:
-            out[iid] = _take_secret(links, ask, iid, oid, me)
+            out[iid] = _take_row(links, ask, iid, oid, me) if iid.startswith("row:") \
+                else _take_secret(links, ask, iid, oid, me)
         except Exception as e:                               # noqa: BLE001 — one secret is not the pass
             out[iid] = {"ok": False, "reason": f"{type(e).__name__}: {e}"}
     # what `oid` no longer gives (or this office no longer takes) goes: a copy marked as ITS, never a row of this office
@@ -769,7 +779,69 @@ def pull_secrets(cv, home: dict, oid: str, url: str, now: float | None = None) -
                     log.info("%s no longer gives %s: the copy here was removed", oid, rid)
             except links.LinkError as e:
                 out[rid] = {"ok": False, "reason": str(e)}
+    for ref in _drop_row_copies(links, oid, keep=given):
+        out[ref] = {"ok": True, "dropped": True}
+        log.info("%s no longer gives %s: the copy here was removed", oid, ref)
     return out
+
+
+def _row_copies(links) -> list[dict] | None:
+    """[{id, office, …}] — the catalog rows THIS vault holds as copies (connections' /api/copies, C21), or None from a
+    connections that predates row copies: it would store a copy as this office's own value, so nothing is written."""
+    try:
+        return [c for c in links._call("GET", "/api/copies").get("copies") or [] if isinstance(c, dict)]
+    except links.LinkError as e:
+        if e.status in (404, 405):
+            return None
+        raise
+
+
+def _drop_row_copies(links, oid: str, keep: list[str] = ()) -> list[str]:
+    """Remove every row copy `oid` gave that is not in `keep` — through the row's own route, which removes only a value
+    still marked as `oid`'s (never one this office saved since). The `row:<id>` refs that went."""
+    gone = []
+    try:
+        copies = _row_copies(links) or []
+    except links.LinkError as e:
+        log.warning("the row copies of %s were not listed: %s", oid, e)
+        return gone
+    for c in copies:
+        ref = f"row:{c.get('id')}"
+        if c.get("office") == oid and ref not in keep:
+            try:
+                if links._call("DELETE", f"/api/set/{c['id']}", {"copy_of": oid}).get("dropped"):
+                    gone.append(ref)
+            except links.LinkError as e:
+                log.warning("the copy %s of %s was not removed: %s", ref, oid, e)
+    return gone
+
+
+def _take_row(links, ask, ref: str, oid: str, me: str) -> dict:
+    """A catalog row `oid` gives (C21): kept in THIS vault as that row's value, marked as `oid`'s, through the row's
+    own route (/api/set with `copy_of`) — which refuses, under the vault's lock, to replace a value this office set
+    itself or another office gave. The row is the one this office NAMED: the holder's answer must say that row."""
+    cid = ref[len("row:"):]
+    if not _ROW_REF_RE.fullmatch(ref) or cid.startswith(("dgo-link", links.PROTOCOL)):
+        return {"ok": False, "reason": f"{ref} is not a row this office keeps a copy of"}
+    doc = ask(f"/api/link/secret/{ref}")
+    status = int(doc.get("_status", 200) or 0)
+    value = doc.get("value") if status == 200 else None
+    if not isinstance(value, str) or not value or doc.get("row") != cid:
+        return {"ok": False, "reason": f"HTTP {status}: {doc.get('error') or 'no value'}"}
+    if _row_copies(links) is None:
+        return {"ok": False, "reason": "this office's connections keeps no row copies yet (it predates C21) — "
+                                       "update it; nothing written"}
+    if not links.pair_tokens(me, oid):                       # unpaired while asking: keep nothing of it
+        return {"ok": False, "reason": f"the pair with {oid} is gone"}
+    try:
+        got = links._call("POST", f"/api/set/{cid}", {"value": value, "copy_of": oid})
+    except links.LinkError as e:
+        if e.status in (404, 409):
+            return {"ok": False, "reason": f"{cid} here: {e} — kept as it is"}
+        raise
+    if got.get("changed"):
+        log.info("%s's row %s is in this vault (a copy)", oid, cid)
+    return {"ok": True, "changed": bool(got.get("changed"))}
 
 
 def _take_secret(links, ask, iid: str, oid: str, me: str) -> dict:
@@ -832,7 +904,7 @@ def forget_secrets(oid: str) -> list[str]:
                     gone.append(rid)
             except links.LinkError as e:
                 log.warning("the copy %s of %s was not removed: %s", rid, oid, e)
-    return gone
+    return gone + _drop_row_copies(links, oid)
 
 
 def forget_agents(oid: str) -> None:
@@ -994,7 +1066,7 @@ def sync(cv, base: str = DEFAULT_DIR, replan=None) -> dict:
             "block": [{"office": e["office"], "apps": [a["alias"] for a in e["apps"]]} for e in block],
             # The block this pass WANTS declared, whole — beside what it managed to write. When the
             # control plane did not take it (`state.error`), the machine itself still can:
-            # `bbox dgo project` (hooks/project) hands this to the compiler's own writer.
+            # `dgo link project` (hooks/project) hands this to the compiler's own writer.
             "desired": block,
             "proxy": proxy,
             "state": written}

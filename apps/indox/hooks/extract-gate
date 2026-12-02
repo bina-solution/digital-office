@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #: whole Hebrew corpus → apitools OCR, assert 527/527 exact values
 # extract-gate.sh — the full document-extraction proof: run the whole Hebrew-doc corpus
-# through apitools OCR + field figuring and assert 527/527 exact values (bbox indox extract-gate).
+# through apitools OCR + field figuring and assert 527/527 exact values (dgo indox extract-gate).
 #
 # Self-contained by design (mirrors .github/workflows/local-hebrew-doc-ex.yml — "THE EXTRACTION
 # LOCK"): ONE cold apitools container + scripts/extraction-corpus-check.py. No n8n, db, traefik,

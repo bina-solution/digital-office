@@ -100,7 +100,7 @@ ACTIVE_TEST_ALLOWLIST: dict[str, str] = {
 
     # --- MIS-TAGGED: production endpoints wearing a test tag ------------------------------
     # These three are not tests at all — they are the live MCP servers documented in
-    # ai/context/n8n-cli.md (paths gmail-enhanced / gdrive-agent / gsheet-agent). The fix is to
+    # context/private/docs/n8n-cli.md (paths gmail-enhanced / gdrive-agent / gsheet-agent). The fix is to
     # RETAG them (role:api), not to deactivate them. Listed here so the mis-tag is visible
     # rather than silently excluded; delete these entries once the tags are corrected.
     "gmailMcpAgent01":  "MIS-TAGGED lifecycle:test — production MCP server (n8n-cli.md). Retag role:api.",

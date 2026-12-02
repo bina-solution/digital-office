@@ -1,7 +1,7 @@
 /**
  * The bootstrap reconciler — declared profiles in app.json become real, credentialed identities.
  *
- * IDEMPOTENCE IS THE WHOLE FEATURE, and the reason it is tested this hard: `bbox run` is run
+ * IDEMPOTENCE IS THE WHOLE FEATURE, and the reason it is tested this hard: `dgo run` is run
  * repeatedly against live deployments. A second pass that re-mints a key breaks every client that
  * already stored one, and it does so silently — the vault keeps handing out a credential this
  * service has stopped accepting, so the symptom is a 401 from an account nobody touched.

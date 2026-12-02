@@ -5,7 +5,7 @@
 listens by `catalog.serve_with_agents` — `serve:` ENRICHED with the agent door each served app declares
 in its registry row (DGO-570). Until 2026-10-22 the firewall read `serve:` alone, so an agent port the
 office did not write by hand (browser42's 8931 on hp-laptop, served by `{"*": {}}`) was listened on
-and dropped: every linked office's `bbox b42 task --office hp-laptop` timed out at the HP's tunnel
+and dropped: every linked office's `dgo b42 task --office hp-laptop` timed out at the HP's tunnel
 address. These assert on the function the running system calls, with the registry each caller passes.
 
 Run: python3 apps/dgo-extend/tests/test_served_ports.py  (inside the app's image, or with its deps)

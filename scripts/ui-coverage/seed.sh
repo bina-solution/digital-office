@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# seed.sh — seed the platform with demo data so every UI renders real content (bbox seed).
+# seed.sh — seed the platform with demo data so every UI renders real content (dgo seed).
 #
 # ONE seeding path, used identically by a local run and CI. Everything runs via `docker exec`
 # from INSIDE a networked container (hitting 127.0.0.1 / service DNS), because the runner host
@@ -11,7 +11,7 @@
 # the platform's live config store: `sync_registry` is the ONE source of truth for where a real
 # deployment's drive/gmail sync pipes point (folder ids, connections), and this seeder used to
 # UPSERT (`on conflict do update`) every row from apps/*/blueprint/fixtures/settings.json on every
-# `bbox ui-map`/`bbox seed`. On a stack that had already been configured for a real client, that
+# `dgo ui-map`/`dgo seed`. On a stack that had already been configured for a real client, that
 # silently overwrote the live registry with this fixture's 6-entry demo registry — twice, on the
 # same live client deployment, destroying real folder-connection config both times. The fix is
 # structural, not (only) a denylist of "dangerous" keys (a list is only ever as complete as the

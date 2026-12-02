@@ -4,8 +4,8 @@
 # `content.<type>.<slug>.<lang>` (the plan — written or not yet), and a WRITTEN body,
 # `content/<type>/<slug>.<lang>.md` beside this file (front matter + markdown), a DRAFT version of
 # it — once per content of the file, never the active one (blueprints.seed_library). The voice, the
-# five types and the checklist are ai/context/seo/style-guide.md's; every fact about DGO is
-# ai/context/seo/facts.yaml's. `refs` names the work item each entry delivers (plans/seo.yaml keys:
+# five types and the checklist are context/dgo/seo/style-guide.md's; every fact about DGO is
+# context/dgo/seo/facts.yaml's. `refs` names the work item each entry delivers (plans/seo.yaml keys:
 # seo-003 → DGO-662, seo-302…336 → DGO-692…726, seo-501… → DGO-749…, seo-601… → DGO-766…,
 # seo-701… → DGO-782…, seo-1001… → DGO-809…). Hebrew first: an `en` entry is added beside its `he`
 # one, same slug, once the Hebrew passed its review (DGO-664).
@@ -24,7 +24,7 @@
 #
 # The pieces themselves are written as files under apps/digital-assets/content/<type>/<slug>.<lang>.md
 # (the writer's brief: content/BRIEF.md; the facts every piece may state: content/FACTS.md). They are
-# imported by `./bbox digital-assets content`, which applies the type's blueprint and creates each
+# imported by `./dgo digital-assets content`, which applies the type's blueprint and creates each
 # piece's slot under it (the slot's source names the type). A blueprint therefore declares the TYPE —
 # its hub, its shape and its rules — and never lists the pieces: a new article needs no new image.
 #
@@ -34,7 +34,7 @@
 #   * targets: website + google-search — the bundle the `sites` app serves, and what search shows.
 #
 # TWO DESIGNS MET HERE (the release merge, DGO-969). This file is both the PARENT of the nine type
-# blueprints (content-<type>.yaml, `bbox digital-assets content`, slots `content.<type>.<slug>-<lang>`)
+# blueprints (content-<type>.yaml, `dgo digital-assets content`, slots `content.<type>.<slug>-<lang>`)
 # and the EDITORIAL PLAN (`library:`, blueprints.seed_library, slots `content.<type>.<slug>.<lang>`).
 # The two name the same written piece with two different keys — the content lane picks one (DGO-819).
 
@@ -45,7 +45,7 @@ name: {he: ספריית התוכן, en: Content library}
 summary:
   he: 'כל התוכן של DGO כתוכנית עריכה — מאמרים, מדריכים, פוסטים, חדשות ודוחות. כל פריט הוא משבצת, וכל גוף שנכתב נכנס אליה כטיוטה.'
   en: 'All of DGO''s content as an editorial plan — articles, tutorials, posts, news and reports. Each item is a slot; each written body lands in it as a draft.'
-sources: [DGO-819, DGO-685, DGO-690, DGO-727, ai/context/seo/style-guide.md, apps/digital-assets/content/BRIEF.md,
+sources: [DGO-819, DGO-685, DGO-690, DGO-727, context/dgo/seo/style-guide.md, apps/digital-assets/content/BRIEF.md,
           apps/digital-assets/content/FACTS.md]
 
 slots:

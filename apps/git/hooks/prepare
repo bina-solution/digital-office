@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #: the office's own forge — the admin user and the access token this deployment acts with
 #
-# prepare — git's bring-up bootstrap. Invoked generically by `bbox run` via run_app_hooks; the CLI
+# prepare — git's bring-up bootstrap. Invoked generically by `dgo run` via run_app_hooks; the CLI
 # does not know this app exists.
 #
 # What it produces, and why it must happen BEFORE anything needs it: the local forge is the code

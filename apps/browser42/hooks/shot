@@ -11,7 +11,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 URL="${1:-}"
-[ -n "${URL}" ] || { echo "usage: bbox b42 shot <url> [full]" >&2; exit 2; }
+[ -n "${URL}" ] || { echo "usage: dgo b42 shot <url> [full]" >&2; exit 2; }
 case "${URL}" in http://*|https://*) ;; *) URL="https://${URL}" ;; esac
 FULL=()
 [ "${2:-}" = "full" ] && FULL=(full)

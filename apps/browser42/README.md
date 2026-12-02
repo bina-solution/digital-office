@@ -11,7 +11,7 @@ and use it in the live view. How to use it is in [AGENT.md](AGENT.md); what it i
 |---|---|
 | `browser42-browser` | the one Chromium (cloakserve) on a virtual screen, the live view, and the helpers below |
 | `browser42-mcp` | the Playwright MCP door for agents (`@playwright/mcp`, pinned in `Dockerfile.mcp`) |
-| `browser42-task-runner` | the agent door `:8766` (`bbox b42 task`, other offices): runs `group-manager.py`, one work command at a time |
+| `browser42-task-runner` | the agent door `:8766` (`dgo b42 task`, other offices): runs `group-manager.py`, one work command at a time |
 | `browser42-reaper` | caps and dedupes tabs, decides when the browser sleeps, writes the open tabs down and reopens them |
 | `browser42-task-watchdog` | marks a task nobody drives as stalled and tells the owner; prunes old task records and MCP output |
 | `browser42-caddy` | the app's edge: `/view`, `/websockify`, `/handoff`, `/mcp`, `/v1/*`, each behind the gate |
@@ -38,11 +38,11 @@ when it exits, and every loop starts with `set +e`)
 
 | where | what | removed by |
 |---|---|---|
-| `/profile` (volume `cloakprofile`) | the owner's profile — sign-ins, cookies, saved passwords. The app's declared state (app.json `data`): the office's backup carries it, like every app's | never (`bbox b42 state reset --yes` is the owner's) |
+| `/profile` (volume `cloakprofile`) | the owner's profile — sign-ins, cookies, saved passwords. The app's declared state (app.json `data`): the office's backup carries it, like every app's | never (`dgo b42 state reset --yes` is the owner's) |
 | `data/browser42/profile-snapshot*`, `archive/profile-snapshot-*` | **written by nothing since 2026-11-24** (DGO-2188). Copies of the profile an earlier `start-browser.sh` made every 30 minutes (its §4h says what that cost); whatever an office still holds is left where it is | a person: `cp -a <copy>/. /profile/__default__/` into a stopped browser brings one back; removing them is the owner's |
 | `data/browser42/tasks/<slug>` | a task's record, journal and evidence | the watchdog, 14 days after its last write (`BROWSER42_TASK_KEEP_DAYS`) |
 | `data/browser42/output` | the MCP's console logs and files | the watchdog, after 7 days (`BROWSER42_OUTPUT_KEEP_DAYS`) |
-| `data/browser42/groups`, `handoffs` | a group's manifest; a hand-off's state | `bbox b42 close` / `gc`; the hand-off's end |
+| `data/browser42/groups`, `handoffs` | a group's manifest; a hand-off's state | `dgo b42 close` / `gc`; the hand-off's end |
 | `data/browser42/.activity`, `.sleeping`, `last-tabs.json`, `settings.json` | idle sleep's markers, the open tabs, `sleep after N` | rewritten in place |
 | `/tmp/b42-run-<pid>-*` (runner, browser) | one `group-manager.py` run's temporary files (Playwright's) | the next run, once that process is gone |
 | container logs | every container's stdout/stderr | Docker's rotation, 10 MB × 3 |
@@ -52,13 +52,13 @@ when it exits, and every loop starts with `set +e`)
 `remote-task.py` (the agent door, its local client, a linked office's), `task-watchdog.py`,
 `patch-cloakserve.py`, `browser42-state.sh` (encrypted dump/load of the profile), `extension/` (tab groups and
 the agents' cursors), `browser-*.js` + `viewer/` (the live view's toolbar, clipboard, phone keyboard and
-its "screen down" card), `caddy/Caddyfile`, `hooks/` (the `bbox b42` verbs), `operatives/` (page, shot).
+its "screen down" card), `caddy/Caddyfile`, `hooks/` (the `dgo b42` verbs), `operatives/` (page, shot).
 
 ## The human hand-off (DGO-571)
 
 When the office browser needs a person — a captcha round that three
 clicks did not pass, a sign-in only the owner can do — every escape path carries ONE address instead of
-a generic "open the live view": `bbox b42 handoff <slug>` prints it, the `captcha_attempts_exhausted`
+a generic "open the live view": `dgo b42 handoff <slug>` prints it, the `captcha_attempts_exhausted`
 refusal names it, and the owner gets it in the office's notice centre (`notifications:8977`, source
 `browser42`, one notice per slug and per episode). The address is a console deep link,
 `<console>/a/browser42/handoff/<slug>` (built from `CONSOLE_BASE_URL` + `AUTH_PROTOCOL`, the way a

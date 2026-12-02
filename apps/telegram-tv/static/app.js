@@ -1119,7 +1119,22 @@ function renderLogin(step) {
   $("qr-hint").textContent = s.hint || "";
   showLoginError(s.error || null);
 }
+// A hidden tab cannot be scanned, and the QR step has no end of its own (the server renews the code until a scan or a
+// cancel): hidden, it asks nothing and waits to be shown again (DGO-2229).
+let LOGIN_PARKED = false;
 async function pollLogin() {
+  if (document.hidden) {
+    if (!LOGIN_PARKED) {
+      LOGIN_PARKED = true;
+      document.addEventListener("visibilitychange", function shown() {
+        if (document.hidden) return;
+        document.removeEventListener("visibilitychange", shown);
+        LOGIN_PARKED = false;
+        pollLogin();
+      });
+    }
+    return;
+  }
   const s = await api("api/login/state");
   renderLogin(s);
   if (s.step === "connected") {

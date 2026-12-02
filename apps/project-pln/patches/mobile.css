@@ -1,0 +1,75 @@
+/* office: mobile-fit — Plane on a phone (msg 2179, DGO-2689). Appended to the bundle's globals CSS by
+   patches/mobile-fit.py; see its header for why here and why unlayered. Below 48rem only: Tailwind's `md` —
+   except the first rule, which is Hebrew's at every width. */
+
+/* The detailed empty state (pages, cycles, views…) is written `text-left`: in Hebrew its title and text sat
+   against the left edge, under an illustration on the right. */
+[dir="rtl"] .max-w-\[25rem\].text-left {
+  text-align: right;
+}
+
+@media (width < 48rem) {
+  /* The top bar is three groups none of which may shrink: the workspace switcher, the command search at a
+     fixed 364px, and the buttons (inbox, help, «star us on GitHub», the profile) — about 600px on a 375px
+     phone, so the search ran past the screen's edge and the buttons were off it (his photo, msg 2179).
+     Here the search takes what is left, the switcher may shorten its name, the buttons keep their size. */
+  .z-\[27\].min-h-10 {
+    gap: 0.375rem;
+  }
+  .z-\[27\].min-h-10 > :first-child {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  /* 364px closed, 554px open (Plane's class merge drops the one for the other) */
+  .z-\[27\].min-h-10 > .shrink-0:has(.w-\[364px\], .w-\[554px\]) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .z-\[27\].min-h-10 :is(.w-\[364px\], .w-\[554px\]) {
+    width: 100%;
+    min-width: 0;
+  }
+  /* the results under the open search: 574px centred on it — on a phone, the screen's width less a margin,
+     over the top bar the way it covers it on a computer (the search itself stays on top, z-30 over z-20) */
+  .z-\[27\].min-h-10 .w-\[574px\] {
+    position: fixed;
+    top: 0.25rem;
+    left: 0.5rem;
+    right: 0.5rem;
+    width: auto;
+    translate: none;
+  }
+  .z-\[27\].min-h-10 > .justify-end {
+    flex: 0 0 auto;
+  }
+  /* the keyboard sequence beside each command («I then N»): a phone has no keyboard to press it on */
+  [cmdk-item] :has(> kbd) {
+    display: none;
+  }
+  /* the detailed empty state (pages, cycles…) runs edge to edge on a phone: it gets the page's margin */
+  .max-w-\[25rem\].text-left {
+    padding-inline: 1rem;
+  }
+  /* «Recents» on the home page: the row keeps its «40 minutes ago» and icons at full size and the title got
+     about 36px («…ane»). On a phone the time goes, so the title can be read. */
+  .justify-between.truncate.my-auto > a.overflow-hidden > .flex-shrink-0:has(> .text-11.text-placeholder) {
+    display: none;
+  }
+  /* A vertical list never slides sideways (msg 2180, measured by lane-4): the work items list's scroller is
+     `overflow-auto` on both axes, and its virtualised placeholder rows reached 204px past the edge, so a finger
+     dragged the list 237px aside. The scrollers that do scroll sideways (spreadsheet, gantt, chip rows) say so
+     with one of the classes excluded here. */
+  .vertical-scrollbar:not(.horizontal-scrollbar):not(.overflow-scroll):not(.overflow-x-auto):not(.overflow-x-scroll) {
+    overflow-x: hidden;
+  }
+  /* …and the sideways drag the list no longer takes goes to the page's root, where the browser made it «back»:
+     measured, the swipe left Plane for the previous page. Nothing in Plane overscrolls sideways on purpose. */
+  html,
+  body {
+    overscroll-behavior-x: none;
+  }
+  /* upstream's own advert; on a phone it is the one button that costs the search its room */
+  .z-\[27\].min-h-10 a[href^="https://github.com/makeplane"] {
+    display: none;
+  }
+}

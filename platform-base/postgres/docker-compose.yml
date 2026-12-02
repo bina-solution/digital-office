@@ -23,7 +23,7 @@
 services:
   db:
     container_name: supabase-db-${DEPLOYMENT_NAME:-bina-deployment}
-    image: supabase/postgres:15.8.1.085
+    image: supabase/postgres:15.8.1.085@sha256:af083ef64d0408c8f098ee6f5c364a59b26f36fbc0f3a334a62c5c1d57362e9b
     hostname: supabase-db
     restart: unless-stopped
     deploy:
@@ -43,7 +43,7 @@ services:
     # workflow is the ONE creation path (as the postgres role). An initdb copy created the tables
     # as supabase_admin and broke the workflow's idempotent ALTERs ("must be owner of table").
     # the platform database (Drive's index, the business documents, INDOX's schemas): in the DGO folder's
-    # data/postgres/db (DGO-2019; it was the volume supabase_db_data, moved once by `bbox run` with the database
+    # data/postgres/db (DGO-2019; it was the volume supabase_db_data, moved once by `dgo run` with the database
     # stopped). Backed up by hooks/backup's pg_dump, never as files (SKIPVOL)
     - ../../data/postgres/db:/var/lib/postgresql/data:Z
     # pgsodium's ROOT KEY (pgsodium_root.key, under which every vault secret is encrypted) beside the image's own

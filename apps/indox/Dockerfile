@@ -1,7 +1,7 @@
 # =============================================================================
 # Stage 1: Build the incoming-documents webapp (Vite + React + TS + Tailwind).
 # =============================================================================
-FROM node:20-alpine AS webapp-builder
+FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS webapp-builder
 WORKDIR /webapp
 COPY app/webapp/package*.json ./
 RUN npm install --no-audit --no-fund
@@ -11,7 +11,7 @@ RUN npm run build
 # =============================================================================
 # Stage 2: Python runtime
 # =============================================================================
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

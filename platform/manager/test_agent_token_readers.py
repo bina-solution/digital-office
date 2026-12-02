@@ -87,6 +87,23 @@ class Readers(unittest.TestCase):
         self.assertEqual(rc.agent_token_readers(cat, ["b"]), {})                 # b uses its own door
         self.assertEqual(rc.agent_token_readers(cat, ["b", "c"]), {"b-door": ["c"]})
 
+    def test_copies_of_one_app_are_not_an_ambiguity(self):
+        # DGO-2504, measured on the HP: bina-claude-2 (an instance of bina-claude) made `claude-agent` «ambiguous», and
+        # the reader the template names got no token. Copies of ONE app: each copy's door is readable by the named
+        # reader (it asks the vault for one named service); two DIFFERENT apps stay ambiguous (the test above).
+        door = "services:\n  {0}:\n    environment: {{AGENT_TOKEN_FILE: /t}}\n"
+        cat = {"bc": self.app("bc", door.format("bc"), caps=["claude-agent"], readers=["grp"]),
+               "bc-2": self.app("bc-2", door.format("bc-2"), caps=["claude-agent"], readers=["grp"]),
+               "grp": self.app("grp", "services:\n  grp: {}\n  grp-relay: {}\n",
+                               use=[{"capability": "claude-agent", "strength": "wants"}]),
+               "stranger": self.app("stranger", "services:\n  stranger: {}\n", use=[{"capability": "claude-agent"}])}
+        cat["bc-2"]["instance_of"] = "bc"
+        self.assertEqual(rc.agent_token_readers(cat, list(cat)),
+                         {"bc": ["grp", "grp-relay"], "bc-2": ["grp", "grp-relay"]},
+                         "the named reader only — `stranger` uses the door but is not named")
+        del cat["bc-2"]["instance_of"]                                            # two different apps: ambiguous
+        self.assertEqual(rc.agent_token_readers(cat, list(cat)), {})
+
     def test_what_is_not_read(self):
         cat = {"p": self.app("p", "services: [\n", caps=["door"], readers=["u"]),  # PyYAML refuses it
                "q": self.app("q", None, caps=["door2"], readers=["u"]),           # no compose

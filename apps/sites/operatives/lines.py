@@ -4,7 +4,7 @@ uptime over 24 h, how long ago it was checked, and its open findings — and a l
 that checks them is not running.
 
 The sites recipe pipes into it — `curl -sS http://sites:8979/api/overview | python3
-apps/sites/operatives/lines.py`, or the same API through `./bbox remote <office> <alias> …`, whose first
+apps/sites/operatives/lines.py`, or the same API through `./dgo remote <office> <alias> …`, whose first
 line (`HTTP <status>  GET <url>`) it skips and whose office it names. The overview carries times as
 Unix seconds and no "now": the age is worked out here, not left to a model. An answer that is not an
 overview is printed as it came and exits 1, so a sites app that did not answer is never "all up".

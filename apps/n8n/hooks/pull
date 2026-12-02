@@ -30,7 +30,7 @@ STATE_DIR="${N8N_DIR}/.credentials-state"   # git-ignored full-cred cache (survi
 BLUEPRINT="${N8N_DIR}/blueprint.yml"
 C_WF="/home/node/workflows"; C_CRED="/tmp/n8n-pull-cred"
 
-# `bbox n8n <app> pull` (--app <id>): export from the live instance but keep ONLY that app's
+# `dgo n8n <app> pull` (--app <id>): export from the live instance but keep ONLY that app's
 # blueprint changes. The export itself is always instance-wide (n8n has no per-app export), so the
 # scoping is applied after the workflows are routed back to their owners.
 APP_SCOPE=""
@@ -57,7 +57,7 @@ docker ps --format '{{.Names}}' | grep -Fxq "${N8N_CONTAINER}" || { echo "Error:
 LIVE_WF="$(pgq 'select count(*) from workflow_entity;')"; LIVE_WF="${LIVE_WF:-0}"
 if [ "${LIVE_WF}" -eq 0 ] 2>/dev/null && [ "${1:-}" != "--force" ]; then
   echo "[n8n-pull] ⚠ REFUSING to pull: instance has 0 workflows (broken/empty?). Pulling would WIPE the blueprint." >&2
-  echo "[n8n-pull]   Restore the instance first ('bbox n8n push all'), or './bbox n8n pull all --force' to override." >&2
+  echo "[n8n-pull]   Restore the instance first ('dgo n8n push all'), or './dgo n8n pull all --force' to override." >&2
   exit 1
 fi
 mkdir -p "${WF_DIR}" "${CRED_DIR}"
@@ -92,7 +92,7 @@ for _rid in $(awk '!/^[[:space:]]*#/ && NF {print $1}' "${N8N_DIR}/retired-workf
   [ -f "${WF_DIR}/${_rid}.json" ] || continue
   rm -f "${WF_DIR}/${_rid}.json"; _back=$((_back + 1))
 done
-[ "${_back}" -eq 0 ] || log "  ${_back} retired workflow(s) still exist on this instance and were NOT brought back (retired-workflows.txt). 'bbox n8n base unpush --retired' removes them from it."
+[ "${_back}" -eq 0 ] || log "  ${_back} retired workflow(s) still exist on this instance and were NOT brought back (retired-workflows.txt). 'dgo n8n base unpush --retired' removes them from it."
 # ── Route each exported workflow back to the app that OWNS it — BY app:* TAG ─────────────────
 # Ownership signal (owner decision 2026-08-16): every workflow carries an n8n tag of the form
 # `app:<id>` (truncated to tag_entity's varchar(24): `('app:'+id)[:24]` — that cap is why
@@ -162,7 +162,7 @@ for _bp in "${REPO_ROOT}"/apps/*/blueprint/n8n; do
     [ -f "${_bp}/${_b%.json}.workflow.ts" ] && _owned=1
     if [ -n "${_owned}" ] && [ -f "${WF_DIR}/${_b}" ]; then
       mv -f "${WF_DIR}/${_b}" "${_bp}/${_b}"; _fell=$((_fell + 1))
-      log "  WARNING: '${_b}' has NO app:* tag — routed by legacy dir membership: the file already exists in ${_bp#"${REPO_ROOT}/"}. Tag it in n8n, or run './bbox n8n tags seed' when a blueprint file already declares its home."
+      log "  WARNING: '${_b}' has NO app:* tag — routed by legacy dir membership: the file already exists in ${_bp#"${REPO_ROOT}/"}. Tag it in n8n, or run './dgo n8n tags seed' when a blueprint file already declares its home."
     fi
   done
 done
@@ -172,7 +172,7 @@ log "Routed ${_routed} workflow(s) by app:* tag${_fell:+ + ${_fell} by legacy di
 # `git status` (measured 2026-10-13: 48 of this office's 82 workflows). Naming the count is the whole
 # point — the fix is a tag in n8n, and there is no seeding tool that does it for you.
 _homeless=$(( $(printf '%s' "${_untagged}" | wc -w) - ${_fell:-0} ))
-[ "${_homeless}" -gt 0 ] && log "  ${_homeless} workflow(s) with NO owner (no app:* tag, no blueprint file) stayed in the CENTRAL blueprint — tag each in n8n (app:<app id>) so routing is declarative ('./bbox n8n tags' says who has an owner and who has none)."
+[ "${_homeless}" -gt 0 ] && log "  ${_homeless} workflow(s) with NO owner (no app:* tag, no blueprint file) stayed in the CENTRAL blueprint — tag each in n8n (app:<app id>) so routing is declarative ('./dgo n8n tags' says who has an owner and who has none)."
 # Scoped pull: keep only the requested app's blueprint changes, restore every other owner's dir.
 if [ -n "${APP_SCOPE}" ]; then
   # tr -d CR: python on Windows prints CRLF; a trailing CR breaks every path comparison/glob.
@@ -225,7 +225,9 @@ ACTIVE_COUNT=$(printf '%s' "${ACTIVE_NAMES}" | grep -c . || true); ACTIVE_COUNT=
 
 # Community node packages (manifest only — reinstalled on push from these pins via n8n's
 # N8N_REINSTALL_MISSING_PACKAGES). Read from the installed_packages registry table.
-CN_LINES="$(docker exec "${PG_CONTAINER}" sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select \"packageName\"||'\''@'\''||\"installedVersion\" from installed_packages order by \"packageName\";"' 2>/dev/null | grep -viE 'error tracking' | sed '/^$/d' || true)"
+# n8n's role and database from .env, by NAME (no value on a command line): the container may be the platform's sql,
+# whose own POSTGRES_* name another database (lib.sh PG_CONTAINER, DGO-2542); -h 127.0.0.1 is trusted on both
+CN_LINES="$(POSTGRES_USER="$(read_env POSTGRES_USER)" POSTGRES_DB="$(read_env POSTGRES_DB)" docker exec -e POSTGRES_USER -e POSTGRES_DB "${PG_CONTAINER}" sh -c 'psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select \"packageName\"||'\''@'\''||\"installedVersion\" from installed_packages order by \"packageName\";"' 2>/dev/null | grep -viE 'error tracking' | sed '/^$/d' || true)"
 CN_COUNT=$(printf '%s' "${CN_LINES}" | grep -c . || true); CN_COUNT="${CN_COUNT:-0}"
 
 # Key fingerprint
@@ -239,7 +241,7 @@ OVR_PRESERVE="$(sed -n '/^credential_overrides:/,$p' "${BLUEPRINT}" 2>/dev/null 
 
 # 3) Write blueprint.yml (the entry point / manifest pointing to every part)
 {
-  echo "# n8n declarative blueprint — './bbox n8n push all' restores the instance from the files below."
+  echo "# n8n declarative blueprint — './dgo n8n push all' restores the instance from the files below."
   echo "# Fully human-readable. The OWNER account is NOT stored here — it is created from .env (N8N_OWNER_*)."
   echo "schema: n8n-blueprint/v2"
   echo "n8n_version: \"${NVER:-unknown}\""
@@ -282,7 +284,7 @@ else
 fi
 
 # ── 4) RENDER TO CODE — blueprints contain .workflow.ts, never JSON (owner mandate 2026-08-16;
-#      plan: ai/context/n8n-as-code-migration.md). wrap.mjs is the one toolchain entry point: it
+#      plan: context/dgo/n8n-as-code-migration.md). wrap.mjs is the one toolchain entry point: it
 #      re-injects the fields the transformer drops (notes/tags/connections/…, all /*__n8n__*/
 #      marker lines) so compile round-trips deep-equal — proven 81/81 on this estate before the
 #      flip. The exported JSON is an intermediate here and is DELETED once its .ts exists.
@@ -342,9 +344,9 @@ rm -f "${WF_DIR}/.n8n_push_hashes"   # legacy scripts/n8n-push cache — retired
 if [ "${KEPT_ABSENT_N}" -gt 0 ]; then
   log "  KEPT ${KEPT_ABSENT_N} blueprint workflow file(s) THIS INSTANCE DOES NOT HOLD — the blueprint is shared with the other offices, and a pull does not delete their files:"
   for _p in ${KEPT_ABSENT}; do log "    ${_p}"; done
-  log "  To delete one here on purpose (it is gone from every office): './bbox n8n pull all --prune-absent'."
+  log "  To delete one here on purpose (it is gone from every office): './dgo n8n pull all --prune-absent'."
 fi
 
 log "Blueprint written: ${BLUEPRINT}"
 log "  workflows=${WF_COUNT}  credentials=${CRED_COUNT}  active=${ACTIVE_COUNT}  community_nodes=${CN_COUNT}  owner=.env(N8N_OWNER_*)"
-log "Review 'git status' and commit. Restore with './bbox n8n push all'; iterate with './bbox n8n push <app>'."
+log "Review 'git status' and commit. Restore with './dgo n8n push all'; iterate with './dgo n8n push <app>'."

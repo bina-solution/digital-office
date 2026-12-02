@@ -53,7 +53,7 @@
           "type": "http",
           "url": "http://project-pln/api/instances/"
         },
-        "wizard": "nothing to fill in: `./bbox project-pln onboard` creates the login and the key, and stores both here. To use a different owner address or password, set PLANE_OWNER_EMAIL / PLANE_OWNER_PASSWORD in .env BEFORE the first bootstrap."
+        "wizard": "nothing to fill in: `./dgo project-pln onboard` creates the login and the key, and stores both here. To use a different owner address or password, set PLANE_OWNER_EMAIL / PLANE_OWNER_PASSWORD in .env BEFORE the first bootstrap."
       },
       {
         "id": "project-pln-owner",
@@ -71,7 +71,7 @@
           "PLANE_OWNER_EMAIL"
         ],
         "group": "ניהול פרויקטים",
-        "now": "The sign-in this office's Plane is brought up with. The password is seeded from PLANE_OWNER_PASSWORD in .env (scripts/ci-env.sh mints it on a fresh machine; an empty value is minted here on the first boot) and `hooks/onboard` applies it to the owner's account. Plane has no office-written UI, so this row — and not a .env file — is where the owner reads it; editing it here wins over .env, and the next `./bbox run` (or `./bbox project-pln onboard`) makes the account match.",
+        "now": "The sign-in this office's Plane is brought up with. The password is seeded from PLANE_OWNER_PASSWORD in .env (scripts/ci-env.sh mints it on a fresh machine; an empty value is minted here on the first boot) and `hooks/onboard` applies it to the owner's account. Plane has no office-written UI, so this row — and not a .env file — is where the owner reads it; editing it here wins over .env, and the next `./dgo run` (or `./dgo project-pln onboard`) makes the account match.",
         "probe": {
           "type": "http",
           "url": "http://project-pln/api/instances/"

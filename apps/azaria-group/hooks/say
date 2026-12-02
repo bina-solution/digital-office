@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+#: say — post ONE message in the office's group as the BOT, and print its message_id:  ./dgo azaria-group say "<text>"  (`-` reads stdin; --for N replies to msg N)
+# The code is apps/azaria-group/relay/say_group.py (its header is the whole argument, DGO-1339); moved here with the relay
+# (DGO-2504) — `./dgo telegram say-group` is the same verb. The group is the one the office chose (azaria-group's
+# settings), unless the line names one (--chat / --chat-id); .env's TELEGRAM_GROUP only where nothing is chosen.
+#
+# The office's choice is ASKED of the app: its settings live in its own data store (a docker volume — not the DGO
+# folder's data/, which the first version of this hook read and so never found; measured at the HP's cutover,
+# 2026-11-25). Where the group is heard through the office's bot (`group.source: bot`, azg-201) the posted message is
+# also put on the app's stream (--announce): the bot never hears itself, and the desk records an answer from there.
+# Posting needs the vault, announcing needs redis — where they do not resolve (the office's host) the post runs in the
+# relay's own container, which has both (a file to attach is on this side, so it is posted from here as before).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"   # read_env_value, npath, dcx; exports PYTHONIOENCODING=utf-8
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+# Shabbat (context/private/docs/shabbat-protocol.md): from candle lighting to three stars nothing reaches the owner's phone — one
+# report goes out after it. On the protocol's first Shabbat (2026-11-27) the desk's lanes posted through it (msgs
+# 2137–2146, one of them a question): nothing on this path knew the clock. The clock is offline (scripts/shabbat.py).
+# Every caller is an agent session (the lanes' brief, commands.py, desk.py); DGO_SHABBAT_SAY=1 posts anyway.
+if [ "${DGO_SHABBAT_SAY:-}" != "1" ]; then
+  SHABBAT="$(python3 "$(npath "${REPO_ROOT}/scripts/shabbat.py")" --now 2>/dev/null </dev/null)"
+  case "${SHABBAT}" in *'"in_shabbat": true'*)
+    END="$(printf '%s' "${SHABBAT}" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("shabbat_end", ""))' 2>/dev/null)"
+    echo "say: not sent — Shabbat until ${END}: nothing reaches the owner's phone (context/private/docs/shabbat-protocol.md)." >&2
+    echo "say: keep it for the report after Shabbat: ./dgo telegram desk promise <N> \"<what he will be told>\" --hours <to the end>." >&2
+    exit 5 ;;
+  esac
+fi
+TELEGRAM_GROUP="${TELEGRAM_GROUP:-$(read_env_value TELEGRAM_GROUP)}"
+
+# three lines — the chat id («-» for none), the source, the title — as the app keeps them: over the network where its
+# name resolves, else in its own container. A group chosen by its NAME only is handed on as that name (the reader).
+CHOICE_PY='import json, sys
+if len(sys.argv) > 1:                       # in the app container: its own reader of its settings
+    sys.path.insert(0, "/app/server")
+    import server
+    g = server.load_settings()["group"]
+else:                                       # the API answer, on stdin
+    g = json.load(sys.stdin).get("group") or {}
+print(str(g.get("chat_id") or "-"))
+print(g.get("source") or "account")
+print(str(g.get("title") or "").replace("\n", " "))'   # the title exactly: the relay compares it as it is
+# (</dev/null on both: the post's own text may come on this hook's stdin — `… say -` — and `docker exec -i` would hand
+# it to the lookup, which never reads it: the post then had nothing to say — the second reader)
+if getent hosts azaria-group >/dev/null 2>&1; then
+  CHOICE="$(python3 -c 'import urllib.request, sys
+sys.stdout.write(urllib.request.urlopen("http://azaria-group:8080/api/settings", timeout=10).read().decode("utf-8"))' \
+            </dev/null 2>/dev/null | python3 -c "${CHOICE_PY}" 2>/dev/null)"
+else
+  CHOICE="$(dcx exec -T azaria-group python -c "${CHOICE_PY}" here </dev/null 2>/dev/null)"
+fi
+CHAT_ID="$(printf '%s\n' "${CHOICE}" | sed -n 1p)"
+SOURCE="$(printf '%s\n' "${CHOICE}" | sed -n 2p)"
+TITLE="$(printf '%s\n' "${CHOICE}" | sed -n 3p)"
+[ "${CHAT_ID}" = "-" ] && CHAT_ID=""
+[ -z "${CHOICE}" ] && echo "say: azaria-group did not answer which group the office chose (is the app up? \`./dgo azaria-group status\`)" >&2
+
+# the group the office CHOSE wins — its id, else its name; .env's old TELEGRAM_GROUP only where the app has no choice
+# (a bot-only office cannot resolve a title at all: no account app to ask — the second reader)
+case " $* " in
+  *" --chat "*|*" --chat-id "*|*" --chat="*|*" --chat-id="*) ;;
+  *) if [ -n "${CHAT_ID}" ]; then set -- --chat-id "${CHAT_ID}" "$@"
+     elif [ -n "${TITLE}" ]; then set -- --chat "${TITLE}" "$@"; fi ;;
+esac
+[ "${SOURCE}" = "bot" ] && set -- --announce "$@"
+# the vault (and, to announce, redis) by name — where they do not resolve (the office's host: measured 2026-11-25, «the
+# vault did not answer») the post runs in the relay's own container, which has both
+if ! getent hosts connections >/dev/null 2>&1 || { [ "${SOURCE}" = "bot" ] && ! getent hosts redis >/dev/null 2>&1; }; then
+  case " $* " in
+    *" --attach "*|*" --attach="*) ;;
+    *) dcx exec -T -e "TELEGRAM_GROUP=${TELEGRAM_GROUP}" -e "AZARIA_GROUP_CHAT_ID=${CHAT_ID}" \
+         azaria-group-relay python /app/relay/say_group.py "$@"; exit $? ;;     # dcx is a function: no exec
+  esac
+fi
+REDIS_PASSWORD="${REDIS_PASSWORD:-$(read_env_value REDIS_PASSWORD)}" TELEGRAM_GROUP="${TELEGRAM_GROUP}" \
+  AZARIA_GROUP_CHAT_ID="${CHAT_ID}" exec python3 "$(npath "${SCRIPT_DIR}/../relay/say_group.py")" "$@"

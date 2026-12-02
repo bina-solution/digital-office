@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""test_bbox_status_checks.py — `bbox status` never dies on a check it cannot make (DGO-2003).
+"""test_bbox_status_checks.py — `dgo status` never dies on a check it cannot make (DGO-2003).
 
-The status block is read out of bbox itself (`  status)` … the next verb) and run under the file's own
+The status block is read out of dgo itself (`  status)` … the next verb) and run under the file's own
 `set -euo pipefail` with PATH empty and nothing defined, so every command it ACTUALLY runs (lib.sh's probes, docker,
 nft, the plumbing) falls into bash's command_not_found_handle, which logs it and answers as a healthy office. Then
 each logged command is made to fail in turn:
@@ -22,7 +22,7 @@ import subprocess
 import sys
 import tempfile
 
-BBOX = pathlib.Path(__file__).resolve().parent.parent / "bbox"
+BBOX = pathlib.Path(__file__).resolve().parent.parent / "dgo"   # the command's file (bbox is its alias since cli-102)
 MUST_RUN = {"docker", "awk", "foreign_containers", "image_drift", "shared_hosts", "shared_names", "stale_images", "nft",
             "need_docker"}
 
@@ -105,7 +105,7 @@ def main() -> int:
         script = work / "status.sh"
         script.write_text(f"REPO_ROOT={work / 'repo'}\n" + PRE + block())
         if subprocess.run(["bash", "-n", str(script)]).returncode:
-            print("FAIL  the status block read out of bbox does not parse")
+            print("FAIL  the status block read out of dgo does not parse")
             return 1
         rc, out, ran = run(work, script)
         check(rc == 0 and "END-REACHED" in out, "a healthy office: the status reaches its last line, exit 0", out)

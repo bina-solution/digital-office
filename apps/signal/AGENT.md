@@ -1,6 +1,6 @@
 # Operating «סיגנל» (the `signal` app)
 
-Signal Desktop, the official client, inside the office (ai/context/wrapped-official-app.md, DGO-1264): its
+Signal Desktop, the official client, inside the office (context/dgo/wrapped-official-app.md, DGO-1264): its
 screen is the console's tile (Signal Desktop under Selkies, behind the front door), linked to the owner's
 phone. Its database, its key and the link live in the volume `signal_home`. amd64 only: Signal ships no
 arm64 Linux build, so it runs on the HP and vps1, not on the MacBook's engine.
@@ -13,7 +13,7 @@ no API and no flow owed. An agent does not act in Signal.
 ## What you can do from here
 
 ```bash
-./bbox signal status [--json]     # the screen is up, Signal runs under it, and when its build expires
+./dgo signal status [--json]     # the screen is up, Signal runs under it, and when its build expires
 ```
 
 `status` asks the image's own `signal-health` (desktop/health), which is also the container's healthcheck,

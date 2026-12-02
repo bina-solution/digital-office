@@ -1,11 +1,40 @@
 #!/usr/bin/env bash
-#: restore the application database from a `bbox export` archive
+#: restore the application database from a `dgo export` archive
 #
 # restore <indir> <mode>   — invoked by scripts/deployment-archive.py, never by hand.
 #
-# TARGETS A FRESHLY-INITIALISED SUPABASE, not a merge. `public` is restored with --clean, so the
-# target's own copy of each table is dropped first. Restoring onto a supabase that already carries a
-# DIFFERENT deployment's rows is not supported.
+# TWO RESTORES, chosen by DGO_RESTORE_MERGE (unset: the first).
+#
+# 1. THE WHOLE DATABASE, onto a FRESHLY-INITIALISED supabase. `public` is restored with --clean, so the
+#    target's own copy of each table is dropped first. Onto a supabase that already carries a
+#    DIFFERENT deployment's rows it is wrong — that is the merge, below.
+#
+# 2. A MERGE (C21, DGO-2623: INDOX's tables from vps1's supabase into the HP's, whose `public` holds
+#    the HP's own drive index). `dgo import <dir> --app postgres --merge [--tables a,b] [--dry-run]`
+#    sets, for this hook only:
+#      DGO_RESTORE_MERGE=absent         restore what the target LACKS, and nothing else;
+#      DGO_RESTORE_MERGE=plan           the same transactions, rolled back: measured, nothing written;
+#      DGO_RESTORE_MERGE_TABLES=a,s.b   tables on BOTH sides to merge rows into (bare = public.<name>).
+#    The work is ../merge.py (its header has the rules); in short:
+#    - WHAT IT DOES: every table the target lacks comes in whole — definition, rows, sequences,
+#      defaults, constraints, indexes, triggers, policies, grants — with the functions, types and
+#      sequences they need that the target also lacks, and the extension they need (pg_trgm behind
+#      gin_trgm_ops) when this role may create it; a schema the target lacks comes in whole. One
+#      transaction, every restored table's count checked against the archive's before it commits.
+#      A table on BOTH sides is REFUSED, with both row counts — unless it is named: then the
+#      archive's rows whose primary key is absent here are inserted (ON CONFLICT DO NOTHING), one
+#      transaction per table, and the rows already here stay as the target has them.
+#    - WHAT IT NEVER DOES: DROP or --clean; alter, grant on or set the sequence of anything the
+#      target already has; touch a table the target has that is not named; restore `_supabase` (the
+#      analytics database is the target's own).
+#    - ITS FACTS judge only what it brought: a table restored whole is measured as a restore is
+#      (count, content sha); a named table by the archive's rows now present here by key (so the
+#      archive's count is the expected value); `public_tables` never (it counts the target's own);
+#      `tenant_schemas` only when every indox_* schema here came from this merge. A table it did not
+#      bring prints no fact, so the import's diff is of the merged tables alone.
+#    The archiver runs nothing else of the archive in a merge (no binds, volumes, SQL, secrets): a
+#    plain `dgo import --app postgres` would also unpack the source's pgsodium key over the target's
+#    and pg_restore --clean its supabase_functions/net and _supabase.
 #
 # `auth` and `storage` are NOT restored here — they moved to apps/supabase/hooks/restore, which
 # starts the services that own those schemas and waits for their migrations before putting rows
@@ -21,6 +50,16 @@ DB="$(archive_require supabase-db)"
 [ -n "${DB}" ] || { echo "[postgres/restore] no supabase-db container running" >&2; exit 1; }
 U=supabase_admin
 ERR="${BBOX_TMP}/supabase-restore.err"; : > "${ERR}"
+
+MERGE="${DGO_RESTORE_MERGE:-}"
+case "${MERGE}" in
+  ""|absent|plan) ;;
+  *) echo "[postgres/restore] DGO_RESTORE_MERGE=${MERGE}: not a merge this hook knows (absent, plan)" >&2; exit 1 ;;
+esac
+if [ -z "${MERGE}" ] && [ -n "${DGO_RESTORE_MERGE_TABLES:-}" ]; then
+  echo "[postgres/restore] DGO_RESTORE_MERGE_TABLES without DGO_RESTORE_MERGE — refusing a whole-database restore" >&2
+  exit 1
+fi
 
 pr() {  # pr <file> <pg_restore args...>
   local f="$1"; shift
@@ -39,8 +78,23 @@ pr() {  # pr <file> <pg_restore args...>
 # pg_restore's dependency order creates tenant tables before the public views over them). An
 # unfiltered restore is the symmetric operation; a pre-tenancy archive contains only public and
 # still restores byte-identically.
-pr supabase-public.dump -d postgres --clean --if-exists
-pr supabase-_supabase.dump -d "_supabase" --clean --if-exists
+RESULTS=""
+if [ -n "${MERGE}" ]; then
+  [ -f "${IN}/supabase-public.dump" ] || { echo "[postgres/restore] merge: no supabase-public.dump in ${IN}" >&2; exit 1; }
+  RESULTS="${BBOX_TMP}/supabase-merge.$$"; : > "${RESULTS}"
+  python3 -I "$(npath "${SCRIPT_DIR}/../merge.py")" "${DB}" "${U}" "$(npath "${IN}/supabase-public.dump")" "${MERGE}" \
+    "${DGO_RESTORE_MERGE_TABLES:-}" "${RESULTS}"
+  MERGE_RC=$?
+  [ -f "${IN}/supabase-_supabase.dump" ] && echo "[postgres/restore] merge: supabase-_supabase.dump not restored — the analytics database is the target's own"
+  if [ "${MERGE}" = plan ] || [ "${MERGE_RC}" -eq 1 ] || [ ! -s "${RESULTS}" ]; then
+    rm -f "${RESULTS}"
+    [ "${MERGE}" = plan ] && [ "${MERGE_RC}" -eq 0 ] && echo "[postgres/restore] merge plan: nothing written"
+    exit "${MERGE_RC}"
+  fi
+else
+  pr supabase-public.dump -d postgres --clean --if-exists
+  pr supabase-_supabase.dump -d "_supabase" --clean --if-exists
+fi
 
 if [ -s "${ERR}" ]; then
   n="$(grep -c . "${ERR}" || true)"
@@ -54,15 +108,32 @@ if [ -s "${ERR}" ]; then
 fi
 
 q() { docker exec "${DB}" psql -U "${U}" -d postgres -tAc "$1" 2>/dev/null | tr -d '\r' | tr -d ' '; }
+# A merge's facts are of what it brought (the header): `merged <relation>` is how many of the archive's
+# rows of a NAMED table are present here now, `whole <relation>` whether it restored that table whole.
+merged() { awk -v r="$1" '$1 == "MERGED" && $2 == r { print $3 }' "${RESULTS}"; }
+whole() { awk -v r="$1" '$1 == "RESTORED" && $2 == r { f = 1 } END { exit !f }' "${RESULTS}"; }
+count_fact() {  # count_fact <key> <relation>
+  local m
+  if [ -n "${MERGE}" ]; then
+    m="$(merged "$2")"
+    [ -n "${m}" ] && { echo "FACT $1 ${m}"; return 0; }
+    whole "$2" || return 0
+  fi
+  factq "$1" "$(q "select count(*) from $2;")" "$2"
+}
+content_fact() {  # content_fact <key> <relation> <query> — never of a merged table: its rows are both sides'
+  if [ -n "${MERGE}" ]; then whole "$2" || return 0; fi
+  factq "$1" "$(q "$3")" "$2"
+}
 for t in incoming_documents settings sync_ledger sync_cursor sync_pipe_state sync_attempt \
          companies drive_files ocr_cache business_documents chat_messages tag_rules; do
-  factq "${t}" "$(q "select count(*) from public.${t};")" "public.${t}"
+  count_fact "${t}" "public.${t}"
 done
-factq public_tables "$(q "select count(*) from information_schema.tables where table_schema='public';")"
+[ -n "${MERGE}" ] || factq public_tables "$(q "select count(*) from information_schema.tables where table_schema='public';")"
 # On a tenancy estate these two read through public VIEWS (active instance only) — view-level,
 # non-authoritative. The per-schema shas below are the real comparison against backup's FACTs.
-factq documents_sha "$(q "select coalesce(md5(string_agg(\"ID\"::text||coalesce(\"STATUS\",''), '|' order by \"ID\")), 'empty') from public.incoming_documents;")" public.incoming_documents
-factq settings_sha "$(q "select coalesce(md5(string_agg(key||'='||coalesce(value::text,''), '|' order by key, instance)), 'empty') from public.settings;")" public.settings
+content_fact documents_sha public.incoming_documents "select coalesce(md5(string_agg(\"ID\"::text||coalesce(\"STATUS\",''), '|' order by \"ID\")), 'empty') from public.incoming_documents;"
+content_fact settings_sha public.settings "select coalesce(md5(string_agg(key||'='||coalesce(value::text,''), '|' order by key, instance)), 'empty') from public.settings;"
 # Same four invariants as backup's discovery block (fail CLOSED, plain top-level assignment,
 # escaped underscore, same-archive) — measured on the RESTORED instance so the driver's diff
 # compares real tenant tables, not views.
@@ -70,11 +141,17 @@ TENANT_SCHEMAS="$(docker exec "${DB}" psql -U "${U}" -d postgres -tAc \
     "select nspname from pg_namespace where nspname like 'indox\\_%' order by nspname;" \
     | tr -d '\r')" \
   || { echo "[postgres/restore] tenant-schema enumeration FAILED — cannot verify the restored tenants" >&2; exit 1; }
-echo "FACT tenant_schemas $(printf '%s\n' ${TENANT_SCHEMAS} | grep -c . || true)"
+# a merge counts the tenant schemas only when every one here is one it created
+if [ -z "${MERGE}" ] || [ "$(printf '%s\n' ${TENANT_SCHEMAS} | sort)" = \
+     "$(awk '$1 == "SCHEMA" && $2 ~ /^indox_/ { print $2 }' "${RESULTS}" | sort)" ]; then
+  echo "FACT tenant_schemas $(printf '%s\n' ${TENANT_SCHEMAS} | grep -c . || true)"
+fi
 for s in ${TENANT_SCHEMAS}; do
-  factq "${s}_documents" "$(q "select count(*) from ${s}.incoming_documents;")" "${s}.incoming_documents"
-  factq "${s}_documents_sha" "$(q "select coalesce(md5(string_agg(\"ID\"::text||coalesce(\"STATUS\",''), '|' order by \"ID\")), 'empty') from ${s}.incoming_documents;")" "${s}.incoming_documents"
-  factq "${s}_action_log" "$(q "select count(*) from ${s}.indox_action_execution_log;")" "${s}.indox_action_execution_log"
-  factq "${s}_settings" "$(q "select count(*) from ${s}.settings;")" "${s}.settings"
+  count_fact "${s}_documents" "${s}.incoming_documents"
+  content_fact "${s}_documents_sha" "${s}.incoming_documents" "select coalesce(md5(string_agg(\"ID\"::text||coalesce(\"STATUS\",''), '|' order by \"ID\")), 'empty') from ${s}.incoming_documents;"
+  count_fact "${s}_action_log" "${s}.indox_action_execution_log"
+  count_fact "${s}_settings" "${s}.settings"
 done
+[ -z "${RESULTS}" ] || rm -f "${RESULTS}"
+[ "${MERGE_RC:-0}" -eq 0 ] || exit 1      # the absent tables committed, a named one did not (merge.py said which)
 exit 0

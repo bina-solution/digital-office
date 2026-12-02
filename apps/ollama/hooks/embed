@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: embed — the vector of a text, from a local model:  ./bbox ollama embed "<text>" -m <model> [--office <office>] [--json]
+#: embed — the vector of a text, from a local model:  ./dgo ollama embed "<text>" -m <model> [--office <office>] [--json]
 # apps/ollama/llm.py does the asking (POST /api/embed): through this office's front, or a linked office's Ollama with
 # --office. Prints the dimensions and the first values; --json the whole answer. A text of "-" is read from stdin.
 set -uo pipefail

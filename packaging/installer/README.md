@@ -141,11 +141,27 @@ What a refusal cannot fix: a stub trusts its roots for life. A lost root is reti
 other; a *leaked* root means new stubs (a new generation with new roots in `roots.txt`) — which is why
 the roots stay offline, and why a stub that rarely changes is cheap to replace when it must.
 
-## Size — at most 4 MiB per target, a gate
+## Size — at most 5 MiB per target, a gate
 
-`packaging/build-binaries.sh` fails the build when any `dgo-install` exceeds 4,194,304 bytes. Measured
-(go1.22.3, `CGO_ENABLED=0 -trimpath -ldflags "-s -w"`, a release build; a development build is at most
-512 bytes smaller):
+`packaging/build-binaries.sh` fails the build when any `dgo-install` exceeds 5,242,880 bytes (5 MiB).
+
+The budget was 4 MiB while the release was built with go1.22. Go 1.22 and 1.23 get no security fixes any more, and
+`govulncheck` (v1.10.0, 2026-11-25) finds 22 published advisories the stub's own code reaches on go1.22.12, and none
+on go1.27.4 — so the release is built with go1.27.4 (DGO-2520), and on it the same code weighs (development build,
+`CGO_ENABLED=0 -trimpath -ldflags "-s -w"`):
+
+| target | go1.27.4 | of 5 MiB |
+|---|---:|---:|
+| windows/amd64 | 5,130,240 | 97.9 % |
+| darwin/amd64 | 5,047,728 | 96.3 % |
+| linux/amd64 | 4,944,032 | 94.3 % |
+| darwin/arm64 | 4,628,642 | 88.3 % |
+| windows/arm64 | 4,618,752 | 88.1 % |
+| linux/arm64 | 4,587,680 | 87.5 % |
+
+The floor grew with TLS and x509 themselves. What follows is the go1.22 measurement of the work that brought the stub
+under 4 MiB, which still holds — measured (go1.22.3, `CGO_ENABLED=0 -trimpath -ldflags "-s -w"`, a release build; a
+development build is at most 512 bytes smaller):
 
 | target | before (net/http) | after | |
 |---|---:|---:|---:|
@@ -195,7 +211,7 @@ for t in windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux
 done
 ```
 
-## The keys — the owner's ceremony (D1), offline
+## The keys — the office's ceremony (D1), offline
 
 Nothing private is ever in this repository, and no real key exists yet: the roots are the owner's.
 Run the ceremony in a directory OUTSIDE the checkout — paths are taken from where you run it, and the

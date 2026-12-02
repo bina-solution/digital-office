@@ -20,7 +20,7 @@ import (
 // ── language (the office's ONE language variable, DGO-971) ─────────────────────────────────────────
 //
 // reconcile.py's LANGUAGES, state_language(), language_errors() and locale_doc(): `language:` at the top of
-// platform.state.yaml, compiled into .generated/registry/locale.json (ai/context/platform-language.md).
+// platform.state.yaml, compiled into .generated/registry/locale.json (context/dgo/platform-language.md).
 // The same file, byte for byte, and the same refusal, word for word.
 
 // language is one entry of LANGUAGES.

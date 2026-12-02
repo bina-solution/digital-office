@@ -10,7 +10,7 @@ engine. An app-scoped export takes the app's DECLARED paths — the new folder �
 HP's C:) the store, still in its old folder, was left out of the archive without a word: its document signer with it
 (the reader of apitools' move). Held here, with the REAL cmd_export --app on a temp checkout (no docker): the old
 folder is carried while the move is not proven, and not once it is; and an import accepts a bind for the old folder,
-which the next `bbox run` moves, as it accepts a store's old volume.
+which the next `dgo run` moves, as it accepts a store's old volume.
 """
 import argparse
 import importlib.util
@@ -94,7 +94,7 @@ def main():
     check("moved: the new folder is carried", "data/app/storage" in tarred, tarred)
     check("moved: the old folder is not", "apps/app/storage" not in tarred, tarred)
     # an import onto an office that moved: a bind for the old folder (an archive of an office that waited) is accepted —
-    # the next `bbox run` moves it — as a store's old volume is
+    # the next `dgo run` moves it — as a store's old volume is
     A = archiver(repo)
     A.writable_binds = lambda cfg: {"data/app/storage"}
     A.path_owner_map = lambda: ({"data/app/storage": "app"}, {})

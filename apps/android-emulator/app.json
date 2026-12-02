@@ -49,7 +49,7 @@
       "emit_labels": false,
       "module": {
         "group": "פיתוח ואוטומציות",
-        "icon": "monitor",
+        "icon": "phone",
         "embed": true,
         "alias": "android-emulator",
         "id": "android-emulator",

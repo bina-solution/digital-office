@@ -74,7 +74,7 @@ jobs:
       GUEST_ARCH: ${{ inputs.arch || 'arm64' }}   # guest-box.sh's and guest.sh's; every file below is named by it
     steps:
       # its own directory, gone before the checkout below: nothing of it reaches the guest disk
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/dgo-stable'
         with:
           fetch-depth: 1
@@ -90,7 +90,7 @@ jobs:
         run: bash .step-aside/scripts/ci/step-aside --dispatch-too && rm -rf .step-aside
 
       # no token left in .git/config: this checkout is copied, .git and all, into the published guest disk
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           fetch-depth: ${{ (contains(github.event.head_commit.message, '[android-engine-public]') || inputs.public) && '0' || '1' }}
@@ -131,7 +131,7 @@ jobs:
           gh release create "${t}" --draft --prerelease --target "${GITHUB_SHA}" --title "${title}" --notes "${notes}"
           echo "draft ${t} made"
       # the export parses every JavaScript file it changes, and the Dell's runner has no node of its own
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         if: (contains(github.event.head_commit.message, '[android-engine-public]') || inputs.public)
         with:
           node-version: '22'
@@ -188,7 +188,7 @@ jobs:
           # The Dell's memory, measured, decides (it froze at 20:39 on 11-01 with no swap, under a -race test,
           # its office and Ollama — DGO-1122/1123): with no swap the box takes 5 GB and 2 CPUs, with one
           # 6 GB and 3; and it starts only once 8 GB are available, waiting up to an hour for them, as
-          # ops/prejob_waitfree.sh holds a job — the runner's own gate counts no Ollama
+          # apps/ci-runner/prejob.sh holds a job — the runner's own gate counts no Ollama
           if swapon --show --noheadings 2>/dev/null | grep . >/dev/null; then mem=6g cpus=3; else mem=5g cpus=2; fi
           s=$(date +%s)
           while :; do
@@ -204,7 +204,7 @@ jobs:
           # The machine's heat, watched by the job itself: the Dell froze three times at 93–96°C under this
           # build, and a watcher on another machine stops with it (the Mac's, 2026-11-02 15:40, its engine
           # jammed). At 92°C the box drops to one CPU; under 80°C it has its own count again. The CPU
-          # package's temperature, read as ops/prejob_waitfree.sh reads it; no reading, nothing changed.
+          # package's temperature, read as apps/ci-runner/prejob.sh reads it; no reading, nothing changed.
           heat() {
             for z in /sys/class/thermal/thermal_zone*; do
               if [ "$(cat "${z}/type" 2>/dev/null)" = x86_pkg_temp ]; then
@@ -363,7 +363,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 

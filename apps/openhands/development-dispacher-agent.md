@@ -147,7 +147,7 @@ openhands.example.bina-solutions.co.il
 
 ### What This Tells Agents
 
-The `ai/context/deployment-context.txt` file is injected into OpenHands agent tasks as system context when the task involves deployment operations. It provides:
+The `context/dgo/deployment-context.txt` file is injected into OpenHands agent tasks as system context when the task involves deployment operations. It provides:
 
 | Section | What Agents Learn |
 |---------|------------------|
@@ -206,7 +206,7 @@ digital-office/
 ├── traefik/
 │   ├── traefik-dynamic.yaml
 │   └── acme.json                     # Auto-generated SSL certs
-└── ai/context/
+└── context/
     └── deployment-context.txt        # Agent deployment instructions
 ```
 

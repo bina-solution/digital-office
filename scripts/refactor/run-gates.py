@@ -184,6 +184,17 @@ N8N_SET = [
                                 #       moves a checkout carries the never-back guard; dcx asks the
                                 #       machine's ledger before a build or recreate; both are run for
                                 #       real over a temporary repository. Office-free, ~3 s.
+    "screen-poll-lint",         # G124 - FOUND UNWIRED 2026-11-28 (the release check's own harness, run on
+                                #       batch 160's tree): a screen asks its server again only while somebody
+                                #       can see it (DGO-2224). Its default is warn (exit 0), the staged first
+                                #       release; --strict is for when the WARN lines are gone. Office-free.
+    "context-root-lint",        # G126 - the office's context lives in context/ (DGO-2683, the owner: «never use [.claude]
+                                #       again»): .claude/ tracks only Claude Code's own files, nothing sits under an
+                                #       old context root, and no tracked text names one as a path. Office-free.
+    "site-copy-lint",           # G125 - FOUND UNWIRED 2026-11-28, as G124: digital-office.co.il has ONE tracked
+                                #       source (C15, v040-1015). Offline here (one place, no backup or dot-file,
+                                #       no second copy of a page); `--live` against vps1 is the release's «site»
+                                #       row's business, not a push's. Office-free.
 ]
 
 # Gates that REQUIRE A LIVE STACK. They are not in N8N_SET because a stackless lane would fail
@@ -197,7 +208,7 @@ N8N_SET = [
 # `--live` is its home; `unwired_gates()` below is what stops the next one.
 #
 # ...AND A LIST IS NOT A CALLER. For six weeks nothing invoked `--live` either: every gate here
-# counted as wired, and none of them ran unless somebody typed it. `bbox baseline` runs this lane
+# counted as wired, and none of them ran unless somebody typed it. `dgo baseline` runs this lane
 # as `P3 live-gates` since 2026-10-07 — the day two of the five turned out to be looking at
 # nothing where they did run (a ported office, an office without indox).
 LIVE_SET = [
@@ -207,7 +218,7 @@ LIVE_SET = [
                                  #       console router fine, then a bare 404 from authentik at
                                  #       first login because its outpost matches providers by
                                  #       external_host. Live-only: it reads docker labels.
-                                 #       Also asked by `bbox run` at the end of a whole-stack
+                                 #       Also asked by `dgo run` at the end of a whole-stack
                                  #       bring-up (--quiet, said not fatal).
     "declared-db-objects-lint",  # G69 — every object a tracked .sql DECLARES must EXIST after
                                  #       onboard. dashboard-stats-schema.sql declared two tables
@@ -254,6 +265,11 @@ LIVE_SET = [
                                  #       platform's own doors, or has hosts the office's `public:` names.
                                  #       The manifests are what it could serve; the edge is what it does
                                  #       (DGO-1177 stage 2: vps1's 13 open routers, the MacBook's 0).
+    "fresh-office-lint",         # G123 — here with --warn (LIVE_ARGS): the office's .env holds no secret of
+                                 #       the template, and every router its COMPILED routing serves with no
+                                 #       sign-in is in its `public:` (v040-123). It needs an office (its .env and
+                                 #       .generated/), not an engine; run by its number (pre_tag.py --gates, the
+                                 #       release's «closed» row) it fails on what it names, here it names it.
 ]
 
 # What a gate is given in the live lane ON TOP of GATE_ARGS: the same script asked the question
@@ -263,6 +279,7 @@ LIVE_ARGS = {
     "desktop-windows-lint": ["--live"],
     "webhook-auth-lint": ["--live"],
     "public-route-lint": ["--live"],
+    "fresh-office-lint": ["--warn"],     # G116's live lane warns on the same open routers; the release gate does not
 }
 
 # Extra flags a gate needs, mirroring how ci-verify.yml invokes it.
@@ -395,12 +412,9 @@ NOT_A_GATE = {"n8n-layout", "n8n-position-restore",
               # A REPORT, not a gate (its docstring says why): how much of a UI's Hebrew the language
               # runtime can translate. Thousands of strings are not wrapped yet, so a gate would be red on
               # arrival (DGO-971 lands the runtime a slice at a time).
-              "lang-coverage",
-              # A MEASURE, not yet a gate (its docstring says why): every mention of the `bbox` CLI by shape,
-              # with the files it read (DGO-1235, for the rename to `dgo`, DGO-1236). Until the rename starts,
-              # every new brief still writes `./bbox`, so a ratchet would be red for doing the right thing; its
-              # --check against bbox-caller-baseline.json gets a number of its own when the counts start to fall.
-              "bbox-caller-lint"}
+              # bbox-caller-lint sat here as a MEASURE until `./dgo` was the command (batch 169, cli-102); it is
+              # G127 since cli-101 (DGO-2484), a ratchet over bbox-caller-baseline.json run by gates.sh and CI.
+              "lang-coverage"}
 
 
 def gate_number(stem: str) -> str:

@@ -27,8 +27,8 @@ GET|POST /api/customers · /api/items · /api/business     # PATCH|DELETE /api/c
 
 A POST that creates something takes an `Idempotency-Key` header: the same key within 15 minutes returns the
 first answer. The screen is `/a/my-docs/` (`new`, `new/<TYPE>`, `doc/<id>`). Shell, reads only:
-`./bbox my-docs documents|show <id>|events <id>|customers|items|integrity`. One write, a migration:
-`./bbox my-docs import-history <register.csv> --pdfs <folder> [--apply]` (both in «קבצים»; DGO-2042). It keeps
+`./dgo my-docs documents|show <id>|events <id>|customers|items|integrity`. One write, a migration:
+`./dgo my-docs import-history <register.csv> --pdfs <folder> [--apply]` (both in «קבצים»; DGO-2042). It keeps
 another system's documents as they were issued: each PDF is the original, its copy is stamped «העתק», and the
 type's series continues past them (each type's next number follows its last imported one). Without --apply it changes nothing;
 a number already in the ledger is skipped.
@@ -44,7 +44,7 @@ a number already in the ledger is skipped.
 - **An עוסק פטור issues no tax invoice, invoice-receipt or credit note** — the ledger refuses them; its bill
   is «חשבון עסקה» and its proof of payment «קבלה».
 - **`send {to}` e-mails nothing**, and **`/api/sign` sends nothing**: the first records the address, the second
-  makes the link. Delivering either to the customer is the owner's act, with his go-ahead.
+  makes the link. Deliver either to the customer only when the request you work on asks for it, said in a line first.
 - `pay` marks money as received: only from evidence the owner pointed at. Deleting a customer or an item is
   his to ask for.
 
@@ -54,7 +54,7 @@ Proposal (or quote) → issued → «שליחה לחתימה» (esign: the PDF, 
 copy and its certificate in «קבצים») → «המשך: …» converts it into the next draft: an agreement, a payment
 request (only one-time lines: a monthly retainer is billed each month), an invoice → «המשך: קבלה» on payment.
 
-`./bbox my-docs line <data.json>` (DGO-1454, the olive bs101 look) still renders its data files; new client
+`./dgo my-docs line <data.json>` (DGO-1454, the olive bs101 look) still renders its data files; new client
 documents are the ledger's PROPOSAL and SERVICE_AGREEMENT, in the house style.
 
 ## Traps

@@ -3,7 +3,7 @@
 
     python3 scripts/ui-coverage/pixel-diff.py --sim digital-office/sim/ui-map/desktop \
                                               --live ci-artifacts/ui-map/desktop
-    python3 scripts/ui-coverage/pixel-diff.py --sim .ci-cd/ui-map/screenshots \
+    python3 scripts/ui-coverage/pixel-diff.py --sim apps/ci/ui-map/screenshots \
                                               --live ci-artifacts/screenshots-ui --pair stem
     python3 scripts/ui-coverage/pixel-diff.py --list-pair-maps
 
@@ -27,7 +27,7 @@ WHY IT NEVER TOUCHES A BROWSER
 Everything here operates on ALREADY-RENDERED PNGs. Two reasons, and the second is the load-bearing
 one:
 
-  1. Rendering and comparing are separate concerns. The renderers already exist (`./bbox ui-map`
+  1. Rendering and comparing are separate concerns. The renderers already exist (`./dgo ui-map`
      for live, `digital-office/sim/ui-map.py` for the sim) and both are slow, stateful and need a
      running stack. A comparator that re-renders cannot be run on last week's artifacts, cannot be
      run in a PR that only has the artifact download, and cannot be run at all on a machine where

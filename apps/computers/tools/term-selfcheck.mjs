@@ -57,7 +57,10 @@ let bootError = null;
 process.on('unhandledRejection', (e) => { bootError = e; });
 
 const ctx = vm.createContext({
-  document: { getElementById: el, createElement: () => el('new' + Math.random()), body: el('body') },
+  // visibilityState / addEventListener: term.js pauses its polls while the page is hidden (f4de5982c)
+  document: { getElementById: el, createElement: () => el('new' + Math.random()), body: el('body'),
+              visibilityState: 'visible', hidden: false,
+              addEventListener(type, fn) { (listeners['document:' + type] ||= []).push(fn); } },
   location: { search: '' }, URLSearchParams, fetch: fetchStub, console,
   setTimeout: () => 0, clearTimeout() {}, encodeURIComponent,
   addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },   // the window's own (pagehide, resize)

@@ -14,20 +14,20 @@ by hand. Here that is declared:
 - `bootstrap.yaml` — the starting state (workspace, project, states, labels, first work items);
   `bootstrap.py` applies it through Plane's own ORM, idempotently, writing the rows Plane's own
   sign-up view does.
-- `hooks/onboard` — the driver (`bbox run` calls it; `./bbox project-pln onboard` alone): waits for the
+- `hooks/onboard` — the driver (`dgo run` calls it; `./dgo project-pln onboard` alone): waits for the
   database, seeds the owner, never prints a secret. `hooks/verify` asserts the API answers, the state
-  is in the database, and **the owner can sign in** (`./bbox project-pln verify`; `bbox baseline` P6).
+  is in the database, and **the owner can sign in** (`./dgo project-pln verify`; `dgo baseline` P6).
 
 The login is `PLANE_OWNER_EMAIL` / `PLANE_OWNER_PASSWORD` in `.env`, **and the declared value wins** —
 `onboard` sets it on the owner's account and stores it in the vault as the credential
 `project-pln-owner`, beside the office's own key `project-pln-api-key`. Read either at
 **חיבורים ומפתחות → Plane** (audit-logged); the applier reads those rows back, so an edit there is
 what the next bring-up applies. Hand over with
-`PLANE_OWNER_EMAIL=<his address> PLANE_OWNER_TAKE_OVER=1 ./bbox project-pln onboard`.
+`PLANE_OWNER_EMAIL=<his address> PLANE_OWNER_TAKE_OVER=1 ./dgo project-pln onboard`.
 
 ## What you can do from here
 
-`./bbox project-pln verify` — bootstrapped, not merely healthy. `./scripts/dc exec` takes the SERVICE
+`./dgo project-pln verify` — bootstrapped, not merely healthy. `./scripts/dc exec` takes the SERVICE
 (`project-pln`), not a container's.
 
 ## Traps

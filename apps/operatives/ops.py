@@ -16,7 +16,7 @@ The file is a short YAML front matter and numbered steps:
     reaches_people: false              # true: it sends something a person receives
     check: the command prints "commented on DGO-<n>"
     ---
-    1. ./bbox project-pln tasks comment <ref> "<text>"
+    1. ./dgo project-pln tasks comment <ref> "<text>"
 
 Where an operative can run is computed, never written: here when its app is enabled in this office
 (platform.state.yaml), through a linked office when that office publishes the app
@@ -164,7 +164,7 @@ def where(op: dict, enabled: dict, linked: dict) -> str:
     if app == "operatives" or enabled.get(app):
         return "here"
     via = linked.get(app) or []
-    # `link: false`: its steps work only where the app runs (`bbox b42` drives the LOCAL browser; a linked
+    # `link: false`: its steps work only where the app runs (`dgo b42` drives the LOCAL browser; a linked
     # office that publishes browser42 serves its live view, not its CLI)
     if via and op.get("link") is not False:
         return "via " + ", ".join(f"{office} ({alias})" for office, alias in via)
@@ -462,12 +462,12 @@ def main(argv: list[str]) -> int:
         rows = [op for op in ops if not group or str(op.get("id", "")).startswith(group + ".")]
         for op in sorted(rows, key=lambda o: str(o.get("id"))):
             print(f"{str(op.get('id') or '?'):24} {str(op.get('title') or ''):42} {where(op, enabled, linked)}")
-        print(f"{len(rows)} operative(s)" + (f" ({len(every) - len(ops)} malformed — `bbox ops check`)" if len(every) > len(ops) else ""))
+        print(f"{len(rows)} operative(s)" + (f" ({len(every) - len(ops)} malformed — `dgo ops check`)" if len(every) > len(ops) else ""))
         return 0
     if verb == "show" and len(argv) > 2:
         hit = [op for op in ops if op.get("id") == argv[2]]
         if not hit:
-            print(f"no operative {argv[2]} — `bbox ops list` names them", file=sys.stderr)
+            print(f"no operative {argv[2]} — `dgo ops list` names them", file=sys.stderr)
             return 1
         print(show_text(hit[0], enabled, linked))
         return 0

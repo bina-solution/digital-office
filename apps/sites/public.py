@@ -173,8 +173,8 @@ _domains_cache: dict = {"at": 0.0, "rows": [], "error": ""}
 def domains_list(ttl: int = 120) -> dict:
     """The business's domains, from the `domains` app — the list a public path chooses from.
 
-    A missing domains app is not an error the owner has to fix to edit a site: the answer carries
-    `error` and the UI falls back to free text plus the hosts the site already has.
+    A missing domains app is not an error the office must fix before a site can be edited: the
+    answer carries `error` and the UI falls back to free text plus the hosts the site already has.
     """
     now = time.time()
     if _domains_cache["rows"] and now - _domains_cache["at"] < ttl:

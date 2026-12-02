@@ -3,7 +3,7 @@
 //
 // THE STORE OF RECORD IS CLAUDE CODE'S OWN TRANSCRIPT: one JSONL file per session,
 // <home>/.claude/projects/<project>/<session>.jsonl, appended while the session runs — here the official
-// desktop app's Claude Code sessions (its HOME, /data/desktop), the ones `bbox agent --app bina-claude`
+// desktop app's Claude Code sessions (its HOME, /data/desktop), the ones `dgo agent --app bina-claude`
 // drives and the app's own session records name (.config/Claude/claude-code-sessions). Bina Claude is ONLY
 // that app, with ONE sign-in; there is no terminal. A store may take more homes (`roots`), the tests do.
 // The adapter already reads these files for agent.v1, so this reads them once more as spans and writes

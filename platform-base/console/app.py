@@ -174,7 +174,7 @@ def _admins_path(path, method):
 def _not_for_you(title="האפליקציה הזאת"):
     """The answer to a signed-in person who is not an admin at an admins' door: the card to a page, the sentence as
     JSON to a call. 403, never a hint of what the app holds."""
-    text = "רק מנהלי הלשכה נכנסים לכאן: זה פותח את המחשבים, החיבורים והמפתחות של הלשכה. אם זה נחוץ לך, פנו לבעל הלשכה."
+    text = "רק מנהלי הלשכה נכנסים לכאן: זה פותח את המחשבים והסודות של הלשכה. אם זה נחוץ לך, פנו לבעל הלשכה."
     if "text/html" in (request.headers.get("Accept") or "").lower():
         return Response(_card(title, "למנהלי הלשכה בלבד", f"<p>{text}</p>"), status=403,
                         content_type="text/html; charset=utf-8")
@@ -744,9 +744,23 @@ def conn_generic(sub):
     return _proxy(f"{CONNECTIONS_URL}/api/{sub}")
 
 
+# A PICKUP (DGO-2757, msg 2609): one slot's paste-and-save page and its save — the vault's own (connections app.py
+# «A PICKUP»). Not an admins' door: the token in the path is its whole credential (bound to one row, good once, until it
+# expires) and nothing comes back but the page and «saved». So the hub reaches it through this office's console tile,
+# while the vault itself (/a/connections/, /api/conn/) stays the admins' (DGO-1755). One shape, or no door at all.
+_PICKUP_TOKEN = re.compile(r"[A-Za-z0-9_-]{40,64}")
+
+
+@app.route("/pickup/<tok>", methods=["GET", "POST"])
+def pickup(tok):
+    if not _PICKUP_TOKEN.fullmatch(tok or ""):
+        return jsonify(error="not_found"), 404
+    return _proxy(f"{CONNECTIONS_URL}/pickup/{tok}")
+
+
 # ── platform services (drive/mail) — the connection (account) plane ───────────────
 # A platform service owns its own accounts + ONE active pointer, and exposes
-# /manifest, /readyz, /connections (see ai/context/platform-service-contract.md §2). Each app shows and
+# /manifest, /readyz, /connections (see context/dgo/platform-service-contract.md §2). Each app shows and
 # connects its accounts in its own screen (DGO-1624); the console proxies /readyz and /connections for
 # another app's screen that reads them (INDOX reads mail's) — same-origin, with the shell's SSO already
 # applied. Nothing sensitive rides back: the contract forbids the list endpoint from returning secrets,
@@ -836,6 +850,25 @@ def api_office():
     return jsonify(office=rec.get("office") or {}, installed=bool(rec.get("installed")))
 
 
+SHADE_NOTES = 5
+_NOTE_KEYS = ("id", "source", "level", "title", "body", "link", "last_seen", "created_at")
+
+
+@app.get("/api/shade-notes")
+def api_shade_notes():
+    """The phone's shade (static/app.js paintNotes, msg 2388): the office's newest unread notifications, as the
+    notifications app lists them (the same list its own screen reads), at most five. An office whose notifications
+    app is not running, or not answering, has none to show — `ok: false`, and the shade says so in its words."""
+    try:
+        r = requests.get(LINKS_NOTIFY_URL, params={"unread": "1", "limit": str(SHADE_NOTES)}, timeout=3)
+        rows = r.json().get("notifications") if r.ok else None
+    except (requests.RequestException, ValueError, AttributeError):
+        rows = None
+    if not isinstance(rows, list):
+        return jsonify(ok=False, notes=[])
+    return jsonify(ok=True, notes=[{k: n.get(k) for k in _NOTE_KEYS} for n in rows[:SHADE_NOTES] if isinstance(n, dict)])
+
+
 def _proxy(url):
     fwd = {k: v for k, v in request.headers if k.lower() not in _HOP}
     _drop_unproved_signin(fwd)
@@ -909,7 +942,7 @@ def _app_bases():
 _app_bases()
 
 
-# ── the office's language (DGO-971, ai/context/platform-language.md) ─────────────────────────────
+# ── the office's language (DGO-971, context/dgo/platform-language.md) ─────────────────────────────
 # ONE variable for the whole office: `language:` in platform.state.yaml, compiled by reconcile.py (and its Go
 # twin) into .generated/registry/locale.json. Read here per request, re-read when the file changes, like the
 # bases above: switching a language must not need a restart of the shell. Two readers:
@@ -1661,7 +1694,7 @@ def go(ref):
 
 
 # ── links_check: a link is opened past the sign-in BEFORE anybody is given it (DGO-1433) ────────────────
-# No HTTP route: the builder (`bbox console link`, link_cli.py) calls `links_check` IN this container's own
+# No HTTP route: the builder (`dgo console link`, link_cli.py) calls `links_check` IN this container's own
 # process (`docker exec … python3 -c 'import app; app.links_check(…)'`), so nothing is exposed — not through the
 # edge, not to a caller on the office network, not on a native console's loopback (second reader). The check
 # replays what the edge sends AFTER the sign-in, as the person it names (`user`, required — no identity, no
@@ -1800,7 +1833,7 @@ def links_check(ref, user, query=""):
 
 # ── the ledger: every link a person was given, opened again every 15 minutes (DGO-1433) ─────────────────
 # A link is a record: what was given, to whom, as whom it was opened, when, and every time it was opened again —
-# one line each, appended, never edited (LINKS_DIR, the console's own store: data/console/links). `bbox console link` records a link
+# one line each, appended, never edited (LINKS_DIR, the console's own store: data/console/links). `dgo console link` records a link
 # only after links_check passed; the console opens every link given again every LINKS_RECHECK_SECONDS (gunicorn's
 # one worker starts the loop, gunicorn.conf.py), and a link that STOPPED opening is a notice in the office's
 # notifications, with the sentence why — before the owner meets it; one that came back closes it.

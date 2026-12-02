@@ -16,7 +16,7 @@
  * every window to 30 s of mel frames, so short segments pay the encoder for audio they do not have.)
  *
  * The `send` route is the only one that talks to the harness's own RPC: `session/prompt` is how
- * everything else in this office puts a user message into a conversation (`bbox agent send` does it
+ * everything else in this office puts a user message into a conversation (`dgo agent send` does it
  * through adapter/server.mjs), and the action token it needs never reaches the browser.
  */
 import { randomUUID } from "node:crypto";
@@ -149,7 +149,7 @@ export function apply(ctx) {
   // Why this exists: on a 2-core box the first transcript is tens of seconds away, and the owner's
   // expectation (rightly) is WhatsApp's — press stop, send. So the audio can be delivered
   // immediately: the joined recording is uploaded to the conversation as a real attachment
-  // (`session/uploadFileBinary`, exactly what `bbox agent upload` does) and the message carries
+  // (`session/uploadFileBinary`, exactly what `dgo agent upload` does) and the message carries
   // whatever transcript exists at that moment. The agent can transcribe the file itself if the text
   // is not there yet — it has the skill for it.
   register("/api/voice/send-recording", ["POST"], "buffered", async (request) => {

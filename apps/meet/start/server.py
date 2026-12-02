@@ -135,6 +135,41 @@ _recorder_cache = {"at": 0.0, "ips": set()}
 RECORDER_SECRET = os.environ.get("MEET_RECORDER_WATCH_SECRET", "").strip()
 NOTIFY_URL = os.environ.get("MEET_NOTIFY_URL", "").strip().rstrip("/")
 SPEECH_URL = os.environ.get("MEET_SPEECH_URL", "").strip().rstrip("/")
+# «פגישות»' PROVIDERS (context/dgo/provider-apps.md; DGO-2364): an app of this office named meet-<service> (meet-zoom)
+# that speaks meeting-provider.v1 offers recordings made elsewhere, and the recorder places them (jibri/pull.py →
+# tools/import). They are found by NAME in what the compiler already writes — nothing is registered here.
+PROVIDER_REGISTRY = os.environ.get("MEET_REGISTRY_DIR", "/registry")
+PROVIDER_PREFIX = "meet-"
+_providers_cache = {"at": 0.0, "found": {}}
+
+
+def providers() -> dict:
+    """{provider id: its address} — every app of THIS office named meet-<service> that has a port, from the compiled
+    registry (re-read every minute: enabling an app is a compile, not a restart of this server)."""
+    now = time.time()
+    if now - _providers_cache["at"] < 60:
+        return _providers_cache["found"]
+    found = {}
+    try:
+        with open(os.path.join(PROVIDER_REGISTRY, "office.apps.json"), encoding="utf-8") as f:
+            apps = (json.load(f) or {}).get("apps") or []
+    except (OSError, ValueError, AttributeError):
+        apps = []
+    for entry in apps:
+        if not isinstance(entry, dict):
+            continue
+        app, service = str(entry.get("app") or ""), str(entry.get("service") or "")
+        if app.startswith(PROVIDER_PREFIX) and re.fullmatch(r"[a-z0-9-]{1,40}", app) and str(entry.get("port") or "").isdigit():
+            pid = app[len(PROVIDER_PREFIX):]
+            # An app may give several tiles — meet-zoom gives the provider AND Zoom's own desktop (meet-zoom-desktop,
+            # port 3000). The provider is the entry whose service is the app itself; another never replaces it (Exampleu,
+            # 2026-11-25: the desktop's entry came last and every round asked a desktop that was not running).
+            if pid in found and service != app:
+                continue
+            host = service if re.fullmatch(r"[a-z0-9-]{1,40}", service) else app
+            found[pid] = "http://%s:%s" % (host, entry["port"])
+    _providers_cache.update(at=now, found=found)
+    return found
 
 
 # An office whose Plane is its OWN, with no key in .env (DGO-1649): the key is the office's own, kept in the vault by
@@ -438,13 +473,20 @@ LIVE_LINE = re.compile(r"^\[(\d{1,4}):(\d\d)\]\s*(.*)$")
 
 
 def recorded_seconds(rec: dict):
-    """How long a recording is, as its watchdog measured it (<room>_<time>.capture.json), or None."""
-    try:
-        with open(os.path.join(RECORDINGS, rec["session"], rec["file"][:-4] + ".capture.json"), encoding="utf-8") as f:
-            got = float(json.load(f).get("recorded_seconds") or 0)
-        return got if got > 0 else None
-    except (OSError, ValueError, TypeError, AttributeError):
-        return None
+    """How long a recording is: as its watchdog measured it (<room>_<time>.capture.json), else — a recording made
+    elsewhere and brought in by `dgo meet import`, where no watchdog ran — the duration the import measured
+    (<room>_<time>.import.json `duration`); or None. Without the second, an imported meeting ended at the file's mtime,
+    the moment of the import: msg825 (recorded 2026-11-10, 3 minutes, imported 11-27) showed a 403-hour timeline."""
+    base = os.path.join(RECORDINGS, rec["session"], rec["file"][:-4])
+    for suffix, key in ((".capture.json", "recorded_seconds"), (".import.json", "duration")):
+        try:
+            with open(base + suffix, encoding="utf-8") as f:
+                got = float(json.load(f).get(key) or 0)
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+        if got > 0:
+            return got
+    return None
 
 
 def live_txt_segments(rec: dict) -> list:
@@ -856,7 +898,7 @@ def plane_items(max_age: float = 60.0) -> dict:
 
 # ── the fourth channel: meetings and recordings, on `dgo:flow:meet` (flow.v1, DGO-1402) ──────────
 # Through the office's ONE publisher, platform-base/redis/flowpub.py, mounted read-only at /opt/dgo
-# (../docker-compose.yml) — «כל מקביל» draws it as the row «פגישות», agents hear it (`./bbox meet flow`):
+# (../docker-compose.yml) — «כל מקביל» draws it as the row «פגישות», agents hear it (`./dgo meet flow`):
 # a meeting opened (its room, never who opened it), a recording ready, and each run of the recordings'
 # workflow as ONE bar from the call to its answer. An image run without the mount publishes nothing.
 import sys as _sys
@@ -1723,7 +1765,9 @@ class MachineDoor(Door):
             return self.send(503, b"the recorder's door is shut (MEET_RECORDER_PEERS / MEET_RECORDER_WATCH_SECRET)\n",
                              "text/plain; charset=utf-8")
         if ip not in peer_ips(RECORDER_PEERS, _recorder_cache):
-            peer_ips(RECORDER_PEERS, {"at": 0.0, "ips": set()})     # a recreated recorder: look again
+            # a recreated recorder: look again NOW. (The look used to go into a cache of its own and be thrown away,
+            # so the recorder kept the old answer — 403 — for up to 30 s after every recreate; DGO-2364.)
+            _recorder_cache["at"] = 0.0
             if ip not in peer_ips(RECORDER_PEERS, _recorder_cache):
                 return self.send(403, b"this door answers the recorder's container only (MEET_RECORDER_PEERS)\n",
                                  "text/plain; charset=utf-8")
@@ -1756,7 +1800,78 @@ class MachineDoor(Door):
             model = (query.get("model") or [""])[0].strip() or ("ivrit" if language == "he" else "whisper")
             code, body, ctype = self.transcribe(audio, language, model)
             return self.send(code, body, ctype)
+        if path in ("/api/recorder/provider", "/api/recorder/provider/file"):
+            if not 0 < length <= 65536:
+                return self.send(400, b"a small JSON object\n", "text/plain; charset=utf-8")
+            try:
+                doc = json.loads(self.rfile.read(length))
+            except (ValueError, OSError):
+                doc = None
+            if not isinstance(doc, dict):
+                return self.send(400, b"{op, provider, id}\n", "text/plain; charset=utf-8")
+            return self.provider(doc, path.endswith("/file"))
         return self.send(404, b"not found\n", "text/plain; charset=utf-8")
+
+    def provider(self, doc: dict, stream: bool):
+        """One question of the recorder's puller (jibri/pull.py) to a meeting provider, relayed — the recorder is on
+        meet-net alone and the providers are on the shared network. `list`: which providers this office runs.
+        `outbox`: what one offers. `taken`: «פגישות» holds it. And on …/provider/file: one offered file's bytes,
+        passed through in pieces — nothing is kept here, in memory or on a disk. The answer is the provider's own."""
+        kind = "application/json; charset=utf-8"
+
+        def say(code: int, **j):
+            return self.send(code, json.dumps(j, ensure_ascii=False).encode("utf-8"), kind)
+        found = providers()
+        op = "file" if stream else str(doc.get("op") or "")
+        if op == "list":
+            return say(200, ok=True, state="listed", providers=sorted(found))
+        url = found.get(str(doc.get("provider") or ""))
+        if not url:
+            return say(404, ok=False, state="no-such-provider", detail="this office runs no such meeting provider")
+        rid, name = str(doc.get("id") or ""), str(doc.get("name") or "")
+        if op in ("file", "taken", "refused") and not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", rid):
+            return say(400, ok=False, state="bad-request", detail="id")
+        if op == "file" and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,119}", name):
+            return say(400, ok=False, state="bad-request", detail="name")
+        if op == "outbox":
+            req = urllib.request.Request(url + "/v1/outbox")
+        elif op in ("taken", "refused"):               # what «פגישות» did with an offered recording, told to its provider
+            told = ({"session": str(doc.get("session") or "")[:120], "file": str(doc.get("file") or "")[:200]} if op == "taken"
+                    else {"why": str(doc.get("why") or "")[:300]})
+            req = urllib.request.Request(f"{url}/v1/outbox/{rid}/{op}", data=json.dumps(told).encode("utf-8"), method="POST",
+                                         headers={"Content-Type": "application/json"})
+        elif op == "file":
+            req = urllib.request.Request(f"{url}/v1/outbox/{rid}/file/{name}")
+        else:
+            return say(400, ok=False, state="bad-request", detail="op: list | outbox | taken | refused")
+        try:
+            # a provider that is down holds one thread of this server no longer than this
+            r = urllib.request.urlopen(req, timeout=60 if op == "file" else 20)
+        except urllib.error.HTTPError as e:            # the provider's own «no», as it said it
+            return self.send(e.code, e.read(4096), e.headers.get("Content-Type") or kind)
+        except (OSError, ValueError) as e:
+            return say(502, ok=False, state="provider-unreachable", detail=type(e).__name__)
+        with r:
+            if op != "file":
+                return self.send(200, r.read(1 << 20), r.headers.get("Content-Type") or kind)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            if r.headers.get("Content-Length"):
+                self.send_header("Content-Length", r.headers["Content-Length"])
+            else:
+                self.send_header("Connection", "close")    # no length known: the end of the stream is the end of the file
+                self.close_connection = True
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            while True:
+                chunk = r.read(1 << 18)
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    return None                            # the recorder went away: nothing to finish
+        return None
 
     def notify(self, doc: dict) -> tuple:
         """One notification per recording (source meet-recorder, source_id the session): a warning
@@ -2244,14 +2359,110 @@ def _drive(method: str, path: str, body=None, data=None, headers=None, timeout=1
         return r.status, (json.loads(raw) if raw else {})
 
 
+# What a person put in drive's trash stays there (EXU-149). The live tree alone said «missing» for a file trashed from
+# «פגישות», and the copier put it back within a minute: the five test calls on Exampleu, trashed 28.11 00:55, were back
+# by 00:56. So a path missing from the tree is looked up in the trash too:
+#   · the file, trashed out of its live folder (the trash names a file's folder id);
+#   · a folder on its way, trashed under its parent (the trash names a folder's parent id and when it was trashed) —
+#     but only for a recording that ended BEFORE that: the same room on the same day is the same folder, and a later
+#     meeting there is a new one (it makes the folder again).
+# It comes back by being put back from the trash — or by being deleted from the trash for good: then it is copied again.
+# The meeting's transcript writer asks too (flow_to_drive_once): a room whose folder lies in the trash is not written,
+# which would make the folder again. The trash is read in pages (a long one keeps its oldest), at most once in 50 s and
+# again after every «missing» (a copy follows, and a trash made meanwhile must be seen); a folder's id is asked once
+# per reading.
+_trash_seen = {"at": -1e12, "folders": {}, "files": set(), "ids": {}, "ended": 0.0}
+
+
+def _meeting_folder(r: dict) -> str:
+    """A recording's folder in «קבצים», `/<DRIVE_FOLDER>/<date> · <room>`, noting for the trash when it ended."""
+    _trash_seen["ended"] = float(r.get("mtime") or 0)
+    return f"/{DRIVE_FOLDER}/{r['started'][:10]} · {r['room']}"
+
+
+def _utc_minute(s) -> float:
+    try:
+        return datetime.datetime.strptime(str(s), "%Y-%m-%d %H:%M").replace(tzinfo=datetime.timezone.utc).timestamp()
+    except ValueError:
+        return float("inf")                            # no readable time: taken as trashed now (it stops)
+
+
+def _folder_id(path: str):
+    ids = _trash_seen["ids"]                           # one dict: a reading in the other thread may replace it
+    if path not in ids:
+        try:
+            _, up = _drive("GET", "/api/fs?path=" + quote(path))
+            ids[path] = ((up or {}).get("folder") or {}).get("id")
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            ids[path] = None                           # not in the tree: trashed, or never made
+    return ids[path]
+
+
+def _trash_read() -> None:
+    if time.monotonic() - _trash_seen["at"] <= 50:
+        return
+    folders, files, off = None, set(), 0
+    while True:
+        _, t = _drive("GET", f"/api/files?trash=1&limit=1000&offset={off}")
+        page = (t or {}).get("files") or []
+        files |= {(f.get("folder"), f.get("name")) for f in page}
+        if folders is None:                            # every page names them all; a name trashed twice keeps the
+            folders = {}                               # LATEST time (a second meeting there was trashed again)
+            for f in (t or {}).get("folders") or []:
+                k = (f.get("parent"), f.get("name"))
+                folders[k] = max(folders.get(k, float("-inf")), _utc_minute(f.get("last")))
+        if len(page) < 1000:
+            break
+        off += 1000
+    _trash_seen.update(at=time.monotonic(), folders=folders or {}, files=files, ids={})
+
+
+def _in_trash(path: str) -> bool:
+    _trash_read()
+    parts = path.rstrip("/").split("/")                # ['', 'פגישות', '<date> · <room>', '<file>']
+    pid = _folder_id("/".join(parts[:-1]) or "/")
+    if pid is not None and (pid, parts[-1]) in _trash_seen["files"]:
+        return True
+    for i in range(2, len(parts)):                     # each folder on the way, by its parent's id and its name
+        at = _trash_seen["folders"].get((_folder_id("/".join(parts[:i - 1]) or "/"), parts[i - 1]))
+        if at is not None and at + 60 > _trash_seen["ended"]:
+            return True
+    return False
+
+
 def _in_drive(path: str) -> bool:
+    """Whether «קבצים» holds this path — in its tree, or in its trash, where a person put it (EXU-149): either way the
+    copier leaves it alone."""
     try:
         _drive("GET", "/api/fs?path=" + quote(path))
         return True
     except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return False
-        raise
+        if e.code != 404:
+            raise
+    if _in_trash(path):
+        return True
+    _trash_seen["at"] = -1e12                          # a copy follows: the next file reads the trash afresh
+    return False
+
+
+def _flow_folder_trashed(room: str) -> bool:
+    """This meeting's own folder — `<meeting_date> · <room>`, the one the writer would make — is not in the tree but
+    in the trash, trashed after the meeting's last recording that day ended: its transcript and subtitles are not
+    written there (EXU-149), which would make the folder again against the person's trash. Asked anew each look: a
+    later meeting's copy makes the folder again, and then it is written as before."""
+    if drive_folder(room) is not None:
+        return False
+    _trash_read()
+    top = _folder_id("/" + DRIVE_FOLDER)
+    day = meeting_date(room)
+    at = _trash_seen["folders"].get((top, f"{day} · {room}")) if top is not None else None
+    if at is None:
+        return False
+    ended = max((float(r.get("mtime") or 0) for r in recordings(limit=300)     # finished ones: one being recorded
+                 if r.get("done") and r.get("room") == room and str(r.get("started") or "")[:10] == day), default=0.0)
+    return at + 60 > ended
 
 
 class TooBig(Exception):
@@ -2338,7 +2549,7 @@ def to_drive() -> None:
                     _drive("POST", "/api/fs/mkdir", {"path": "/" + DRIVE_FOLDER, "system": DRIVE_FOLDER})
                     marked = True
                 for r in todo:
-                    folder = f"/{DRIVE_FOLDER}/{r['started'][:10]} · {r['room']}"
+                    folder = _meeting_folder(r)
                     for name, mime in ((r["file"], "video/mp4"), (r["audio"], "audio/ogg")):
                         key = (r["session"], name)
                         if not name or any(time.monotonic() - m.get(key, -1e12) < 86400 for m in (held, too_big)):
@@ -2414,7 +2625,8 @@ def tell_flow_links() -> None:
 #     .meet-flow/items.json     {"<kind>:<id>": {kind, id, state, by, at, fields, plane, added, edited}}
 #     .meet-flow/uploads.json   {name: {name, size, kind, by, at, offset, label, tus}}
 #     <name>                    an upload itself: a file people see in «קבצים», like the recordings beside it
-# The three small files are read whole (kept META_TTL seconds) and written whole; an upload goes to ONE Drive upload
+# The three small files are read whole and written whole: an answer is kept META_TTL seconds, and past that for as long
+# as the drive's change number has not moved (drive_rev); an upload goes to ONE Drive upload
 # session (tus) per file, each piece passed on as it arrives. With MEET_DRIVE_URL empty and MEET_FLOW_DATA set, a
 # folder stands in for Drive (the tests): <MEET_FLOW_DATA>/<room>/{edits.jsonl, items.json, uploads.json, uploads/}.
 # Drive not answering: reads answer empty and say "store": "unavailable"; writes 503 {"error": "no store"}.
@@ -2480,10 +2692,38 @@ class StoreDown(Exception):
 # down_at: when the store last failed a call (for 10 s after it, Drive is not asked again: a list of fifty meetings
 # does not wait fifty times for a Drive that is down); told_at: when a read last met it down (an answer says so)
 _store_state = {"down_at": 0.0, "told_at": 0.0}
-_meta_cache = {}                        # (room, name) → (when, text): Drive's last answer, or this door's last write
-_folders = {"at": 0.0, "names": None}   # the folders in «פגישות», kept a minute
+_meta_cache = {}                        # (room, name) → (when, text, rev): Drive's last answer, or this door's last write
+_folders = {"at": 0.0, "names": None, "rev": None}   # the folders in «פגישות», kept a minute or while rev holds
 _room_folders = {}                      # room → (when, its folder's path)
 _DATED = re.compile(r"^\d{4}-\d\d-\d\d · (.+)$")
+# The drive's change number (GET /api/changes: one value that moves whenever anything this profile holds changes — a
+# write by this door, by «קדימה»'s link_tasks.py in another process, by a person in «קבצים»). A small file Drive
+# answered for is still true while that number has not moved, so past META_TTL it is not asked again. Measured on
+# vps1, 2026-11-24 (DGO-2212): with only the 10 s age, the 120 s look at the meetings re-read every meeting's
+# items.json and edits.jsonl — 1,574 `GET /api/fs/content` an hour, 973 of them for a file that is not there, nobody
+# at work. The number is asked at most every META_TTL seconds; a drive whose engine has none (rev null) keeps the
+# old rule, the age alone. An answer kept on the number is still asked again after META_MAX (a change the number
+# cannot see: an update that commits behind a later one, a listing that is eventually consistent — the second reader).
+META_MAX = 20 * 60.0
+_drive_rev = {"at": 0.0, "rev": None}
+
+
+def drive_rev():
+    """The drive's change number now (kept META_TTL seconds), or None: no number from this engine, or no answer.
+    A failing /api/changes never marks the store down — only this question failed; the reads that follow decide."""
+    now = time.time()
+    if now - _drive_rev["at"] < META_TTL:
+        return _drive_rev["rev"]
+    if now - _store_state["down_at"] < 10:
+        return None
+    _drive_rev["at"] = now                     # threads arriving while it is asked keep the previous (older) number
+    try:
+        got = _drive("GET", "/api/changes", timeout=5)[1]
+        rev = got.get("rev") if isinstance(got, dict) else None
+    except (OSError, ValueError):              # urllib's HTTPError and a refused connection are OSErrors
+        rev = None
+    _drive_rev.update(at=now, rev=None if rev is None else str(rev))
+    return _drive_rev["rev"]
 
 
 def store_kind():
@@ -2576,11 +2816,17 @@ def _drive_json(method: str, path: str, body=None, missing=None, **kw):
 
 
 def drive_folders() -> list:
-    """The names of the folders in «פגישות» (kept a minute)."""
+    """The names of the folders in «פגישות» (kept a minute, and past it while the drive's change number holds)."""
     now = time.time()
-    if _folders["names"] is None or now - _folders["at"] >= 60:
+    rev = drive_rev()                         # asked BEFORE the list: a list is never tagged newer than it is
+    moved = rev is not None and rev != _folders["rev"]
+    if _folders["names"] is None or moved or now - _folders["at"] >= 60:
+        if (_folders["names"] is not None and rev is not None and not moved
+                and now - _folders["at"] < META_MAX):
+            return _folders["names"]
         doc = _drive_json("GET", "/api/fs?path=" + quote("/" + DRIVE_FOLDER), missing={}, timeout=20)
-        _folders.update(at=now, names=[str(f.get("name") or "") for f in (doc.get("folders") or []) if isinstance(f, dict)])
+        _folders.update(at=now, rev=rev,
+                        names=[str(f.get("name") or "") for f in (doc.get("folders") or []) if isinstance(f, dict)])
     return _folders["names"]
 
 
@@ -2620,7 +2866,7 @@ def drive_folder(room: str, create: bool = False):
     elif create:
         path = f"/{DRIVE_FOLDER}/{meeting_date(room)} · {room}"
         _drive_json("POST", "/api/fs/mkdir", {"path": path}, timeout=20)
-        _folders["at"] = 0.0
+        _folders.update(at=0.0, rev=None)      # asked again at once: the change number may not have moved yet
     else:
         return None
     _room_folders[room] = (time.time(), path)
@@ -2629,7 +2875,8 @@ def drive_folder(room: str, create: bool = False):
 
 def meta_text(room: str, name: str, fresh: bool = False):
     """A room's edits.jsonl, items.json or uploads.json as text; None when it has none. Drive's answer is kept
-    META_TTL seconds (fresh: asked again, for a read-modify-write). StoreDown when the store does not answer."""
+    META_TTL seconds, and past that while the drive's change number holds (fresh: asked again, for a
+    read-modify-write). StoreDown when the store does not answer."""
     kind = store_kind()
     if kind == "local":
         if not os.path.isdir(FLOW_DATA):
@@ -2650,6 +2897,11 @@ def meta_text(room: str, name: str, fresh: bool = False):
     hit = _meta_cache.get((room, name))
     if hit and not fresh and time.time() - hit[0] < META_TTL:
         return hit[1]
+    rev = drive_rev()                         # asked BEFORE the file: an answer is never tagged newer than it is
+    if hit and not fresh and rev is not None and rev == hit[2] and time.time() - hit[0] < META_MAX:
+        return hit[1]
+    if hit and rev != hit[2]:
+        _room_folders.pop(room, None)         # the drive moved: the room's folder is looked up again too
     folder, text = drive_folder(room), None
     if folder:
         _drive_guard()
@@ -2661,7 +2913,8 @@ def meta_text(room: str, name: str, fresh: bool = False):
                 raise store_down(f"Drive answered {e.code}") from e
         except (OSError, ValueError) as e:
             raise store_down(f"Drive did not answer: {e}") from e
-    _meta_cache[(room, name)] = (time.time(), text)
+    # no folder yet: kept by age only — a folder made later (to_drive, another process) is found within META_TTL
+    _meta_cache[(room, name)] = (time.time(), text, rev if folder else None)
     return text
 
 
@@ -2691,7 +2944,7 @@ def meta_put(room: str, name: str, text: str) -> None:
                     data=text.encode("utf-8"), headers={"Content-Type": ctype}, timeout=60)
     else:
         raise store_down("this door has no store")
-    _meta_cache[(room, name)] = (time.time(), text)
+    _meta_cache[(room, name)] = (time.time(), text, None)   # its own write: kept META_TTL, then asked once more
 
 
 def meta_dump(doc) -> str:
@@ -4134,6 +4387,8 @@ def flow_to_drive_once(now: float) -> list:
             continue                                            # written, and nobody corrected it since
         if known and now - known[1] < FLOW_DRIVE_GAP:
             continue
+        if store_kind() == "drive" and _flow_folder_trashed(room):
+            continue                                            # the person trashed its folder: not made again
         doc = machine_flow(room)
         if not doc or not doc.get("job"):
             continue                                            # the recogniser has not finished: the next look

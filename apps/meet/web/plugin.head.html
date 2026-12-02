@@ -490,6 +490,11 @@
     .meet-office-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; padding: 4px 0; }
     .meet-office-title { margin: 0; font-weight: 600; opacity: .75; }
     .meet-office-link { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+    /* EXU-128 (3), exu106 [63:10] «אם אתה תרד הכי למטה, אתה תראה את הפגישות שכבר היו»: the office's card — the meetings
+       that were, a new meeting as host — FIRST, under the room's field, above Jitsi's own list of this browser's rooms
+       (measured at 1280: it sat at 687 px of 900, under that list; now at 411). The same order on a phone. */
+    .welcome-card-column { display: flex; flex-direction: column; }
+    .welcome-card-column > .welcome-card--dark { order: -1; margin: 0 0 16px; }
     /* The microphone banner: above everything Jitsi draws, Jitsi's own type, white on a red that
        reads at 6:1, 44-px targets, visible focus, no motion. */
     #meet-mic-banner { --meet-alert: #b3261e; --meet-on-alert: #ffffff; position: fixed; top: 0; left: 0; right: 0; z-index: 2147483000;

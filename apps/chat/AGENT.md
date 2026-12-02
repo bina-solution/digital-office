@@ -37,7 +37,7 @@ POST /api/broadcast {"connection_id": "…", "conversation_ids": […] | "to": "
 The older WhatsApp-bot routes take no key and are still served, because n8n's «whatsapp api»
 workflow calls them. Use the routes above for new work.
 
-From the shell there is one verb, `./bbox chat drop-legacy-chat [--apply]`. It retires seven legacy
+From the shell there is one verb, `./dgo chat drop-legacy-chat [--apply]`. It retires seven legacy
 `chat_*` tables: without `--apply` it is a dry run, and with it the tables are dumped and dropped. It
 is the owner's.
 

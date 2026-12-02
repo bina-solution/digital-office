@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: room <id> — does this machine have room for the app (cpu, memory):  ./bbox app-management room <id>
+#: room <id> — does this machine have room for the app (cpu, memory):  ./dgo app-management room <id>
 # Pipes the app's own CLI (platform-base/app-management/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

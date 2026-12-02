@@ -104,9 +104,10 @@ func renderRegistries(repo, gen string, cat *Catalog, order []string, served []r
 				}
 			}
 			// `tab: true`: the app asks for a place in the console's bar on a phone — declared by the app, never
-			// named by the console (DGO-1800); only a true bool, as reconcile.py's `is True`
-			if get(m, "tab") == true {
-				e.Set("tab", true)
+			// named by the console (DGO-1800); only a true bool, as reconcile.py's `is True`. `tab: "center"`: the
+			// bar's raised middle button, the office's main action (DGO-1892) — carried as written, as reconcile.py
+			if t := get(m, "tab"); t == true || t == "center" {
+				e.Set("tab", t)
 			}
 			// the people the app is waiting for (DGO-1336): the console server's address, as reconcile.py
 			if h, err := handoffsAddress(aid, doc, r); err != nil {

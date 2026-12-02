@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: executions [hours] — n8n executions in the window (default 1 h):  ./bbox any-concurrency executions 6
+#: executions [hours] — n8n executions in the window (default 1 h):  ./dgo any-concurrency executions 6
 # Pipes the app's own CLI (apps/any-concurrency/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

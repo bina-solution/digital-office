@@ -2,13 +2,13 @@
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 
-# pull-app — the RAPID pull verb behind `bbox n8n pull <app> [wfId ...]`.
+# pull-app — the RAPID pull verb behind `dgo n8n pull <app> [wfId ...]`.
 #
 # THE CONTRACT (owner, 2026-08-16 — OSS Platform OS semantics): LIVE IS THE SOURCE OF TRUTH.
 # Humans develop workflows in the n8n UI; agents work only through code. So an agent's loop is
 # ALWAYS: pull the workflow(s) it is about to touch → edit the .workflow.ts → push immediately.
 # This hook is that first step, made cheap: named workflows land in ~seconds; no credentials
-# export, no manifest rewrite, no instance-wide sweep (that is `bbox n8n pull all`).
+# export, no manifest rewrite, no instance-wide sweep (that is `dgo n8n pull all`).
 #
 #   pull-app <app>                whole app: every live workflow tagged app:<app> → code files
 #                                 (stale local .ts whose id no longer lives are DELETED — the
@@ -44,7 +44,7 @@ _rel="$( cd "${REPO_ROOT}" && python3 platform/manager/reconcile.py blueprints -
 DIR="${REPO_ROOT}/${_rel}"; mkdir -p "${DIR}"
 
 _pg() { docker exec -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG_CONTAINER}" \
-        psql -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc "$1" 2>/dev/null | tr -d '\r'; }
+        psql -h 127.0.0.1 -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc "$1" 2>/dev/null | tr -d '\r'; }
 
 # Target set: named ids, or every live workflow carrying this app's tag ((`app:`+id)[:24]).
 TAG="$(printf '%.24s' "app:${APP}")"
@@ -83,7 +83,7 @@ else
         _s="$(_sha "${_chk}/${_id}.json")"
         _c="$(awk -F'\t' -v id="${_id}" '$2==id{print $1}' "${CACHE}")"
         if [ -n "${_c}" ] && [ "${_c}" != "-" ] && [ "${_s}" != "${_c}" ]; then
-          echo "[pull-app] SKIP ${_id} — you have UNPUSHED local edits. Push them ('bbox n8n push ${APP} ${_id}') or pull it BY NAME to discard your copy." >&2
+          echo "[pull-app] SKIP ${_id} — you have UNPUSHED local edits. Push them ('dgo n8n push ${APP} ${_id}') or pull it BY NAME to discard your copy." >&2
           continue
         fi
       fi
@@ -169,4 +169,4 @@ done
 rm -rf "${H_TMP}" "${G_TMP}"
 
 _n="$(printf '%s\n' "${IDS}" | wc -w | tr -d ' ')"
-log "${APP}: ${_n} workflow(s) pulled live → code ($(basename "${_rel}") dir). Edit the .workflow.ts, then 'bbox n8n push ${APP} <wfId>'."
+log "${APP}: ${_n} workflow(s) pulled live → code ($(basename "${_rel}") dir). Edit the .workflow.ts, then 'dgo n8n push ${APP} <wfId>'."

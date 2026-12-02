@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: feed [N] — the group's last N messages, ✓ where the bot answered:  ./dgo azaria-group feed 30
+# Pipes the app's own CLI (apps/azaria-group/cli.py) into its container: no address, no key, no rebuild (DGO-2504).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T azaria-group python - feed "$@" < "$(npath "${REPO_ROOT}")/apps/azaria-group/cli.py"

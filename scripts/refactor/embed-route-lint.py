@@ -85,7 +85,7 @@ ALLOWED = {
                         "What a person sees is pixels of a native app or characters of a TTY; the "
                         "state — which conversation, which project — lives inside that app, which "
                         "has no URL of its own to read or write. Its sessions are addressed through "
-                        "the CLI instead (`./bbox bina-claude sessions|show <id>`)",
+                        "the CLI instead (`./dgo bina-claude sessions|show <id>`)",
     "apps/browser42": "ONE live screen — the office browser's, as pixels (noVNC): which tab, which page is the "
                       "browser's own state, not the viewer's. Its addresses are SERVER paths the app's Caddyfile "
                       "routes, so the tail of a link lands with no router in the page: `/view/` the screen, "
@@ -94,7 +94,7 @@ ALLOWED = {
     "apps/cad": "FreeCAD's own window, streamed as pixels by linuxserver's KasmVNC image (DGO-1076): the "
                 "model being edited lives inside FreeCAD, which has no URL of its own to read or write. "
                 "The parametric families are addressed through cad-api and its CLI instead "
-                "(`./bbox cad families|takeoff|model`)",
+                "(`./dgo cad families|takeoff|model`)",
 }
 
 #: Apps whose SCREEN IS in their URL, in code this office does not own. Their front end is the
@@ -102,7 +102,7 @@ ALLOWED = {
 #: above finds nothing to read — and while the module is `external: true` the console hands the
 #: tail to the app's OWN host and cannot read a cross-origin frame's navigations back
 #: (`watchFrameRoute` returns on `!m.embed`, and reading another origin's `location.pathname`
-#: throws: ai/context/build-your-first-app.md § "the address is the state" names exactly this as
+#: throws: context/dgo/build-your-first-app.md § "the address is the state" names exactly this as
 #: the only case the rule does not cover).
 #:
 #: THE ALLOWANCE IS CONDITIONAL, and that is what keeps this declaration honest: it holds only
@@ -266,7 +266,7 @@ def main() -> int:
               f"screens cannot be linked, opened or sent: {', '.join(alias for alias, _ in bad)}")
         print("      The console mirrors the frame's URL verbatim (`#/m/<id><path>` is `/a/<alias><path>`),\n"
               "      so an app takes part by routing like any web app: read the route from your own URL on\n"
-              "      load, write it back when the screen changes. See ai/context/build-your-first-app.md\n"
+              "      load, write it back when the screen changes. See context/dgo/build-your-first-app.md\n"
               "      § \"the address is the state\". A screen with no state of its own is named in this gate\n"
               "      with its reason, not left silent.")
         return 1

@@ -3,10 +3,10 @@
 
 Adding a mailbox is one line in `postfix-accounts.cf`:
 
-    person80@example.com|{SHA512-CRYPT}$6$…
+    person38@example.com|{SHA512-CRYPT}$6$…
 
 and that is the whole of "a new person in this company gets an address" — no DNS, no certificate,
-no restart, because the company's domain records already exist (ai/context/mail-multi-tenant.md).
+no restart, because the company's domain records already exist (context/private/docs/mail-multi-tenant.md).
 The question this service exists to answer is not *how* to write that line. It is **who** may.
 
 ── why this is a separate container and not four routes in mailapi ───────────────────────────────
@@ -64,7 +64,7 @@ redeploy".
 reads this file into Dovecot's userdb during its start-up (`_create_accounts`), and only once its
 start-up scripts are done does it take the checksum the change detector compares against
 (`_prepare_for_change_detection`). A line written between those two moments is in the baseline and
-not in the userdb, and the detector never sees a change. On a cold `bbox run` mailapi's profile
+not in the userdb, and the detector never sees a change. On a cold `dgo run` mailapi's profile
 bootstrap creates its mailboxes exactly then (measured 2026-10-22: userdb 12:50:27, admin and user2
 written 12:50:28.9 and 12:50:29.2, baseline 12:50:29), so dovecot answered `unknown user` for good
 and mailapi stayed unhealthy until somebody restarted the mail server.

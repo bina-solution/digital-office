@@ -92,8 +92,8 @@ export function buildObsidianBrainPrompt(userCommand) {
 
   var prompt = '[OBSIDIAN BRAIN SKILL — LOADED]\n';
   prompt += 'You have FULL access to the Obsidian Brain vault.\n';
-  prompt += 'The vault on the HOST is at /root/digital-office/ai/obsidian/.\n';
-  prompt += 'In YOUR sandbox, the workspace is at /workspace/project/ so the vault is at /workspace/project/ai/obsidian/.\n';
+  prompt += 'The vault on the HOST is at /root/digital-office/context/private/obsidian/.\n';
+  prompt += 'In YOUR sandbox, the workspace is at /workspace/project/ so the vault is at /workspace/project/context/private/obsidian/.\n';
   prompt += 'This is the AI\'s persistent cross-session memory system.\n\n';
   prompt += '## Vault Quick Reference\n';
   prompt += '| Path | Purpose |\n|------|---------|\n';

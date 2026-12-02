@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #: review <url> approved|rejected <section> "<summary in our own words>" ["<why it matters>"] [--reviewer NAME] [--reason TEXT]
-#:   one story, reviewed: ./bbox newsflow review https://… approved funding "…" "…" --reviewer azaria
+#:   one story, reviewed: ./dgo newsflow review https://… approved funding "…" "…" --reviewer azaria
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [ $# -ge 2 ] || { sed -n 's/^#: \{0,1\}//p' "$0"; exit 2; }

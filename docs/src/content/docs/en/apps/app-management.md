@@ -35,17 +35,17 @@ Read only:
 
 | Command | What it shows |
 |---|---|
-| `./bbox app-management apps` | Every app: what is declared and what runs |
-| `./bbox app-management room <app>` | Whether the computer has the processor and memory for it |
-| `./bbox app-management job <app>` | The progress or result of the latest turn-on or move |
-| `./bbox app-management office` | This office's record |
+| `./dgo app-management apps` | Every app: what is declared and what runs |
+| `./dgo app-management room <app>` | Whether the computer has the processor and memory for it |
+| `./dgo app-management job <app>` | The progress or result of the latest turn-on or move |
+| `./dgo app-management office` | This office's record |
 
-To change: `./bbox apps enable <app>` and `./bbox apps disable <app>`, followed by `./bbox run`. They write the decision and compile. They do not bring up or stop anything by themselves.
+To change: `./dgo apps enable <app>` and `./dgo apps disable <app>`, followed by `./dgo run`. They write the decision and compile. They do not bring up or stop anything by themselves.
 
 ## How to check it works
 
 - The «Apps» tile opens and shows the list.
-- `./bbox app-management apps` returns every app.
+- `./dgo app-management apps` returns every app.
 
 ## Going further
 

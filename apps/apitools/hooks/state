@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what the OCR service holds, one `<name> <value>` per line:  ./bbox apitools state
+#: state — what the OCR service holds, one `<name> <value>` per line:  ./dgo apitools state
 #: In apitools (data/apitools/storage): the files of its store — the OCR cache, the rendered pages, the drawings — and
 #: a fingerprint of its document signer, dev_signer.p12 (`k` + a hash's prefix, never the key; no line before its first
 #: signed document), which must stay the same: a new one splits every document it signs from those before; and

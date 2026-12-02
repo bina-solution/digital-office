@@ -2,7 +2,7 @@
 
 The office's signing: a document goes out as **one link**, the signer signs it in a minute, and the
 signed copy lands in «קבצים». The design, the three engines weighed and the Israeli law:
-`ai/context/research/dgo-1631-esign.md`. This file is how to drive it.
+`context/private/docs/research/dgo-1631-esign.md`. This file is how to drive it.
 
 Vocabulary: an **envelope** is one document + one signer + one link (its own record and audit trail).
 The **token** is the random part of the link (`/s/<token>`). The **signer's page** is the one public
@@ -14,12 +14,12 @@ answer. A deal document reaches here from «מסמכים שלי» («שליחה 
 ## From the server's shell
 
 ```bash
-./bbox esign new "/path/to/הסכם.pdf" --to "ישראל ישראלי" --password "סודה"   # prints the link
-./bbox esign list                       # what went out, and where it stands
-./bbox esign show <id>                  # state, the audit trail, and whether the chain still verifies
-./bbox esign link <id>                  # mint the link again — this ROTATES it (the old one dies)
-./bbox esign cancel <id>                # close the link; the envelope stays, signed or not
-./bbox esign flow                       # the last 10 events of dgo:flow:esign, then live
+./dgo esign new "/path/to/הסכם.pdf" --to "ישראל ישראלי" --password "סודה"   # prints the link
+./dgo esign list                       # what went out, and where it stands
+./dgo esign show <id>                  # state, the audit trail, and whether the chain still verifies
+./dgo esign link <id>                  # mint the link again — this ROTATES it (the old one dies)
+./dgo esign cancel <id>                # close the link; the envelope stays, signed or not
+./dgo esign flow                       # the last 10 events of dgo:flow:esign, then live
 ```
 
 ## From inside the office network (`http://esign:8080`)
@@ -78,7 +78,7 @@ second press is refused (409).
   implement `auth_exclude` on a host it routes. `/s/` is listed there so gate G21 can see the exception;
   a second public prefix would need the same line, and is a decision, not a convenience.
 - A draft envelope's link answers 404 until `/send` (or the CLI's flow, which sends on creation).
-- `./bbox esign new` copies the PDF into the container to post it; the copy is removed afterwards.
+- `./dgo esign new` copies the PDF into the container to post it; the copy is removed afterwards.
 - The signed PDF lives in the store at `<data>/signed/<id>.pdf`; the office's copy is in «קבצים» under
   `/מסמכים/חתימות/<YYYY-MM-DD>/`, which «ארכיון» lists (DGO-2125).
 - **Sending to a person outside the office is the owner's act** — this app produces the link, not the

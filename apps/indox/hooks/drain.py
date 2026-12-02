@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""drain.py — `bbox indox main` and `bbox indox decide`: run the state machine from the shell (DGO-231).
+"""drain.py — `dgo indox main` and `dgo indox decide`: run the state machine from the shell (DGO-231).
 
-    bbox indox main   --instance <id> [--id <ID> …] [--company <COMPANY_ID>] [--status <S>|--changed] [--dry] [--force] [--no-follow]
-    bbox indox decide --instance <id> [the same filters | --sweep]                         (decide only: acts on nothing)
-    bbox indox main   --instance <id> --alive                                  (only list the instance's live drains)
+    dgo indox main   --instance <id> [--id <ID> …] [--company <COMPANY_ID>] [--status <S>|--changed] [--dry] [--force] [--no-follow]
+    dgo indox decide --instance <id> [the same filters | --sweep]                         (decide only: acts on nothing)
+    dgo indox main   --instance <id> --alive                                  (only list the instance's live drains)
 
 The owner (2026-08-10): «implment bbox cli to enable bbox indox main (dose sweep, excepts id, company for selecting
 only some, runs the driver». Both verbs are THIN over INDOX's one drain API — indoxV2BaseDrain01's webhook,
@@ -43,6 +43,8 @@ import urllib.error
 import urllib.request
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import n8n_db  # noqa: E402 — where n8n's database is: its own Postgres, or the platform's sql (DGO-2542)
 BASE = os.environ.get("INDOX_N8N_BASE", "http://localhost:5678")
 INSTANCE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 DONE = ("success", "error", "crashed", "canceled", "unknown")
@@ -73,7 +75,7 @@ def editor_base() -> str:
 def body_for(verb: str, a) -> dict:
     """The drain API's request body for these arguments: one of four modes, decide always dry."""
     if not INSTANCE_RE.match(a.instance or ""):
-        raise SystemExit("indox: --instance <id> is required (the instance's id, as `bbox indox` uses it)")
+        raise SystemExit("indox: --instance <id> is required (the instance's id, as `dgo indox` uses it)")
     if a.status and a.changed:
         raise SystemExit("indox: --status and --changed are two modes; choose one")
     body: dict = {"__instance": a.instance, "dry": verb == "decide" or bool(a.dry)}
@@ -91,14 +93,16 @@ def body_for(verb: str, a) -> dict:
 
 
 def _psql(container: str, user: str, db: str, q: str, run=subprocess.run):
-    return run(["docker", "exec", container, "psql", "-U", user, "-d", db, "-tA", "-F", "|", "-c", q],
+    # 127.0.0.1: trusted on n8n's own Postgres and on the platform's sql alike (scripts/n8n_db.py)
+    return run(["docker", "exec", container, "psql", *n8n_db.HOST, "-U", user, "-d", db, "-tA", "-F", "|", "-c", q],
                capture_output=True, text=True)
 
 
 def n8n_sql(q: str, run=subprocess.run):
-    """One read of n8n's own database. Returns rows (lists of fields), or None when it could not be read.
+    """One read of n8n's database — in its own Postgres, or on a new office in the platform's sql (DGO-2542).
+    Returns rows (lists of fields), or None when it could not be read.
     Rows split on "\\n" only: JSON keeps U+2028 / U+2029 raw, and str.splitlines() would cut a row there."""
-    r = _psql(f"n8n-postgres-{env('DEPLOYMENT_NAME', 'bina-deployment')}", env("POSTGRES_USER", "root"),
+    r = _psql(n8n_db.container(env("DEPLOYMENT_NAME", "bina-deployment"), ROOT), env("POSTGRES_USER", "root"),
               env("POSTGRES_DB", "n8n"), q, run)
     if r.returncode != 0:
         return None
@@ -160,7 +164,7 @@ def start(body: dict, http=_http) -> str:
     code, _h, text = http("/webhook/indox-drain", "POST", body, {"Authorization": "Basic " + auth})
     if code == 0:
         raise SystemExit("indox: n8n did not answer the drain webhook (" + text[:160] + "). Whether a drain started is "
-                         "UNKNOWN — look before retrying: `bbox indox main --instance <id> --alive` lists this "
+                         "UNKNOWN — look before retrying: `dgo indox main --instance <id> --alive` lists this "
                          "instance's live drains and starts nothing")
     try:
         got = json.loads(text)
@@ -297,7 +301,7 @@ def verdict(eid: str, run=subprocess.run, sleep=time.sleep):
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="bbox indox main|decide")
+    ap = argparse.ArgumentParser(prog="dgo indox main|decide")
     ap.add_argument("verb", choices=("main", "decide"))
     ap.add_argument("--instance", "-i", default="")
     ap.add_argument("--id", dest="ids", action="append", default=[], help="a document ID (repeatable, or comma-separated)")
@@ -312,7 +316,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     a.ids = [i.strip() for chunk in a.ids for i in chunk.split(",") if i.strip()]
     if not INSTANCE_RE.match(a.instance or ""):
-        raise SystemExit("indox: --instance <id> is required (the instance's id, as `bbox indox` uses it)")
+        raise SystemExit("indox: --instance <id> is required (the instance's id, as `dgo indox` uses it)")
     if a.alive:                                            # a look, nothing more
         alive = alive_drains(a.instance)
         if alive is None:

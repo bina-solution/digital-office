@@ -152,6 +152,10 @@ def test_every_websecure_router_in_the_tree_carries_hsts():
 def _former_office(tmp_path, monkeypatch, env, server=True):
     monkeypatch.setattr(rec, "REPO", tmp_path)
     monkeypatch.setattr(rec, "_envfile_value", lambda var: env.get(var))
+    # former_kept_hosts reads the KEYS off the file: a temp .env that says what `env` says, never this machine's own
+    # (on vps1 that one names drive.staging…, which would leak into every rule below)
+    (tmp_path / ".env").write_text("".join(f"{k}={v}\n" for k, v in env.items()), encoding="utf-8")
+    monkeypatch.setattr(rec, "ENVFILE", tmp_path / ".env")
     (tmp_path / "platform-base/traefik/config").mkdir(parents=True)
     _office(monkeypatch, server)
 
@@ -215,6 +219,39 @@ def test_no_former_name_without_the_answering_app_or_a_server_office(tmp_path, m
     rec.render_https_redirect({}, APP)
     doc = (tmp_path / "platform-base/traefik/config/zz-https.yaml").read_text(encoding="utf-8")
     assert "dgo-former" not in doc
+
+
+def test_a_host_still_declared_at_its_old_name_is_its_own_routers(tmp_path, monkeypatch):
+    """vps1, 2026-11-21: Let's Encrypt's weekly 50 for digital-office.co.il were spent, so drive stayed at
+    drive.staging… — and drive's UI router sits at priority 1, below the fallback's 2, which sent its old host on to a
+    name with no certificate. A `*_BASE_URL` key naming a host under a former name keeps that host out of the https
+    fallback; a `*_URL` or `*_HOST` (it routes nothing by itself — keeping it out would make its 308 a 404, the
+    second reader), an address, an FQDN, a host list and a host elsewhere do not."""
+    _former_office(tmp_path, monkeypatch, {
+        "DEPLOYMENT_DOMAIN": "new.example.com", "DGO_FORMER_DOMAINS": "old.example.net",
+        "DRIVE_BASE_URL": "drive.old.example.net", "CHAT_BASE_URL": "https://Chat.Old.Example.net.:443/x",
+        "DGO_LINK_HOST": "link.old.example.net", "ESIGN_PUBLIC_URL": "https://esign.old.example.net",
+        "MEET_BASE_URL": "meet.new.example.com",
+        "MAIL_FQDN": "mail.old.example.net", "GLITCHTIP_FROM_EMAIL": "noreply@old.example.net",
+        "FORWARD_AUTH_ALLOWED_HOSTS": ".new.example.com,.old.example.net", "OTHER_BASE_URL": "https://x.example.org/",
+        "DUP_BASE_URL": "drive.old.example.net"})
+    assert rec.former_kept_hosts(["old.example.net"]) == ["chat.old.example.net", "drive.old.example.net"]
+    rec.render_https_redirect({}, APP)
+    doc = (tmp_path / "platform-base/traefik/config/zz-https.yaml").read_text(encoding="utf-8")
+    old = "HostRegexp(`^(?:.+\\.)?(?:" + re.escape("old.example.net") + ")$`)"
+    assert ("    dgo-former:\n      rule: " + old + " && !(Host(`chat.old.example.net`) || "
+            "Host(`drive.old.example.net`))\n") in doc
+    assert "    dgo-former-http:\n      rule: " + old + " && PathPrefix(`/`)" in doc, \
+        "port 80 still upgrades every former host where it is — kept ones too"
+
+
+def test_no_kept_host_leaves_the_rule_as_it_was(tmp_path, monkeypatch):
+    _former_office(tmp_path, monkeypatch, {"DEPLOYMENT_DOMAIN": "new.example.com", "DGO_FORMER_DOMAINS": "old.example.net",
+                                           "DRIVE_BASE_URL": "drive.new.example.com"})
+    assert rec.former_kept_hosts(["old.example.net"]) == [] and rec.former_kept_hosts([]) == []
+    rec.render_https_redirect({}, APP)
+    doc = (tmp_path / "platform-base/traefik/config/zz-https.yaml").read_text(encoding="utf-8")
+    assert "    dgo-former:\n      rule: HostRegexp(`^(?:.+\\.)?(?:" + re.escape("old.example.net") + ")$`)\n" in doc
 
 
 def test_an_office_that_never_moved_renders_what_it_did(tmp_path, monkeypatch):

@@ -28,8 +28,8 @@ them): `[{"id": "block", "label": "חסום", "op": "security.ban", "args": {"ip
 with an `<app>.<op>`. Args are at most 512 bytes: an address or an id, never a secret, because every
 agent reads the stream. The app that owns the op executes it. A malformed list is refused (400), never
 trimmed. The body travels cut and scrubbed; a GlitchTip notice is named, never quoted. `/healthz` reports
-the stream's state (`flow`) without judging it. From the shell: `./bbox notifications list|show <id>|unread|stats`
-(reads), and `./bbox notifications verify` (healthy: the database, the GlitchTip poller and its token). The screen is `/a/alerts/`, and a phone subscribes to push from
+the stream's state (`flow`) without judging it. From the shell: `./dgo notifications list|show <id>|unread|stats`
+(reads), and `./dgo notifications verify` (healthy: the database, the GlitchTip poller and its token). The screen is `/a/alerts/`, and a phone subscribes to push from
 it.
 
 ## Rules

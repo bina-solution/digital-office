@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: verified [create] — has the office seen this write succeed once (its own from then on):  ./bbox domain-internic verified create
+#: verified [create] — has the office seen this write succeed once (its own from then on):  ./dgo domain-internic verified create
 # Pipes the app's own CLI (apps/domain-internic/cli.py) into its container, or — on an office that does not
 # run it — into the credential plane's container, at the linked office's door (../where.sh).
 set -uo pipefail

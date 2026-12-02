@@ -6,12 +6,12 @@ description: כל פקודה של bbox, הפקודה של הלשכה, לפי נ�
 ## תקציר
 
 ```bash
-./bbox <פקודה> [ארגומנטים]
-./bbox <אפליקציה> <פועל> [ארגומנטים]
-./bbox help
+./dgo <פקודה> [ארגומנטים]
+./dgo <אפליקציה> <פועל> [ארגומנטים]
+./dgo help
 ```
 
-על Windows: `bbox.cmd` במקום `./bbox`. בלי פקודה, `bbox` מראה את העזרה.
+על Windows: `dgo.cmd` במקום `./dgo`. בלי פקודה, `bbox` מראה את העזרה.
 
 הדגל `--force` מתקבל בכל פקודה, ומדלג על שאלת האישור.
 
@@ -19,99 +19,101 @@ description: כל פקודה של bbox, הפקודה של הלשכה, לפי נ�
 
 | פקודה | מה היא עושה |
 |---|---|
-| `bbox run [svc...]` | מעלה את הלשכה, או רק את השירותים שנכתבו. |
-| `bbox stop` | מוריד את הלשכה. הקונטיינרים יורדים, הנתונים נשמרים. |
-| `bbox reset [--force]` | **מוחק את כל הנתונים.** שואל לפני כן. |
-| `bbox status` | תמונת מצב: קונטיינרים, אוטומציות והרשאות. |
-| `bbox context [app] [--json]` | מה הלשכה, או אפליקציה אחת, היא ועושה עכשיו: התדריך, הפקודות והמצב של כל אפליקציה, נקראים בזמן אמת. |
-| `bbox computers map [--json]` | כל רשת הלשכות כמו שהיא עכשיו: כל לשכה, המחשב שלה, הקישור אליה ומה רץ בה. נקרא בזמן אמת, לא מקובץ במאגר. |
-| `bbox verify [dependencies]` | בדיקת מוכנות. יוצא עם קוד שאינו אפס כשמשהו שבור. |
-| `bbox logs [svc] [-f]` | יומנים של כל השירותים או של אחד. `-f` ממשיך לעקוב. |
-| `bbox update <app…>` | פורס אפליקציה שנבנתה מחדש, מחכה שתהיה תקינה, וחוזר אחורה אם לא. |
-| `bbox follow [--dry-run\|heal\|status\|install]` | הלשכה מעדכנת את עצמה מהענף שב-`DGO_FOLLOW`. |
-| `bbox agent <verb>` | הסוכן של הלשכה מהמסוף. `bbox agent --help` מראה הכול. |
-| `bbox remote [office [alias [path]]]` | האפליקציות של לשכה מקושרת. |
-| `bbox via <office> <bbox args…>` | מריץ פקודת `bbox` על לשכה מקושרת. |
-| `bbox dialable [-Check\|-Undo]` | האם לשכה אחרת יכולה להתקשר ללשכה הזו. |
-| `bbox secrets check` | מפתחות ב-`.env` שריקים או שעדיין יש בהם ערך מתבנית. שמות בלבד. |
-| `bbox secrets plan [KEY…]` | איך מחליפים כל מפתח כזה, ומי קורא אותו. לא כותב דבר. |
-| `bbox rename-address [--dry-run] <old-domain> <new-domain>` | הלשכה עברה לדומיין אחר: הכתובות של האנשים עוברות איתה. |
+| `dgo run [svc...]` | מעלה את הלשכה, או רק את השירותים שנכתבו. |
+| `dgo stop` | מוריד את הלשכה. הקונטיינרים יורדים, הנתונים נשמרים. |
+| `dgo reset [--force]` | **מוחק את כל הנתונים.** שואל לפני כן. |
+| `dgo status` | תמונת מצב: קונטיינרים, אוטומציות והרשאות. |
+| `dgo context [app] [--json]` | מה הלשכה, או אפליקציה אחת, היא ועושה עכשיו: התדריך, הפקודות והמצב של כל אפליקציה, נקראים בזמן אמת. |
+| `dgo computers map [--json]` | כל רשת הלשכות כמו שהיא עכשיו: כל לשכה, המחשב שלה, הקישור אליה ומה רץ בה. נקרא בזמן אמת, לא מקובץ במאגר. |
+| `dgo verify [dependencies]` | בדיקת מוכנות. יוצא עם קוד שאינו אפס כשמשהו שבור. |
+| `dgo logs [svc] [-f]` | יומנים של כל השירותים או של אחד. `-f` ממשיך לעקוב. |
+| `dgo update <app…>` | פורס אפליקציה שנבנתה מחדש, מחכה שתהיה תקינה, וחוזר אחורה אם לא. |
+| `dgo follow [--dry-run\|heal\|status\|install]` | הלשכה מעדכנת את עצמה מהענף שב-`DGO_FOLLOW`. |
+| `dgo agent <verb>` | הסוכן של הלשכה מהמסוף. `dgo agent --help` מראה הכול. |
+| `dgo remote [office [alias [path]]]` | האפליקציות של לשכה מקושרת. |
+| `dgo via <office> <dgo args…>` | מריץ פקודת `bbox` על לשכה מקושרת. |
+| `dgo dialable [-Check\|-Undo]` | האם לשכה אחרת יכולה להתקשר ללשכה הזו. |
+| `dgo secrets check` | מפתחות ב-`.env` שריקים או שעדיין יש בהם ערך מתבנית. שמות בלבד. |
+| `dgo secrets plan [KEY…]` | איך מחליפים כל מפתח כזה, ומי קורא אותו. לא כותב דבר. |
+| `dgo secrets take KEY --from <office> [--move]` | כותב את השורה של מפתח ב-`.env` מהעותק שלשכה מקושרת נתנה ללשכה הזו דרך הקישור. `.env` מגובה קודם. מציג טביעות אצבע בלבד ולא מפעיל דבר מחדש. מפתח הצפנה דורש `--move`. |
+| `dgo secrets retire [--plan] KEY…` | מוחק מ-`.env` את השורות של מפתח מת, רק כשאף דבר לא קורא אותו: לא קובץ compose, לא קוד או סקריפט במאגר, ולא קונטיינר שרץ. מפתח שנקרא נדחה, וקוראיו נמנים בשמם. `.env` מגובה קודם. שמות בלבד. `--plan` לא כותב דבר. |
+| `dgo rename-address [--dry-run] <old-domain> <new-domain>` | הלשכה עברה לדומיין אחר: הכתובות של האנשים עוברות איתה. |
 
 ## העברה למחשב אחר
 
 | פקודה | מה היא עושה |
 |---|---|
-| `bbox export [--mode full\|config] [--quiesce] [--out DIR]` | שומר את כל מה שאין בתיקייה: מסדי נתונים, אוטומציות, מסמכים, משתמשים. ברירת המחדל: `exports/`. |
-| `bbox import [DIR]` | משחזר ארכיון לתוך התיקייה הזו. |
+| `dgo export [--mode full\|config] [--quiesce] [--out DIR]` | שומר את כל מה שאין בתיקייה: מסדי נתונים, אוטומציות, מסמכים, משתמשים. ברירת המחדל: `exports/`. |
+| `dgo import [DIR]` | משחזר ארכיון לתוך התיקייה הזו. |
 
 ## המחשב
 
 | פקודה | מה היא עושה |
 |---|---|
-| `bbox apparmor [status\|validate\|verify\|install\|uninstall]` | בודק את AppArmor של המחשב. `install` דורש `sudo`. |
-| `bbox host-power [status\|install\|uninstall]` | מחשב נייד שמריץ לשכה: לא נרדם, לא מתחמם. `install` דורש `sudo`. |
-| `bbox baseline` | בדיקה מאפס: מוחק, בונה, מעלה ובודק. |
-| `bbox ui-map` | מצלם את כל המסכים לתמונה אחת. |
-| `bbox flow-qa [suite…]` | מריץ כל תהליך ובודק את התוצאה. |
-| `bbox seed` | ממלא נתוני הדגמה, כדי שכל מסך יראה תוכן. |
+| `dgo apparmor [status\|validate\|verify\|install\|uninstall]` | בודק את AppArmor של המחשב. `install` דורש `sudo`. |
+| `dgo host-power [status\|install\|uninstall]` | מחשב נייד שמריץ לשכה: לא נרדם, לא מתחמם. `install` דורש `sudo`. |
+| `dgo baseline` | בדיקה מאפס: מוחק, בונה, מעלה ובודק. |
+| `dgo ui-map` | מצלם את כל המסכים לתמונה אחת. |
+| `dgo flow-qa [suite…]` | מריץ כל תהליך ובודק את התוצאה. |
+| `dgo seed` | ממלא נתוני הדגמה, כדי שכל מסך יראה תוכן. |
 
 ## אוטומציות (n8n)
 
 | פקודה | מה היא עושה |
 |---|---|
-| `bbox n8n pull <app> [wfId ...]` | מהמערכת החיה לקוד. |
-| `bbox n8n push <app> <wfId ...>` | מהקוד למערכת החיה. |
-| `bbox n8n status` | מה השתנה, מה פורסם, אילו הרשאות. |
-| `bbox n8n test <app> <wfId>` | מפעיל ומחזיר תוצאה. |
-| `bbox n8n verify` | בודק את ההרשאות ומחזיר קישורים לחיבור מחדש. |
+| `dgo n8n pull <app> [wfId ...]` | מהמערכת החיה לקוד. |
+| `dgo n8n push <app> <wfId ...>` | מהקוד למערכת החיה. |
+| `dgo n8n status` | מה השתנה, מה פורסם, אילו הרשאות. |
+| `dgo n8n test <app> <wfId>` | מפעיל ומחזיר תוצאה. |
+| `dgo n8n verify` | בודק את ההרשאות ומחזיר קישורים לחיבור מחדש. |
 
-`bbox help` מראה את כל הפקודות של n8n.
+`dgo help` מראה את כל הפקודות של n8n.
 
 ## אפליקציות וקטלוג
 
 | פקודה | מה היא עושה |
 |---|---|
-| `bbox apps list\|validate` | התוכנית של הלשכה; בדיקת ההצהרות. |
-| `bbox apps enable\|disable <app>…` | מדליק או מכבה. הנתונים נשמרים תמיד. |
-| `bbox catalog keygen` | יוצר מפתח חתימה ללשכה. |
-| `bbox catalog build` | בונה קטלוג חתום מ-`apps/`. |
-| `bbox catalog verify [ref]` | בודק את החתימה ואת כל רשומה. |
-| `bbox catalog list [ref]` | הרשומות בקטלוג. |
-| `bbox catalog show <id>` | מה האפליקציה תעשה, לפני ההתקנה. |
-| `bbox catalog trust <key-id> <hex>` | סומך על מפתח של מפרסם. |
-| `bbox app install <ref>` | מתקין לפי מזהה, כתובת או תיקייה. `--dry-run` רק מראה. |
+| `dgo apps list\|validate` | התוכנית של הלשכה; בדיקת ההצהרות. |
+| `dgo apps enable\|disable <app>…` | מדליק או מכבה. הנתונים נשמרים תמיד. |
+| `dgo catalog keygen` | יוצר מפתח חתימה ללשכה. |
+| `dgo catalog build` | בונה קטלוג חתום מ-`apps/`. |
+| `dgo catalog verify [ref]` | בודק את החתימה ואת כל רשומה. |
+| `dgo catalog list [ref]` | הרשומות בקטלוג. |
+| `dgo catalog show <id>` | מה האפליקציה תעשה, לפני ההתקנה. |
+| `dgo catalog trust <key-id> <hex>` | סומך על מפתח של מפרסם. |
+| `dgo app install <ref>` | מתקין לפי מזהה, כתובת או תיקייה. `--dry-run` רק מראה. |
 
 ## התקנה
 
 | פקודה | מה היא עושה |
 |---|---|
-| `bbox install debian` | `git` ו-Docker על Debian או Ubuntu. |
-| `bbox install windows` | הכנת WSL. מריצים דרך `bbox.cmd`, לא דרך Docker Desktop. |
-| `bbox install macos` | המנוע של הלשכה על Mac, בלי הרשאות מנהל. |
-| `bbox engine <verb>` | macOS בלבד: `start`, `stop`, `status`, `shell`, `socket`, `doctor`, `destroy`. |
+| `dgo install debian` | `git` ו-Docker על Debian או Ubuntu. |
+| `dgo install windows` | הכנת WSL. מריצים דרך `dgo.cmd`, לא דרך Docker Desktop. |
+| `dgo install macos` | המנוע של הלשכה על Mac, בלי הרשאות מנהל. |
+| `dgo engine <verb>` | macOS בלבד: `start`, `stop`, `status`, `shell`, `socket`, `doctor`, `destroy`. |
 
 ## הפעלה ראשונה
 
 | פקודה | מה היא עושה |
 |---|---|
-| `bbox onboarding` | בודק דרישות, מעלה, מחכה שהכול תקין, ובודק. בלשכה בלי n8n (וכך לשכה חדשה) הוא מחכה לה כארבע דקות ונגמר ב-«n8n REST not ready yet»: שם בודקים עם `bbox status` ו-`bbox verify`. |
-| `bbox onboarding --auth-state` | רק בודק הרשאות ומחזיר קישורים לחיבור מחדש. |
+| `dgo onboarding` | בודק דרישות, מעלה, מחכה שהכול תקין, ובודק. בלשכה בלי n8n (וכך לשכה חדשה) הוא מחכה לה כארבע דקות ונגמר ב-«n8n REST not ready yet»: שם בודקים עם `dgo status` ו-`dgo verify`. |
+| `dgo onboarding --auth-state` | רק בודק הרשאות ומחזיר קישורים לחיבור מחדש. |
 
 ## הפעלים של כל אפליקציה
 
 ```bash
-./bbox <app> <verb>
+./dgo <app> <verb>
 ```
 
-לכל אפליקציה שיש לה תיקיית `hooks/` יש פעלים משלה. `bbox help` מראה אותם, נבנים מהקבצים עצמם. לחלק מהאפליקציות יש שם קצר ב-`app.json`.
+לכל אפליקציה שיש לה תיקיית `hooks/` יש פעלים משלה. `dgo help` מראה אותם, נבנים מהקבצים עצמם. לחלק מהאפליקציות יש שם קצר ב-`app.json`.
 
 ## דוגמאות
 
 ```bash
-./bbox status
-./bbox logs -f
-./bbox apps enable drive
-./bbox drive find חשבונית
+./dgo status
+./dgo logs -f
+./dgo apps enable drive
+./dgo drive find חשבונית
 ```
 
 ## ראו גם

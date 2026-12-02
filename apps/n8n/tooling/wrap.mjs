@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // wrap.mjs — the ONE entry point to the vendored n8n-as-code toolchain.
-// Plan + rationale: ai/context/n8n-as-code-migration.md. Nothing else in this repo may call
-// n8nac/the transformer directly: every hook, gate and bbox verb goes through here, so the
+// Plan + rationale: context/dgo/n8n-as-code-migration.md. Nothing else in this repo may call
+// n8nac/the transformer directly: every hook, gate and dgo verb goes through here, so the
 // lossless-graft below has no bypass.
 //
 //   node wrap.mjs render  <json file|dir> <out dir>    JSON  -> .workflow.ts   (+ meta inject)
@@ -300,7 +300,7 @@ const listJson = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith(".json") 
 const listTs = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith(".workflow.ts")).sort().map((f) => path.join(dir, f));
 
 // Authoring intelligence passthrough — the toolkit's OFFLINE skills (537 node schemas, docs,
-// guides, template search) surfaced as first-class bbox verbs. `validate` accepts our grafted
+// guides, template search) surfaced as first-class dgo verbs. `validate` accepts our grafted
 // .workflow.ts directly (verified: marker lines tolerated).
 const SKILLS = { validate: "validate", info: "node-info", schema: "node-schema", search: "search", docs: "docs", guides: "guides", list: "list" };
 

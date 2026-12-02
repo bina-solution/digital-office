@@ -33,8 +33,17 @@
      sky    what is in motion, what only informs · a link
      lime   look here — a warning, something waiting
      plum   a person must act — a failure, a removal, the one final action
+   THE BRAND IS THE LOGO'S GREEN, AND OLIVE IS ONE HUE AMONG THE FOUR (the owner, 2026-11-12, group msg 918:
+   «תציע צביעה מחדש לפי הצבעים של הלשכה ולא רק ירוק חייב שזה יהיה בכל מקום»; DGO-1593). The proposal he was sent
+   on 11-17 (msgs 1174-1177) led with «חורש עמוק»: the accent, the side bar and the brand's pattern in the logo's
+   own colours (its tile on the light ground, its mint on the dark one), the dark ground the logo's deep green
+   instead of olive's, and every app in a hue of its own. That is what the accent tokens below say; olive keeps
+   «what is well» and its place among the hues, and every screen that names the accent follows by itself.
    Contrast, measured (WCAG): ink on the ground 13.7 · muted 4.65 · light text on olive 5.51 and on
    plum 9.54 · ink on lime 6.88 · its ink on sky 6.32 · sky-d 4.61 · lime-d 4.70 · violet 5.32 ·
+   the logo's glyph on its tile (the accent's ink) 7.44 · the accent's text step, the tile a shade deeper so a
+   hover or a press still moves: on the ground 8.88, on a card 9.71, on its own tint 7.90 · on the side bar its
+   ink 7.00, its muted 6.15 ·
    on the desk: its ink 6.32 (dark: 13.96), and 11.2 where the sky pales (dark: 5.12). */
 :root,:root[data-theme="light"]{
   color-scheme:light;
@@ -48,13 +57,13 @@
   --sky:#7baae3; --sky-d:#2a6fc4; --sky-soft:#edf3fb; --sky-line:#cddff4; --sky-ink:#13263f;
   --lime:#a9b84c; --lime-d:#69732e; --lime-soft:#f3f5e6; --lime-line:#dee4bb; --lime-ink:#1f2a17;
   --plum:#5b3349; --plum-d:#4a303b; --plum-soft:#e8e2e6; --plum-line:#c1b1ba; --plum-ink:#f3f5f7;
-  --accent:var(--olive); --accent-d:var(--olive-d); --accent-soft:var(--olive-soft); --accent-ink:var(--olive-ink);
+  --accent:var(--mark-tile); --accent-d:#164d3d; --accent-soft:#d3eee2; --accent-line:#c4e9d8; --accent-ink:var(--mark-glyph);
   --blue:var(--sky-d); --amber:var(--lime-d); --red:var(--plum);
   --violet:#7c5c6d;   /* plum, lifted a fifth toward white: someone has to look — nothing has failed */
   --ok:var(--olive); --warn:var(--lime-d); --danger:var(--plum); --info:var(--sky-d);
   --ok-soft:var(--olive-soft); --warn-soft:var(--lime-soft); --danger-soft:var(--plum-soft); --info-soft:var(--sky-soft);
   --red-soft:var(--plum-soft); --amber-soft:var(--lime-soft); --blue-soft:var(--sky-soft); --violet-soft:var(--plum-soft);
-  --side:var(--olive); --side-ink:#f3f5f7; --side-mut:#dce1da; --side-line:#788765;
+  --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
@@ -86,20 +95,22 @@
 [data-office-hue="plum"]   { --office-hue:var(--plum); }
 [data-office-hue="blue"]   { --office-hue:var(--blue); }
 [data-office-hue="violet"] { --office-hue:var(--violet); }
-/* the dark ground is the same four hues on the palette's own ink, and the SAME legend. Olive on that
-   ink is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.14
-   on a card, 4.82 on its own tint) — and the brand, the main action and «it is well» take that step.
+/* the dark ground is the same four hues on the logo's deep green, and the SAME legend. Olive on that
+   ground is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.49
+   on a card, 4.82 on its own tint) — and «it is well» takes that step; the brand and the main action
+   take the logo's mint (8.55 on a card, 5.89 on its own tint, the card on it 8.55). The ground itself,
+   measured: ink 16.42 on it and 14.40 on a card · muted 8.54 and 7.49.
    Lime stays «look here» and the sky «in motion», as on the light ground: were lime the accent here
    (it was, for a day), a warning, a selection and «it is well» were one colour. Each «-d» on its
    own «-soft» there, measured: olive 4.82 · sky 4.62 · lime 4.63 · plum 4.71. */
 @media (prefers-color-scheme:dark){
   :root{ color-scheme:dark;
-         --bg:#141b0f; --surface:#1f2a17; --surface-2:#192213; --ink:#f3f5f7; --muted:#a2a8a2; --line:#414a3b;
+         --bg:#0f1915; --surface:#172620; --surface-2:#13201b; --ink:#f3f5f7; --muted:#a9b6af; --line:#2d4239;
          --olive-d:#a5ba8c; --olive-soft:#384629; --olive-line:#56693f;
          --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
          --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
          --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
-         --accent:var(--olive-d); --accent-ink:var(--surface);
+         --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
          --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
          --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
          --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.3);
@@ -107,12 +118,12 @@
 }
 :root[data-theme="midnight"]{
   color-scheme:dark;
-  --bg:#141b0f; --surface:#1f2a17; --surface-2:#192213; --ink:#f3f5f7; --muted:#a2a8a2; --line:#414a3b;
+  --bg:#0f1915; --surface:#172620; --surface-2:#13201b; --ink:#f3f5f7; --muted:#a9b6af; --line:#2d4239;
   --olive-d:#a5ba8c; --olive-soft:#384629; --olive-line:#56693f;
   --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
   --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
   --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
-  --accent:var(--olive-d); --accent-ink:var(--surface);
+  --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
   --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
   --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
   --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.3);
@@ -160,10 +171,10 @@ body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14p
 /* the tiles, and the pulse beside them while the row has room for both */
 .hudrow{display:flex;gap:12px;align-items:stretch;flex-wrap:wrap}
 /* the tiles, their row and the strip they become in a window are the office's (.pg-kpi in
-   .pg-kpis); what is this screen's: that there are five, a breathing bar while something is
+   .pg-kpis); what is this screen's: that there are six, a breathing bar while something is
    running, and that a tile is never under 116px — at a FIXED 116px «151.9 שע׳» lost its unit to
-   the tile's edge, so the five share one width, the widest number's. */
-.hud{--pg-kpi-cols:5}
+   the tile's edge, so the six share one width, the widest number's. */
+.hud{--pg-kpi-cols:6}
 .hud .stat{min-width:116px}
 .stat[data-state=running]::after{animation:sheen 1.4s infinite}
 @keyframes sheen{0%,100%{opacity:.35}50%{opacity:1}}
@@ -235,6 +246,8 @@ body.tl-full .stage{margin:8px}
   .hudrow{display:block}
   .pulse{display:none}
   .hud .stat{min-width:0}
+  /* the work items' age under their number: beside it, a 92px tile of the window cut it to «207 מ» */
+  .hud .pg-kpi-v .age{display:block;margin-inline-start:0}
   .ctrls{padding:0 12px 8px;gap:6px}
   .ctrls .spacer{display:none}
   .seg{padding:2px}
@@ -248,6 +261,10 @@ body.tl-full .stage{margin:8px}
 /* a phone's width: two rows of filters, not three — the search takes the room beside the time
    window, and the states sit with the sources */
 @media (max-width:430px){
+  /* six tiles in one strip are 57px each at a phone's width, and «שיא» lost its unit: two rows of three,
+     where the age fits beside its number again */
+  .hud{--pg-kpi-cols:3}
+  .hud .pg-kpi-v .age{display:inline;margin-inline-start:3px}
   .seg button{padding:5px 8px}
   #win{order:1} #q{order:2;flex:1 1 110px;max-width:none} #stat{order:3} #sys{order:4}
 }
@@ -518,14 +535,29 @@ const $=s=>document.querySelector(s), DPR=()=>Math.max(1,Math.min(2.5,devicePixe
 const N8N_BG="n8n-bg";
 const HE_SRC={indox:"מסמכים נכנסים",n8n:"אוטומציות","n8n-bg":"אוטומציות - תהליכי רקע",traefik:"רשת",docker:"מכולות",gmail:"דואר",apitools:"מנוע מסמכים",mailapi:"שירות הדואר",drive:"דרייב",webhook:"וובהוק",logspan:"יומן",custom:"מותאם",wa:"ווצאפ",browser42:"דפדפן",bina:"בינה",bina_claude:"קלוד דסקטופ",security:"אבטחה",
   // the `flow` section (every app's event stream, DGO-1402): its rows are APPS, named here as the apps name themselves
-  flow:"זרם האירועים",sites:"אתרים",meet:"פגישות",connections:"חיבורים ומפתחות",notifications:"התראות",
+  flow:"זרם האירועים",sites:"אתרים",meet:"פגישות",connections:"סודות",notifications:"התראות",
   telegram:"טלגרם","domain-internic":"דומיינים",
   // what runs on a machine of the herd, each a row he sees (DGO-1797): an ssh command, a model in memory and its
   // turns, a CI job, the emulator — added last, so no row above changes colour (srcColor reads a key's position)
-  computers:"מחשבים",ollama:"מודלים מקומיים","ci-runner":"מריץ CI","android-emulator":"אמולטור אנדרואיד"};
+  computers:"מחשבים",ollama:"מודלים מקומיים","ci-runner":"מריץ CI","android-emulator":"אמולטור אנדרואיד",
+  // the work items' lane in the owner's word (DGO-1885: «אתרים, פגישות, משימות») — not the vendor's `plane`
+  plane:"משימות",
+  // an app with no screen of its own is not in the compiled registry (office.apps.json), so it is named here
+  documents:"מסמכים"};
+// A flow ROW is an app telling what it did, and some are called by what they tell, in the owner's words: apitools'
+// stream carries its transcriptions (asr/jobs.py, both STT models; DGO-1886), while its lane above is its
+// requests («מנוע מסמכים»); the tasks verb tells work items moving (apps/project-pln/flow_event.py).
+const FLOW_HE={apitools:"תמלול","project-pln":"משימות"};
+// Every other app is called by its OWN name, the one the console shows (GET api/names: the compiled registry,
+// app_names.py), never by its raw id; the words above come first.
+let NAMES={};
+const heName=(id)=>HE_SRC[id]||NAMES[id]||id;
 const FLOW="flow";
-// a row's name: in the flow section a row is an app, so it is called by the app's Hebrew name
-const procName=(r)=>r.g.src===FLOW?(HE_SRC[r.p.name]||r.p.name):r.p.name;
+// a linked office's event stream is its own lane, `flow.<office>` (sites, meetings and mail run on vps1; DGO-1885),
+// named by the office's label (api/names) and, like this office's, a row per app
+const isFlow=(s)=>s===FLOW||String(s).startsWith(FLOW+".");
+// a row's name: in a flow section a row is an app, so it is called by the app's Hebrew name
+const procName=(r)=>isFlow(r.g.src)?(FLOW_HE[r.p.name]||heName(r.p.name)):r.p.name;
 // The timeline names no colour. It draws with the office's palette, read where it is written (the
 // theme block) each time the data is loaded — so a theme that turns is followed.
 //   a run's state: done is olive, in motion is sky, failed is plum — each a fill and the ink on it
@@ -550,7 +582,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
    `/a/concurrency/w/<hours>` — and the shell mirrors whatever this page's URL says, so nothing here
    talks to the console. The state of this screen that is worth an address is its WINDOW: "look at
    the last two hours" is what a person sends, and `/` opens the screen's own default (15 minutes).
-   See ai/context/build-your-first-app.md § "the address is the state". */
+   See context/dgo/build-your-first-app.md § "the address is the state". */
 const MOUNT = new URL(document.baseURI).pathname.replace(/\/+$/, "");
 const routeOf = () => {
   const p = location.pathname;
@@ -581,6 +613,11 @@ applyRoute();
 // n8n base URL (e.g. https://n8n.localhost) — fetched once so the drawer can deep-link an execution
 // straight into n8n's own UI. n8n opts out of same-origin console embedding (embed:false in its
 // app.json — its UI can't be framed), so this always points at n8n's own host, never the console proxy.
+// the apps' own names (api/names); a screen that cannot ask keeps the ids, and draws again once it knows them
+async function loadNames(){
+  try{ const r=await fetch("api/names"); if(r.ok){ const d=await r.json(); if(d&&typeof d==="object"){ NAMES=d; renderSys(); layout(); } } }
+  catch(e){}
+}
 async function loadN8nUrl(){
   try{ const r=await fetch("healthz"); const d=await r.json(); S.n8nUrl=(d&&d.n8n_url)||""; }
   catch(e){ S.n8nUrl=""; }
@@ -594,7 +631,7 @@ function chip(){
 }
 async function load(){
   try{
-    const r=await fetch(`api/spans?hours=${S.winH}`); if(!r.ok) throw new Error("status "+r.status);
+    const r=await fetch(`api/spans?hours=${S.winH}${shownNow()?"&look=1":""}`); if(!r.ok) throw new Error("status "+r.status);
     const d=await r.json(); S.unheard=false; chip();
     S.spans=(Array.isArray(d)?d:(d.spans||[])); S.now=Date.now(); readPalette();
     // default view = the calm overview: every system starts collapsed to its density strip
@@ -609,7 +646,7 @@ function build(){
   const q=S.q.trim().toLowerCase(), bySrc={};
   for(const sp of S.spans){
     if(!S.sys[sp.src]) continue;
-    if(S.stat!=="all" && sp.status!==S.stat) continue;
+    if(S.stat!=="all" && sp.status!==S.stat && !(S.stat==="error" && sp.status==="crashed")) continue;
     if(q && !(((sp.svc||"")+(sp.label||"")+(sp.id||"")).toLowerCase().includes(q))) continue;
     (bySrc[sp.src]=bySrc[sp.src]||{}); const proc=sp.svc||sp.label||sp.id;
     (bySrc[sp.src][proc]=bySrc[sp.src][proc]||[]).push(sp);
@@ -631,14 +668,28 @@ function build(){
     return {src,procs,count:all.length,running:all.filter(s=>s.status==="running").length,color:srcColor(src)};
   });
 }
+// A work item «בתהליך» is one open span of `plane` for as long as it is in that state: a STATE, not a running process.
+// «רץ עכשיו» read 388 on the HP (2026-11-28) where nine sessions, a browser and a few containers' jobs ran — 305 of
+// them were work items, 207 of those older than a week. So they are their own tile, with their age (C25, DGO-2657).
+const WORK_SRC="plane", WEEK=7*864e5;
+function hudCounts(w,now){
+  const run=w.filter(s=>s.status==="running"), work=run.filter(s=>s.src===WORK_SRC);
+  return {run:run.length-work.length, work:work.length, workOld:work.filter(s=>now-s.s>WEEK).length};
+}
 function renderHUD(){
   const w=S.spans.filter(s=>S.sys[s.src]);
-  const run=w.filter(s=>s.status==="running").length, ok=w.filter(s=>s.status==="success").length, err=w.filter(s=>s.status==="error").length;
-  const durs=w.filter(s=>s.status!=="running"&&s.d).map(s=>s.d).sort((a,b)=>a-b);
+  // «שגיאות» counts what crashed too (a crashed n8n run, a container killed for memory: DGO-2228 — vps1 had 1,324
+  // crashed runs the tile never showed); the times are work's, not a container's life (a docker span lasts days) nor
+  // a span left open past a day — the «שיא (p99)» of 11.9 days the owner saw was those
+  const BAD=new Set(["error","crashed"]), DAY=864e5;
+  const {run,work,workOld}=hudCounts(w,S.now), ok=w.filter(s=>s.status==="success").length, err=w.filter(s=>BAD.has(s.status)).length;
+  const durs=w.filter(s=>s.status!=="running"&&s.d&&s.src!=="docker"&&s.d<=DAY).map(s=>s.d).sort((a,b)=>a-b);
   const pct=p=>durs.length?durs[Math.min(durs.length-1,Math.floor(durs.length*p))]:0;
   const fmt=ms=>{ const [n,u]=durParts(ms); return `${n}<small>${u}</small>`; };
   const cards=[
     {k:"רץ עכשיו",v:run,n:run,s:"running"},
+    // no state of its own: an item in progress is not in motion, so neither the sky nor the breathing bar
+    {k:"משימות בעבודה",v:`${work}${workOld?`<small class="age">${workOld} מעל שבוע</small>`:""}`,n:work},
     {k:"הצלחות",v:ok.toLocaleString("he"),n:ok,s:"done"},
     {k:"שגיאות",v:err,n:err,s:"failed"},
     {k:"זמן חציוני",v:fmt(pct(.5))},
@@ -654,7 +705,7 @@ function renderSys(){
   $("#win").innerHTML=WINS.slice(ws,ws+3).map(w=>`<button class="${S.winH===w[1]?'on':''}" data-w="${w[1]}">${w[0]}</button>`).join("");
   $("#stat").innerHTML=STATS.map(s=>`<button class="${S.stat===s[0]?'on':''}" data-s="${s[0]}">${s[1]}</button>`).join("");
   const srcs=[...new Set(S.spans.map(s=>s.src))];
-  $("#sys").innerHTML=srcs.map(s=>`<span class="chip ${S.sys[s]?'':'off'}" data-src="${s}"><span class="cd" style="background:${srcColor(s)}"></span>${HE_SRC[s]||s}</span>`).join("");
+  $("#sys").innerHTML=srcs.map(s=>`<span class="chip ${S.sys[s]?'':'off'}" data-src="${s}"><span class="cd" style="background:${srcColor(s)}"></span>${esc(heName(s))}</span>`).join("");
 }
 
 /* ── geometry ── */
@@ -716,7 +767,7 @@ function draw(){
       if(r.type==="sys"){
         ctx.fillStyle=P["surface-2"]; ctx.fillRect(0,yy,W,rh-2);
         ctx.textAlign="right"; ctx.textBaseline="middle"; ctx.font="800 13.5px "+F; ctx.fillStyle=P.ink;
-        ctx.fillText(HE_SRC[r.g.src]||r.g.src, W-PADX-4, yy+rh/2-6);
+        ctx.fillText(heName(r.g.src), W-PADX-4, yy+rh/2-6);
         // The system's line is measured too, against the names' column it stands in: in a narrow window the
         // running dot keeps its number without the word, and then the count loses its noun - three-digit counts
         // ran across the column's edge and into the lanes.
@@ -847,7 +898,7 @@ function hideHint(){ const h=document.querySelector(".hint"); if(h) h.style.opac
 function showTip(e,sp){ const tip=$("#tip");
   tip.innerHTML=`<div class="tt"><span class="badge b-${sp.status}">${ST_HE[sp.status]}</span><span class="ltr mono">${esc(sp.label||sp.id)}</span></div>`+
     `<div class="tr"><span class="tk">תהליך</span><b class="ltr">${esc(sp.svc||"—")}</b></div>`+
-    `<div class="tr"><span class="tk">מערכת</span><b>${HE_SRC[sp.src]||sp.src}</b></div>`+
+    `<div class="tr"><span class="tk">מערכת</span><b>${esc(heName(sp.src))}</b></div>`+
     `<div class="tr"><span class="tk">משך</span><b>${sp.status==="running"?"רץ… "+fmtD(S.now-sp.s):fmtD(sp.d)}</b></div>`;
   tip.classList.add("show"); const tw=tip.offsetWidth,th=tip.offsetHeight;
   let x=e.clientX-tw-14; if(x<8)x=e.clientX+14; let yy=e.clientY-th-10; if(yy<8)yy=e.clientY+16; tip.style.left=x+"px"; tip.style.top=yy+"px"; }
@@ -943,7 +994,7 @@ function openDrawer(sp){ $("#dTitle").innerHTML=`<span class="badge b-${sp.statu
     btn.removeAttribute("title"); note.textContent=""; act.classList.add("show"); }
   else { btn.removeAttribute("href"); btn.classList.add("off"); btn.setAttribute("aria-disabled","true");
     btn.title=link.why; note.textContent=link.why; act.classList.add("show"); }
-  const R=[["מערכת",HE_SRC[sp.src]||sp.src],["תהליך",sp.svc||"—"],["מזהה תהליך",sp.svcid||"—"],
+  const R=[["מערכת",heName(sp.src)],["תהליך",sp.svc||"—"],["מזהה תהליך",sp.svcid||"—"],
     ["סטטוס",ST_HE[sp.status]],["התחלה",new Date(sp.s).toLocaleString("he-IL")],["סיום",sp.e?new Date(sp.e).toLocaleString("he-IL"):"—"],
     ["משך",sp.status==="running"?"רץ… "+fmtD(S.now-sp.s):fmtD(sp.d)]];
   // meta.highlight is a nested object (the workflow's own outline + any highlight.* keys);
@@ -966,8 +1017,17 @@ addEventListener("resize",()=>{layout();drawPulse();});
 
 /* ── boot ── */
 S.font=getComputedStyle(document.documentElement).getPropertyValue("--font")||"sans-serif";
-resetView(); bindStage(); layout(); tick(); loadN8nUrl();
-(async function loop(){ for(;;){ await load(); drawPulse(); await new Promise(r=>setTimeout(r, S.live?3500:60000)); } })();
+resetView(); bindStage(); layout(); tick(); loadN8nUrl(); loadNames();
+// a screen nobody sees (a hidden tab, a console window minimised or covered) asks once a minute and does not say
+// somebody looks (look=1 only while shown: the server's pollers slow down without it); shown again: at once (DGO-2220)
+function shownNow(){
+  if(document.hidden) return false;
+  try{ const f=window.frameElement; if(f&&f.checkVisibility&&!f.checkVisibility({visibilityProperty:true,checkVisibilityCSS:true})) return false; }catch(e){}
+  return true;
+}
+let wakeLoop=null;
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden && wakeLoop) wakeLoop(); });
+(async function loop(){ for(;;){ await load(); drawPulse(); await new Promise(r=>{ wakeLoop=r; setTimeout(r, S.live&&shownNow()?3500:60000); }); wakeLoop=null; } })();
 setInterval(()=>{ if(S.live) drawPulse(); },1500);
 setTimeout(hideHint,7000);
 </script>

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #: project-pln — the office's Plane, brought up as a WORKING instance, not just a running container
 #
-# onboard — Plane's bring-up bootstrap, invoked generically by `bbox run` (run_app_hooks) for every
+# onboard — Plane's bring-up bootstrap, invoked generically by `dgo run` (run_app_hooks) for every
 # enabled app once the stack is up; the CLI knows nothing about this app. It is also the app's own
-# verb: `./bbox project-pln onboard`.
+# verb: `./dgo project-pln onboard`.
 #
 # THE PROBLEM IT DELETES. Plane ships no bootstrap. A fresh instance refuses every sign-in until a
 # human fills in the instance-admin form under /god-mode/ (`Instance.is_setup_done` is the flag every
@@ -15,12 +15,12 @@
 #
 # WHY `onboard` AND NOT `prepare`: prepare runs BEFORE containers start, and this one needs migrations
 # finished, so it belongs in the phase that runs after `up --wait`. It is a no-op once the instance is
-# bootstrapped, so `bbox run` may call it on every bring-up, forever.
+# bootstrapped, so `dgo run` may call it on every bring-up, forever.
 #
 # THE PASSWORD IS THE ONLY SECRET, and it is handled the way platform-base/glitchtip/hooks/push
 # handles its admin password: read from .env, or minted into .env when the office has none, passed to
 # the container through the ENVIRONMENT (-e, never argv, never a file in the image) and never echoed
-# — output says WHERE it is, not what it is. So a fresh `git clone` + `./bbox run` ends with a login
+# — output says WHERE it is, not what it is. So a fresh `git clone` + `./dgo run` ends with a login
 # the owner can actually use, and the value is in the one place this deployment keeps secrets.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,7 +34,7 @@ APPLIER="${REPO_ROOT}/apps/project-pln/bootstrap.py"
 ENV_FILE="${REPO_ROOT}/.env"
 # The app's OWN cold-start allowance, not a number invented here: `progress_deadline_seconds: 1800`
 # in app.json is what the manifest already declares a first boot may take (the README measures 4–21
-# minutes for the migrator plus the API's startup), and `bbox run`'s own wait is only 300s. On the
+# minutes for the migrator plus the API's startup), and `dgo run`'s own wait is only 300s. On the
 # warm path this whole loop costs one round trip; on a cold one it is the difference between "the
 # office came up" and "run the verb again", which is exactly the wizard this hook exists to delete.
 WAIT_SECS="${PLANE_ONBOARD_WAIT:-1800}"
@@ -58,7 +58,7 @@ case "${ADMIN_EMAIL}" in
   *@local.dev|*@example.com|*@example.org|your-*|*-here|*@localhost)
     say "${cr}[project-pln] refusing: PLANE_OWNER_EMAIL resolves to '${ADMIN_EMAIL}', which is a placeholder.${c0}"
     say "${cy}[project-pln]   set the real address in .env and run this again:${c0}"
-    say "${cy}[project-pln]     PLANE_OWNER_EMAIL=<his address>        # .env, then ./bbox project-pln onboard${c0}"
+    say "${cy}[project-pln]     PLANE_OWNER_EMAIL=<his address>        # .env, then ./dgo project-pln onboard${c0}"
     say "${cy}[project-pln]   to hand an instance over, add PLANE_OWNER_TAKE_OVER=1 (see AGENT.md).${c0}"
     exit 0 ;;                      # loud, but not fatal: a bring-up must not die on this
 esac
@@ -103,7 +103,7 @@ done
 if [ "${ready}" != 1 ]; then
   say "${cy}[project-pln] the app is not ready to be bootstrapped yet (waited ${WAIT_SECS}s)${c0}"
   say "${cy}[project-pln]   inspect: ./scripts/dc logs --tail 50 ${SVC}${c0}"
-  say "${cy}[project-pln]   then:     ./bbox project-pln onboard${c0}"
+  say "${cy}[project-pln]   then:     ./dgo project-pln onboard${c0}"
   exit 0                       # loud, but not fatal: a bring-up must not die on one app's timing
 fi
 
@@ -113,7 +113,7 @@ if [ -z "${ADMIN_PASSWORD}" ] && [ "${OWNER_EXISTS}" = 0 ]; then
   ADMIN_PASSWORD="$(python3 -c 'import secrets;print(secrets.token_urlsafe(32))')"
   MINTED=1
   # Written the same way glitchtip's DSNs are: update the line if it exists, else append. The value
-  # is never printed — by this hook, by `bbox run`, or in any log it produces.
+  # is never printed — by this hook, by `dgo run`, or in any log it produces.
   if grep -qE '^PLANE_OWNER_PASSWORD=' "${ENV_FILE}"; then
     sed -i.bak "s#^PLANE_OWNER_PASSWORD=.*#PLANE_OWNER_PASSWORD=${ADMIN_PASSWORD}#" "${ENV_FILE}" && rm -f "${ENV_FILE}.bak"
   else

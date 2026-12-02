@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # app-update.sh — apply ONE app's rebuilt image to the running office, and prove it landed.
 #
-#     ./bbox update <app|service> […]        [--force] [--timeout S]
+#     ./dgo update <app|service> […]        [--force] [--timeout S]
 #
 # WHY THIS EXISTS. `./scripts/dc up -d --build <app>` is the documented way to deploy an app, and on
 # 2026-10-12 it failed twice in the same hour, silently, while updating drive:
@@ -22,7 +22,7 @@
 #
 # BEFORE ANY OF THAT, the compile follows the checkout and a provider the checkout newly requires is brought
 # up (DGO-1583, below the helpers): an update of an app that now needs an app this office never ran used to
-# leave it without that provider until a whole `bbox run`.
+# leave it without that provider until a whole `dgo run`.
 #
 # bina-ds IS LEFT TO ITS OWN DOOR and this verb says so: recreating it kills the agent that is
 # running the command, so the recreate is handed to apps/bina-ds/self-update.sh through the guard in
@@ -42,7 +42,7 @@ ARGS=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --force)   FORCE=1 ;;
-    --timeout) [ "$#" -gt 1 ] || { echo "usage: bbox update <app|service> […] [--force] [--timeout S]" >&2; exit 2; }
+    --timeout) [ "$#" -gt 1 ] || { echo "usage: dgo update <app|service> […] [--force] [--timeout S]" >&2; exit 2; }
                TIMEOUT="$2"; shift ;;
     --timeout=*) TIMEOUT="${1#*=}" ;;
     *) ARGS+=("$1") ;;
@@ -50,7 +50,7 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 set -- ${ARGS[@]+"${ARGS[@]}"}
-[ "$#" -gt 0 ] || { echo "usage: bbox update <app|service> […] [--force] [--timeout S]" >&2; exit 2; }
+[ "$#" -gt 0 ] || { echo "usage: dgo update <app|service> […] [--force] [--timeout S]" >&2; exit 2; }
 case "${TIMEOUT}" in ''|*[!0-9]*) echo "usage: --timeout takes whole seconds (got '${TIMEOUT}')" >&2; exit 2 ;; esac
 # what the compiler, the plan and the frame check print is Hebrew too: UTF-8 io everywhere, or Windows dies (G10)
 export PYTHONIOENCODING=utf-8
@@ -107,15 +107,15 @@ frame_gate() {
 # `.generated/` is compiled from the checkout and gitignored, so moving the checkout does not move it: an
 # update built the new image and recreated the container from the compile of the LAST bring-up. When the
 # checkout made an app require a provider this office has never run (DGO-1500 split «קבצים» into drive-local
-# and drive-google), that provider was not in the compile at all: `bbox update drive` recreated drive without
-# its engines, `bbox update drive-local` answered «no such service», and only a whole `bbox run` brought them.
+# and drive-google), that provider was not in the compile at all: `dgo update drive` recreated drive without
+# its engines, `dgo update drive-local` answered «no such service», and only a whole `dgo run` brought them.
 #
-# So the update does first what a bring-up does before it touches anything, in `bbox run`'s order: the deploy
+# So the update does first what a bring-up does before it touches anything, in `dgo run`'s order: the deploy
 # ledger's check (G90: never a checkout that drops what this office runs — asked before the compile, which
 # writes the edge's and the sign-in's files too), the keys a new app needs in .env (scripts/env-secrets.py
-# --if-fresh, `bbox run`'s ensure_secrets), and the compile, which compose must then accept (`dc config -q`).
-# An update compiles as `bbox run` does, so it also ends a `bbox rollback` (and says so), and each one archives a
-# generation. A compile that fails as `bbox run`'s would is answered as `bbox run` answers it: no app is updated
+# --if-fresh, `dgo run`'s ensure_secrets), and the compile, which compose must then accept (`dc config -q`).
+# An update compiles as `dgo run` does, so it also ends a `dgo rollback` (and says so), and each one archives a
+# generation. A compile that fails as `dgo run`'s would is answered as `dgo run` answers it: no app is updated
 # — when it had begun to write (it archives the compile it replaces first, so a new generation says it had), and
 # when compose refuses what it wrote; then .generated/ and the edge's files may hold the new compile, and the
 # update names the generation that puts back the one it replaced. One that failed before it wrote anything
@@ -128,7 +128,7 @@ frame_gate() {
 # data/.deploy/update-pending, and leaves it only once it is UP (a first start that crashed leaves a container
 # behind, and that is not up) or once it was updated by name. So a retry after a provider failed, or an update of
 # another app first (whose compile already holds the new provider), still knows it is new. Another path that
-# compiles the moved checkout first (the apps screen, `bbox apps enable`) records nothing here: a provider absent
+# compiles the moved checkout first (the apps screen, `dgo apps enable`) records nothing here: a provider absent
 # for that reason is named, and the update exits 1 rather than report success without it. A pending provider
 # that runs HERE and is not up is brought up as a bring-up brings up an app: its `prepare` hook,
 # its images, its containers alone (`--no-deps`: what it depends on is up already, or named below, and never
@@ -137,13 +137,13 @@ frame_gate() {
 # restarting again and again, as failed, its `onboard` hook. Its sign-in refresh and its automations are not an
 # update's, and are said. A hook that fails is said and fails the update, as a bring-up says it, and stops
 # nothing. Every other provider is never touched: one that has no container and is not pending was taken down
-# (`bbox stop` removes containers) or left out by somebody's choice (named, and the update exits 1), and one that
+# (`dgo stop` removes containers) or left out by somebody's choice (named, and the update exits 1), and one that
 # is stopped is somebody's decision or an on-demand app asleep (named). Two updates at once are not serialised:
 # the pending file's last writer wins (an entry lost there is the «exits 1» case above). No provider is brought
 # up when the containers could not be listed, nothing of the office runs, the compile it found cannot be read,
 # or a named app is not compiled here at all. A provider that does not come up leaves every named app on the
 # image it runs. A named app that has no container at all is created by its own update below, as before; its
-# `prepare` and `onboard` hooks are the enable path's (`bbox apps enable`), not an update's.
+# `prepare` and `onboard` hooks are the enable path's (`dgo apps enable`), not an update's.
 POLL="${APP_UPDATE_POLL:-5}"
 
 # provider_hook, wait_up and bring_up: the ONE bring-up of a provider, which the apps screen's enable runs too
@@ -196,17 +196,17 @@ log="$(mktemp)"
 if ! ( cd "${REPO}" && python3 platform/manager/reconcile.py render ) >"${log}" 2>&1; then
   say "the compile FAILED:"; said_by "${log}"
   if [ "$(newest_generation)" != "${gen0}" ]; then
-    # it archives the compile it replaces before it writes: it had begun to write, as a failed `bbox run` would have
-    say "no app updated — the compile stopped after it began to write; \`bbox run\` refuses this checkout too: fix what it says above, and update again"
+    # it archives the compile it replaces before it writes: it had begun to write, as a failed `dgo run` would have
+    say "no app updated — the compile stopped after it began to write; \`dgo run\` refuses this checkout too: fix what it says above, and update again"
     undo_hint; rm -f "${log}"; exit 1
   fi
   compiled=0; bad=1
   say "  it wrote nothing: this update runs on the office's last compile, brings up no provider, and exits 1"
 elif ! dc config -q >"${log}" 2>&1; then
-  say "no app updated — compose refuses the new compile, as \`bbox run\` would:"; said_by "${log}"
+  say "no app updated — compose refuses the new compile, as \`dgo run\` would:"; said_by "${log}"
   undo_hint; rm -f "${log}"; exit 1
 else
-  say "compiled the checkout, as \`bbox run\` does (a \`bbox rollback\` in force ends here)"
+  say "compiled the checkout, as \`dgo run\` does (a \`dgo rollback\` in force ends here)"
   # what this compile added stays pending until it is up — across a failed bring-up, and across updates
   pending="$( { tr '\n' ' ' < "${PENDING}"; } 2>/dev/null)"
   if [ -n "${had}" ]; then
@@ -236,7 +236,7 @@ if [ "${compiled}" -eq 1 ]; then
     [ -z "${plan}" ] || say "the office's containers could not be listed — no provider is brought up"
     plan=""
   elif [ -n "${plan}" ] && ! printf '%s\n' "${present}" | awk '$2 == "running" {found = 1} END {exit !found}'; then
-    say "nothing of this office is running — no provider is brought up (\`bbox run\` brings the office up)"
+    say "nothing of this office is running — no provider is brought up (\`dgo run\` brings the office up)"
     plan=""
   elif [ -n "${plan}" ] && [ -z "${had}" ]; then
     say "the compile this update found could not be read (.generated/resolved.json) — no provider is brought up"
@@ -272,12 +272,12 @@ if [ "${compiled}" -eq 1 ]; then
         if [ -n "${states}" ]; then
           case $'\n'"${states}"$'\n' in
             *$'\n'running$'\n'*) ;;
-            *) say "== ${aid} — required by ${named_apps} and not running (${here[*]}); an update starts no provider: \`bbox run\` or the apps screen does" ;;
+            *) say "== ${aid} — required by ${named_apps} and not running (${here[*]}); an update starts no provider: \`dgo run\` or the apps screen does" ;;
           esac
         else
           # compiled here, required, and absent — but not what this update's compiles added (another path compiled
-          # the checkout first, or it was taken down: `bbox stop` removes containers). Not touched, and not a success.
-          say "== ${aid} — required by ${named_apps}, has no container here, and is not pending from an update (another compile came first, or it was taken down): ${named_apps} is updated without it, and the update exits 1 — \`bbox run\` or the apps screen brings it up"
+          # the checkout first, or it was taken down: `dgo stop` removes containers). Not touched, and not a success.
+          say "== ${aid} — required by ${named_apps}, has no container here, and is not pending from an update (another compile came first, or it was taken down): ${named_apps} is updated without it, and the update exits 1 — \`dgo run\` or the apps screen brings it up"
           bad=1
         fi
         continue ;;
@@ -287,8 +287,8 @@ if [ "${compiled}" -eq 1 ]; then
     drop_pending "${aid}"
     for later in $(printf '%s\n' "${plan}" | awk -v a="${aid}" '$1 == "later" && $2 == a {print $3}'); do
       case "${later}" in
-        sign-in)     say "  the sign-in refresh of the host it gates comes with the next \`bbox run\`" ;;
-        automations) say "  its automations (n8n blueprints) are not pushed by an update: \`bbox n8n push ${aid}\` does" ;;
+        sign-in)     say "  the sign-in refresh of the host it gates comes with the next \`dgo run\`" ;;
+        automations) say "  its automations (n8n blueprints) are not pushed by an update: \`dgo n8n push ${aid}\` does" ;;
       esac
     done
     say "  ok — ${aid} is up: ${here[*]}"
@@ -311,6 +311,15 @@ named_up() {   # svc — a named app is no longer pending once EVERY service of 
   [ "${#here[@]}" -gt 0 ] && POLL=0 wait_up 0 "${here[@]}" >/dev/null && drop_pending "${aid}"
   return 0
 }
+pinned_back() {   # svc ref before — true, and said, when the service's image is pinned by digest (gate G15, DGO-2540):
+  # a tag cannot put it back — `docker tag` refuses a digest reference, and compose runs the digest its compose file
+  # names whatever a tag says. Its previous image comes back by its previous pin, from the compose file's history.
+  case "$2" in
+    *@sha256:*) say "  $1 is pinned by digest (${2%%@*}@…): a tag cannot bring ${3:7:12} back — its previous pin, in the compose file's history, does"
+                return 0 ;;
+  esac
+  return 1
+}
 
 for svc in "$@"; do
   cid="$(dc ps -a -q "${svc}" 2>/dev/null | head -n1)"
@@ -331,7 +340,14 @@ for svc in "$@"; do
   # touched reported `nothing to apply` for a change that had just been built — measured
   # 2026-10-12 on my-docs, where the running container said 1ae98ad98ce9 and the fresh build was
   # 79d0667b0b0a under compose's name.
-  built="$(dc config --images "${svc}" 2>/dev/null | head -n1)"
+  # And THE SERVICE'S OWN, read off compose's config of it: `config --images <svc>` lists its depends_on's images
+  # too, in no fixed order, and its first line was the edge's socket proxy, or bina-claude-desktop's terminal, in
+  # measured runs (issues/bbox-update-takes-a-dependency-s-image-name-for-a-service-with-depends-on.yaml). A
+  # service that only builds is compose's `<project>-<service>`.
+  built="$(dc config --format json "${svc}" 2>/dev/null | python3 -c '
+import json, sys
+d = json.load(sys.stdin); svc = sys.argv[1]; s = (d.get("services") or {}).get(svc) or {}
+print(s.get("image") or ("%s-%s" % (d.get("name"), svc) if s.get("build") and d.get("name") else ""))' "${svc}" 2>/dev/null || true)"
   [ -n "${built}" ] && ref="${built}"
   after="$(docker image inspect -f '{{.Id}}' "${ref}" 2>/dev/null || true)"
   if [ -n "${before}" ] && [ -n "${after}" ] && [ "${before}" = "${after}" ] && [ "${FORCE}" -eq 0 ]; then
@@ -344,8 +360,8 @@ for svc in "$@"; do
   # `<root>/<id>/hooks/self-update` is that door ("recreate ME, from outside myself") and it is the
   # only path that snapshots the conversations working at that moment and sends each of them its
   # "carry on" message. The compose guard in scripts/lib.sh hands off by itself only when the CALLER
-  # is inside the container being replaced (`bbox_self_service`, lib.sh:697 — `[ -f /.dockerenv ]`),
-  # so a host-side `bbox update bina-ds` recreated it directly: measured 2026-10-13, twice
+  # is inside the container being replaced (`dgo_self_service`, lib.sh:697 — `[ -f /.dockerenv ]`),
+  # so a host-side `dgo update bina-ds` recreated it directly: measured 2026-10-13, twice
   # (12:37Z→12:39Z and 12:21Z→12:24Z), and the session that was mid-turn at 12:23:49Z was simply gone.
   # BBOX_UPDATE_NOW says what this is — an EXPLICIT update, not a background one — so the door applies
   # at its first check instead of holding the update for a free moment it may never see, and still
@@ -388,7 +404,9 @@ for svc in "$@"; do
     # #63: FRAME_GATE=refuse and the app forbids the console's frame -> the previous image goes back, as for
     # an update that never gets healthy; warn (the default) only says so
     if ! frame_gate "${svc}"; then
-      if [ -n "${before}" ] && [ "${before}" != "${after}" ]; then
+      if [ -n "${before}" ] && [ "${before}" != "${after}" ] && pinned_back "${svc}" "${ref}" "${before}"; then
+        bad=1; continue
+      elif [ -n "${before}" ] && [ "${before}" != "${after}" ]; then
         say "  rolling back to ${before:7:12} (FRAME_GATE=refuse)"
         docker tag "${before}" "${ref}" 2>/dev/null && dc up -d --force-recreate "${svc}" >/dev/null 2>&1
         if wait_healthy "${svc}"; then say "  rolled back — ${svc} runs the previous image"
@@ -405,6 +423,7 @@ for svc in "$@"; do
   if [ -z "${before}" ] || [ "${before}" = "${after}" ]; then
     say "  ${svc} did not become healthy and there is no previous image to go back to"; bad=1; continue
   fi
+  if pinned_back "${svc}" "${ref}" "${before}"; then bad=1; continue; fi
   say "  rolling back to ${before:7:12}"
   docker tag "${before}" "${ref}" 2>/dev/null && dc up -d --force-recreate "${svc}" >/dev/null 2>&1
   if wait_healthy "${svc}"; then

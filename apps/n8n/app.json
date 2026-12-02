@@ -52,7 +52,7 @@
       "strength": "requires",
       "after": true,
       "own_instance": true,
-      "reason": "n8n's schema is managed by its own migration runner and is pinned to Postgres 17, while the shared cluster is 15.8. Consolidating needs a dump/restore and a row-count gate (packaging/OPTIMISATION.md phase 1)."
+      "reason": "An office that runs the part n8n-postgres keeps n8n's database in its own Postgres 17, and the shared cluster is 15.8: moving one is a dump/restore with a row-count gate (packaging/OPTIMISATION.md phase 1, not done). A NEW office runs without that part (DGO-2542): n8n's own database and role are on this sql provider, which answers the name n8n-postgres (parts[].when_off.alias)."
     },
     {
       "capability": "kv",
@@ -102,6 +102,28 @@
     }
   ],
   "compose": "docker-compose.yml",
+  "parts": [
+    {
+      "id": "n8n-postgres",
+      "services": ["n8n-postgres"],
+      "title": {"he": "בסיס נתונים נפרד לאוטומציות", "en": "n8n's own Postgres"},
+      "summary": {
+        "he": "משרד חדש שומר את בסיס הנתונים של n8n בבסיס הנתונים של הפלטפורמה — מסד ומשתמש משלו, שרת אחד וגיבוי אחד. משרד שכבר מריץ אותו שומר עליו, וכל עוד data/n8n/db מחזיק את בסיס הנתונים הוא רץ, מה שלא ייכתב במצב — עד שהעברה (dump/restore) תיכתב ותוכח.",
+        "en": "A new office keeps n8n's database on the platform's sql provider — a database and a role of its own, one server and one backup. An office that runs this part keeps it, and while data/n8n/db holds the database it runs whatever the state says — until a dump/restore step is written and proven."
+      },
+      "stores": ["data/n8n/db"],
+      "when_off": {"alias": {"host": "n8n-postgres", "capability": "sql"}}
+    },
+    {
+      "id": "n8n-worker-2",
+      "services": ["n8n-worker-2", "n8n-worker-2-runners"],
+      "title": {"he": "עובד אוטומציות שני", "en": "n8n's second worker"},
+      "summary": {
+        "he": "משרד חדש מריץ עובד אחד ואת הרץ שלו — אין לו תור. עובד שני הוא הגדרה: dgo apps enable n8n-worker-2.",
+        "en": "A new office runs one worker and its runner — it has no backlog. A second worker is a setting: dgo apps enable n8n-worker-2."
+      }
+    }
+  ],
   "agent": {
     "context": "AGENT.md",
     "order": 45
@@ -195,6 +217,11 @@
         "instance": "n8n-postgres",
         "database": "n8n",
         "note": "n8n owns this instance entirely - workflows, credentials, execution history"
+      },
+      {
+        "instance": "supabase-db",
+        "database": "n8n",
+        "note": "a new office: the same database, its own role, on the platform's sql (the part n8n-postgres off, DGO-2542); dumped by hooks/backup"
       }
     ],
     "kv": [

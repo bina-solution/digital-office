@@ -1,6 +1,6 @@
 # The docs' screenshots (DGO-1788; blueprint §6): one row per `![…](TODO-shot: …)` left in the pages. A capture
 # driver (scripts/ui-coverage's image, profiles from scripts/ui-coverage/view-profiles.yaml) reads this list against
-# a DEMO office: freshly installed, seeded with `./bbox seed`, ours — never a client's office, never a real person's
+# a DEMO office: freshly installed, seeded with `./dgo seed`, ours — never a client's office, never a real person's
 # mail, file, name, face or address in a picture. Light theme; Hebrew interface. The PNG goes beside its page as
 # `<name>.light.he.png` and replaces the placeholder (alt text kept). Retaken every release.
 #
@@ -47,7 +47,7 @@ shots:
   - {name: machine-overview, page: he/admin/health.md, where: "/#/m/machine", size: desktop,
      state: "overview: CPU, memory, disk (addresses masked)", data: none}
   - {name: macos-engine-status, page: he/start/install/macos.md, where: "Terminal on a Mac", size: desktop,
-     state: "after ./bbox engine status, the engine running (its whole output is the word «Running»)", data: none,
+     state: "after ./dgo engine status, the engine running (its whole output is the word «Running»)", data: none,
      note: "a terminal, not the console: the real output, set in a terminal window"}
   - {name: windows-bbox-run, page: he/start/install/windows.md, where: "CMD on Windows", size: desktop, fresh: true,
-     state: "bbox.cmd run in the middle of its run", data: none, note: "a real run on a Windows machine of ours"}
+     state: "dgo.cmd run in the middle of its run", data: none, note: "a real run on a Windows machine of ours"}

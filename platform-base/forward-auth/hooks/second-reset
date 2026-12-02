@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+#: second-reset — an account with a second step lost its phone and its backup codes: forget its step, so it enrols again at its next sign-in:  ./dgo forward-auth second-reset <name>
+# second-reset — (EXU-46, harvested from Exampleu's office; platform-base/forward-auth/second.go).
+#
+#   dgo forward-auth second-reset <name>     forget <name>'s authenticator key and backup codes
+#
+# The account then enrols again at its next sign-in, after its password (FORWARD_AUTH_SECOND_STEP still names it).
+# The act of whoever holds the office's machine: it is the way back in when the phone and the ten backup codes are
+# both gone. Runs the image's own binary on the service's own store (`dc run`, the door-code hook's way: a scratch
+# image has no shell), as the service's own user, so the file keeps its owner.
+set -euo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+case "${1:-}" in
+  -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;;
+  "") sed -n 's/^#: //p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
+esac
+name="${1}"
+if ! [[ "${name}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$ ]]; then
+  echo "[forward-auth] not a sign-in name: ${name}" >&2
+  exit 2
+fi
+out="$("${REPO_ROOT}/scripts/dc" run --rm --no-deps -T forward-auth -second-reset "${name}" 2>&1 | tr -d '\r' | tail -n 1 || true)"
+case "${out}" in
+  reset) echo "[forward-auth] ${name}: the second step is forgotten — it enrols again at its next sign-in" ;;
+  none) echo "[forward-auth] ${name} has no second step to forget" ;;
+  *) echo "[forward-auth] not reset: ${out##*-second-reset: }" >&2; exit 1 ;;
+esac

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #: start identity first and block until SSO really serves every gated host
 #
-# prepare — authentik's own head start. Invoked generically by `bbox run` via run_app_hooks;
+# prepare — authentik's own head start. Invoked generically by `dgo run` via run_app_hooks;
 # the CLI does not know this app exists.
 #
-# This was TWO special cases inside `bbox run`, both recorded as gate G31 debt (release plan
+# This was TWO special cases inside `dgo run`, both recorded as gate G31 debt (release plan
 # G2.3) and both the last app-specific bring-up logic left in layer 0:
 #
 #   1. `dc up -d authentik-postgres authentik-server authentik-worker authentik-bootstrap redis`
@@ -26,7 +26,7 @@
 # WHY IT NOW WAITS RATHER THAN SLEEPING 15s. The 15-second lead was always marginal —
 # correctness came from the whole-stack `--wait` afterwards, which is precisely why the CLI
 # needed a bigger ceiling on a cold start and grew special case 2 to work out when. Waiting HERE
-# for our own sentinel collapses both into one: by the time `bbox run` reaches its `up --wait`,
+# for our own sentinel collapses both into one: by the time `dgo run` reaches its `up --wait`,
 # this app has nothing left to do, so the CLI needs no app-specific timeout to hand it and no
 # app-specific probe to pick one.
 #
@@ -71,7 +71,7 @@ fi
 # OUR OWN services, named from inside the app that owns them. `redis` is deliberately NOT listed
 # even though authentik runs on it (DB index 1): compose starts it regardless through this app's
 # own `depends_on: redis: condition: service_healthy`, and naming a shared service here would be
-# this app reaching outside itself — the same mistake bbox was making, one level down.
+# this app reaching outside itself — the same mistake dgo was making, one level down.
 #
 # THE WAIT FOLLOWS PROGRESS, NOT A NUMBER (DGO-1038). A first start's length is the machine's: 316 s on
 # the HP's empty database, ~70 minutes in the 0.2.0 drill beside a busy office — and `up --wait` gave
@@ -80,7 +80,7 @@ fi
 # is the one signal that moves through the long silent phases (Django loading, a schema's migrations
 # printed nothing for 15 minutes at a time). It stops on the sentinel turning healthy (done), on
 # ${wt}s with authentik idle and not ready (stalled), on a container restarting twice (a crash loop),
-# or at the ceiling — BBOX_AUTH_MAX, by default 3600 s cold and 600 s warm — so it never holds `bbox run`
+# or at the ceiling — BBOX_AUTH_MAX, by default 3600 s cold and 600 s warm — so it never holds `dgo run`
 # for good.
 t0="$(date +%s)"
 dcx up -d authentik-postgres authentik-server authentik-worker authentik-bootstrap \
@@ -92,7 +92,7 @@ restarts() { docker inspect -f '{{.RestartCount}} {{.Name}}' "${ak[@]}" 2>/dev/n
 # the CPU-seconds the containers' processes have used, as `docker top … times` shows the ones alive
 # now. NOT `docker stats`: an idle authentik still runs a healthcheck every 10–30 s (the sentinel's
 # probe asks the server for every gated host), a sample often lands on one, and "idle" never held — a
-# stuck sentinel kept `bbox run` to the ceiling (the reader of 0be66c47). A probe lives a second; the
+# stuck sentinel kept `dgo run` to the ceiling (the reader of 0be66c47). A probe lives a second; the
 # migrating or applying process accumulates, and only GROWTH is read: 2 CPU-s per 15 s is work. Only
 # processes alive 60 s or more count — longer than any probe may live (HEALTHCHECK_TIMEOUT is 10 s, 20–30 s
 # on the small-machine profiles; the reader of 10f20254) — so a probe caught mid-run adds nothing, and a
@@ -122,7 +122,7 @@ while :; do
   elif [ $(( now - t0 )) -ge "${ceiling}" ]; then why="the ${ceiling}s ceiling (BBOX_AUTH_MAX)"
   fi
   if [ -n "${why}" ]; then
-    say "${cy}[authentik] SSO not ready after $(( now - t0 ))s: ${why} — the stack wait still gates on it; check 'bbox logs authentik-bootstrap'${c0}"
+    say "${cy}[authentik] SSO not ready after $(( now - t0 ))s: ${why} — the stack wait still gates on it; check 'dgo logs authentik-bootstrap'${c0}"
     exit 0
   fi
   sleep 15

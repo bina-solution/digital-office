@@ -46,7 +46,9 @@ assert() { local app="$1" name="$2" to="$3" msg="$4"; shift 4
 }
 healthy_state() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1" 2>/dev/null || echo missing; }
 is_up()   { case "$(healthy_state "$1")" in healthy|running) return 0;; *) return 1;; esac; }
-pg()      { docker exec -e PGPASSWORD="$2" -i "$1" psql -U "$3" -d "$4" -tAc "$5" 2>/dev/null | tr -d '[:space:]'; }
+# -h 127.0.0.1: every Postgres here trusts it, and supabase-db — where a new office keeps n8n's database — takes no
+# role but `postgres` over its socket from a root exec (DGO-2542)
+pg()      { docker exec -e PGPASSWORD="$2" -i "$1" psql -h 127.0.0.1 -U "$3" -d "$4" -tAc "$5" 2>/dev/null | tr -d '[:space:]'; }
 
 echo "### ci-verify — DEPLOYMENT_NAME=${DN}"
 
@@ -71,12 +73,13 @@ fi
 
 # ── n8n (blueprint push + verify) ────────────────────────────────────────────
 gh "n8n"
-N8N="$(cn n8n)"; N8N_PG="$(cn n8n-postgres)"
+# n8n's database: its own Postgres, or on a new office — CI's — the platform's sql (lib.sh PG_CONTAINER, DGO-2542)
+N8N="$(cn n8n)"; N8N_PG="${PG_CONTAINER}"
 N8N_U="$(read_env POSTGRES_USER)"; N8N_DB="$(read_env POSTGRES_DB)"; N8N_PW="$(read_env POSTGRES_PASSWORD)"
 if [ -n "$N8N" ] && assert n8n health-n8n 600 "n8n healthy" is_up "$N8N"; then
   push_ok=0
   for attempt in 1 2; do
-    if "${REPO_ROOT}/bbox" n8n push all >/tmp/ci-n8n-push.log 2>&1; then push_ok=1; break; fi
+    if "${REPO_ROOT}/dgo" n8n push all >/tmp/ci-n8n-push.log 2>&1; then push_ok=1; break; fi
     echo "  n8n-push attempt $attempt failed; n8n log:"; docker logs --tail 40 "$N8N" 2>&1 | tail -40; sleep 15
   done
   # The expected set is what the COMPILER says will be pushed, not every blueprint file on disk.
@@ -155,7 +158,7 @@ except Exception: print(-1)" 2>/dev/null || echo -1)
   echo "  n8n active: login=${LOGIN_OK} runtime-listeners=${FUNC_ACT} published=${PUB_ACT} active-col=${COL_ACT} blueprint-declared=${ACT_WANT}"
   echo "  --- n8n activation log (tail) ---"; docker logs "$N8N" 2>&1 | grep -iE "dependency index|draft|published|could not activate|fail" | tail -8 || true
   echo "  ---------------------------------"
-  [ "$push_ok" = 1 ] && ok n8n integration-n8n-push "blueprint restored via bbox n8n push all" || ko n8n integration-n8n-push "n8n-push failed (after retries)"
+  [ "$push_ok" = 1 ] && ok n8n integration-n8n-push "blueprint restored via dgo n8n push all" || ko n8n integration-n8n-push "n8n-push failed (after retries)"
   { [ "${WF:-0}" -ge "$WF_WANT" ] 2>/dev/null && ok n8n integration-n8n-workflows "workflows imported ${WF}/${WF_WANT}"; }     || ko n8n integration-n8n-workflows "workflows ${WF:-0} < ${WF_WANT}"
   # PASS iff every blueprint-active workflow is PUBLISHED (no silent drafts) AND n8n's
   # runtime registered standalone listeners (>0). Fails on a regression to the

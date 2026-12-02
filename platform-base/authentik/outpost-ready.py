@@ -136,7 +136,7 @@ def _gated():
     m = re.search(r"^  gated_hosts: (\[.*\])\s*$", text, re.M)
     if not m:
         return [], (f"{BLUEPRINT} states no `gated_hosts` — it was written by a compiler older "
-                    "than this probe; run `bbox run`")
+                    "than this probe; run `dgo run`")
     try:
         hosts = [h for h in json.loads(m.group(1)) if isinstance(h, str) and h]
     except ValueError as e:
@@ -149,7 +149,7 @@ def _check():
 
     "unknown" is NOT the same fact as "unserved", and the caller has to be able to tell them apart:
     it means there is nothing to ask about, not that a host the platform gates is being refused.
-    Reporting it as "not serving" is what sent every `bbox run` on a MacBook into restarting
+    Reporting it as "not serving" is what sent every `dgo run` on a MacBook into restarting
     authentik-server, waiting four minutes and printing "EVERY gated surface is down" over a working
     SSO (measured 2026-10-05)."""
     hosts, why = _gated()

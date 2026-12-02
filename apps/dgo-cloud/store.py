@@ -13,7 +13,10 @@ Refused (a sentence for a person) / NotFound.
   keys          the LLM router's keys — one per node, born with it; it spends the wallet of the node's account
   usage         every metered model call
   acme          the TXT values a node's lego asked for (`_acme-challenge.<name>.<zone>`), served by dnsd.py
-  jobs          what the front asked a node's agent to do (claim, suspend, resume, rotate), and what it answered
+  offices       an office the herd runs that is NOT a node (Exampleu, the HP…): it may answer its own DNS-01 challenge
+                here and nothing else — its `_acme-challenge.<office domain>` is a CNAME to `_acme-challenge.<name>.<zone>`
+                (DGO-2614). A node and an office never share a name.
+  jobs         what the front asked a node's agent to do (claim, suspend, resume, rotate), and what it answered
   audit         every write, who and when
 """
 import datetime as dt
@@ -82,6 +85,8 @@ CREATE INDEX IF NOT EXISTS usage_account ON usage(account_id, created_at);
 CREATE TABLE IF NOT EXISTS acme (
   id INTEGER PRIMARY KEY, fqdn TEXT NOT NULL COLLATE NOCASE, value TEXT NOT NULL, node_id INTEGER, created_at TEXT);
 CREATE INDEX IF NOT EXISTS acme_fqdn ON acme(fqdn);
+CREATE TABLE IF NOT EXISTS offices (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, secret_hash TEXT NOT NULL, created_at TEXT, by TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS jobs (
   id INTEGER PRIMARY KEY, node_id INTEGER NOT NULL REFERENCES nodes(id), verb TEXT NOT NULL, args TEXT DEFAULT '{}',
   state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','sent','done','failed')), result TEXT DEFAULT '',

@@ -31,7 +31,7 @@ services:
       - DRIVE_CACHE_DIR=/data/cache
     volumes:
       # the profile ledger and the thumbnail cache — in the DGO folder's data/drive-local/state (DGO-2019); it was the
-      # volume drive_local_data, moved once by `bbox run`
+      # volume drive_local_data, moved once by `dgo run`
       - ../../data/drive-local/state:/data
     networks:
       - traefik-network

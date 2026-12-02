@@ -20,7 +20,7 @@ from pathlib import Path
 try:
     import yaml
 except ImportError:                                      # the Mac host has none; the engine guest does
-    sys.exit("status.py needs PyYAML: pip install pyyaml — or run `./bbox digital-assets content-status`")
+    sys.exit("status.py needs PyYAML: pip install pyyaml — or run `./dgo digital-assets content-status`")
 
 HERE = Path(__file__).resolve().parent
 RANGE = {"article": (1800, 2400), "project": (450, 650), "tutorial": (1000, 2200), "comparison": (1200, 1800),

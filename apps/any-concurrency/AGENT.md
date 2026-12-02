@@ -33,8 +33,8 @@ POST /ingest/span/<id>/close               # close an open span
 WS   /ws                                   # the live feed the screen draws
 ```
 
-From the shell: `./bbox any-concurrency sources|queue|executions [h]|spans [h] [sources]` read the same
-API. `./bbox any-concurrency verify` fails when the container is down or an enabled source
+From the shell: `./dgo any-concurrency sources|queue|executions [h]|spans [h] [sources]` read the same
+API. `./dgo any-concurrency verify` fails when the container is down or an enabled source
 is not answering. Log lines worth a read only make it warn (exit 0), so read its output, not only
 the exit code. The screen is `/a/any-concurrency/`; the view it shows is written in the address.
 

@@ -91,7 +91,7 @@ services:
     # identity, which made "who am I" a property of the container rather than of the request — and
     # left the identity switcher with nothing to authenticate against. Profiles are declared in
     # apps/chat/app.json under `engine.profiles` and reconciled at start by
-    # chatapi/engine/bootstrap.js, each with its own credential. See ai/context/app-engine-pattern.md.
+    # chatapi/engine/bootstrap.js, each with its own credential. See context/dgo/app-engine-pattern.md.
     #
     # Set to 1 to refuse the browser-session path and require a profile key on every engine op —
     # correct for an automation-only deployment, and it locks the UI out by design.
@@ -154,7 +154,7 @@ services:
   # The seat `mailserver` occupies for mail: an engine we RUN, addressed only over the docker
   # network, never routed and never reachable from a browser. `chat_local` stays the protocol id;
   # only the object chatapi/adapters/index.js `build()` returns changes. Full argument, op mapping
-  # and stage plan: ai/context/chat-buzz-engine-plan.md.
+  # and stage plan: context/private/docs/chat-buzz-engine-plan.md.
   #
   # PINNED BY SHA, not `:main`. buzz is v0.5.x with ~1,900 open PRs and its 127-kind registry IS its
   # API - kinds land weekly. `sha-1c8321c` is byte-identical to the `main` tag on 2026-09-02
@@ -167,7 +167,7 @@ services:
   # `chat-relay:3000` is both the network alias and the Host header node sends, and the two must
   # agree or every request is rejected as an unmapped host.
   chat-relay:
-    image: ghcr.io/block/buzz:sha-1c8321c
+    image: ghcr.io/block/buzz:sha-1c8321c@sha256:49cfc22013fbb36ff4a79eb3042aa1f66caf70346082f30c10c4d81978fc9b52
     container_name: chat-relay-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     environment:
@@ -247,7 +247,7 @@ services:
   # by construction: it asks pg_database first, so a re-run on a live deployment is a no-op and can
   # never touch data.
   chat-relay-init:
-    image: supabase/postgres:15.8.1.085
+    image: supabase/postgres:15.8.1.085@sha256:af083ef64d0408c8f098ee6f5c364a59b26f36fbc0f3a334a62c5c1d57362e9b
     restart: "no"
     entrypoint: ["/bin/bash", "-c"]
     command:
@@ -285,12 +285,12 @@ services:
   # supabase-storage's S3-protocol endpoint is ever enabled here; the only change would be the three
   # BUZZ_S3_* vars on chat-relay.
   chat-relay-minio:
-    # quay.io, not Docker Hub: MinIO withdrew the `minio/minio` repository from Docker Hub (a
-    # pull answers "repository does not exist", measured 2026-09-17 on a fresh machine), so a
-    # first bring-up died here while every host with the image already cached kept working.
-    # Same release, same digest family, published by MinIO on quay.io — the only registry they
-    # still maintain. Keep the tag identical so the pin lint (G15) and the VPS's cache agree.
-    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    # pgsty/minio (the Pigsty project's build of MinIO), as project-pln's plane-minio runs it: MinIO
+    # withdrew `minio/minio` from Docker Hub (measured 2026-09-17), and by 2026-11-25 quay.io no longer
+    # serves `quay.io/minio/minio` anonymously either (its token for it grants no pull; DGO-2540), so a
+    # fresh office could not pull this relay's store at all, nor could it be pinned by digest. This one
+    # image also carries `mc` (the healthcheck below, and the bucket's init) and a shell.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     container_name: chat-relay-minio-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     command: ["server", "/data"]
@@ -324,7 +324,8 @@ services:
 
   # The bucket. Same no-container_name rule as chat-relay-init, same create-only idempotence.
   chat-relay-minio-init:
-    image: quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z   # quay.io — see the minio service above
+    # the store's own image: it carries `mc` and /bin/sh, so the bucket needs no second image (see above)
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     restart: "no"
     depends_on:
       chat-relay-minio:

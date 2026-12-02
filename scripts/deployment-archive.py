@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """deployment-archive — move a whole deployment to another machine, and prove it arrived.
 
-    bbox export [--mode config|full] [--out DIR] [--quiesce] [--force]
-    bbox import [DIR] [--force]
-    bbox export --verify DIR          # re-read the live estate and diff it against DIR's manifest
+    dgo export [--mode config|full] [--out DIR] [--quiesce] [--force]
+    dgo import [DIR] [--force]
+    dgo export --verify DIR          # re-read the live estate and diff it against DIR's manifest
+    deployment-archive.py export --files-in-place --out DIR   # the nightly backup's export only (FILES IN PLACE)
 
 THE PROBLEM THIS EXISTS FOR. `zip -r deployment.zip digital-office/` looks like a backup and is
 not one. Every database, every n8n workflow and credential, every document, every auth user and
@@ -48,6 +49,18 @@ SECRETS. The archive necessarily contains key material — an n8n credential dum
 same N8N_ENCRYPTION_KEY yields rows that look fine and cannot be decrypted, which is a restore that
 appears to succeed. So `.env` and friends travel in the archive, and this driver REFUSES to write to
 any path git does not ignore. See _assert_gitignored().
+
+FILES IN PLACE (`--files-in-place`, the nightly restic run's export only: data-management backup_run.py;
+C14, DGO-2623). Measured on vps1 2026-11-28: the whole office staged as tarballs was about 15 GB against
+9.7 GB free (data/meet/recordings 7.4 GB of mp4, n8n's .n8n/storage 3.6 GB, the apitools_asr_data cache
+3.4 GB), and a `tar czf` stream defeats restic's dedup, so every night would have been uploaded whole.
+With the option, a volume or a folder this driver would tar is NOT copied: the manifest records it as
+kind `in-place`, with its source (the docker volume, or the host path) and its fixed place in the
+snapshot (`files/volumes/<volume>`, `files/paths/<repo path>`, beside this directory: the run mounts
+each there read-only and restic reads it where it lies). What is HOT stays a dump: the app hooks still
+run, their ARTIFACTs are staged here as always, and a store a hook claims (SKIPVOL) is read by its hook
+alone. A volume an app declares a cache (`data.cache`) is left out, and named as left out. `import`
+reads such an entry from its place where it would unpack a tarball. Without the option nothing changes.
 """
 import argparse
 import hashlib
@@ -73,7 +86,7 @@ FORMAT_VERSION = 1
 # states: the app's hooks/backup emits `SKIPVOL <volume>` for anything it handled itself, and the
 # redis app's hook emits it for a volume it deliberately does not carry (and re-proves that decision
 # on every run). Two places recording "this volume is special" is exactly how §1-§3 of
-# ai/context/platform-os-consolidation.md happened. A volume the driver does not see a SKIPVOL for
+# context/dgo/platform-os-consolidation.md happened. A volume the driver does not see a SKIPVOL for
 # is tarred, full stop.
 
 # Files that a `git clone` does not bring and a restore cannot work without. Gitignored by design,
@@ -399,7 +412,7 @@ def installed_apps():
 
     Needed because "enabled" is a runtime disposition while a volume is durable state.
     app.schema.json is explicit that disabling an app "ALWAYS keeps data (that is what makes the
-    toggle stateful)" — only `bbox apps uninstall --purge` deletes it. So the set of apps whose data
+    toggle stateful)" — only `dgo apps uninstall --purge` deletes it. So the set of apps whose data
     must survive a machine move is the INSTALLED set, not the enabled one.
     """
     out = []
@@ -574,12 +587,28 @@ def app_shares(aid):
     return set(((app_manifest(root, aid).get("data") or {}).get("shares") or [])) if root else set()
 
 
+#: the name of an in-place entry (`volumes/<v>.in-place`, `binds/<a__b>.in-place`): a manifest entry, never a file here
+IN_PLACE = ".in-place"
+
+
+def in_place_at(of, name):
+    """The fixed place of an in-place store in the snapshot (FILES IN PLACE), relative to the archive directory's parent
+    — the snapshot's /backup, the archive itself being /backup/office: `files/volumes/<volume>`, or `files/paths/<repo
+    path>` for a folder. Fixed, so one office's nights stay one group of restic snapshots (forget --group-by host,paths),
+    and a restore derives it from the entry alone, never from what the archive says."""
+    return f"files/volumes/{name}" if of in ("volume", "volume-dormant") else f"files/paths/{name}"
+
+
 def volume_of(rel, e):
-    """The volume a volume artifact restores (`volumes/<v>.tar.gz`, parsed as the restore parses it), or ""."""
+    """The volume a volume artifact restores (`volumes/<v>.tar.gz`, or `volumes/<v>.in-place` read in place, parsed as
+    the restore parses them), or ""."""
     p = pathlib.PurePosixPath(rel)
     if e.get("kind") in ("volume", "volume-dormant") and p.parent.as_posix() == "volumes" \
             and p.name.endswith(".tar.gz"):
         return p.name[:-len(".tar.gz")]
+    if e.get("kind") == "in-place" and e.get("of") in ("volume", "volume-dormant") \
+            and p.parent.as_posix() == "volumes" and p.name.endswith(IN_PLACE):
+        return p.name[:-len(IN_PLACE)]
     return ""
 
 
@@ -875,10 +904,10 @@ def _volume_exists(vol):
     return r.returncode == 0
 
 
-def _run_hook(path: pathlib.Path, args):
-    """Run an app hook and parse its ARTIFACT / FACT / SKIPVOL lines."""
+def _run_hook(path: pathlib.Path, args, env=None):
+    """Run an app hook and parse its ARTIFACT / FACT / SKIPVOL lines. `env`: variables for this hook alone."""
     interp = [sys.executable] if path.suffix == ".py" else ["bash"]
-    r = run(interp + [str(path)] + list(args), env=docker_env())
+    r = run(interp + [str(path)] + list(args), env={**docker_env(), **(env or {})})
     out = (r.stdout or b"").decode("utf-8", "replace")
     err = (r.stderr or b"").decode("utf-8", "replace")
     parsed = {"artifacts": [], "facts": {}, "skipvols": []}
@@ -947,6 +976,19 @@ def cmd_export(a):
         raise SystemExit(f"[archive] {out} holds an archive of {(man.get('scope') or {}).get('app') or 'the whole office'}"
                          f", not of {getattr(a, 'app', None) or 'the whole office'}: resume it with the same scope, "
                          "or export into another directory (--force starts this one again)")
+    # FILES IN PLACE (the module's header): the nightly backup's export of the whole office, as it runs
+    in_place = bool(getattr(a, "files_in_place", False))
+    if in_place and getattr(a, "app", None):
+        raise SystemExit("[archive] --files-in-place is the nightly backup's export of the whole office, never of one app")
+    if in_place and a.quiesce:
+        raise SystemExit("[archive] --files-in-place with --quiesce: the files are read after the export, by restic, "
+                         "once the writers run again — the quiesce would cover the dumps alone")
+    # …and a run resumes only an archive of its own kind: a tarball and an in-place entry of one store in one manifest
+    # would restore it twice
+    if man.get("artifacts") and bool(man.get("files_in_place")) != in_place:
+        raise SystemExit(f"[archive] {out} holds an archive {'with' if man.get('files_in_place') else 'without'} "
+                         "--files-in-place: resume it the same way, or export into another directory (--force starts "
+                         "this one again)")
     man.setdefault("format_version", FORMAT_VERSION)
     man.setdefault("artifacts", {})
     man.setdefault("facts", {})
@@ -959,6 +1001,8 @@ def cmd_export(a):
         "quiesced": bool(a.quiesce),
         "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     })
+    if in_place:
+        man["files_in_place"] = True       # an archive without the option has no such key, as before it existed
 
     def save():
         mpath.write_text(json.dumps(man, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -982,6 +1026,35 @@ def cmd_export(a):
         e = man["artifacts"].get(rel)
         p = out / rel
         return bool(e) and p.exists() and p.stat().st_size == e["bytes"] and not a.force
+
+    # FILES IN PLACE. Which kind each store is, and so how a night reads it:
+    #   HOT — a live database: its app's hook dumps it (an ARTIFACT staged here: n8n's pg_dump, supabase's and the
+    #     platform postgres's, authentik's, glitchtip's, Plane's; Examplex's SQLite through SQLite's online backup) and
+    #     claims its store (SKIPVOL), which is then never read as files; redis's hook claims its volume and carries none.
+    #   AT REST — files written whole and then left: the meeting recordings (mp4), n8n's binary data and home (.n8n,
+    #     whose hook leaves it here when told ARCHIVE_FILES_IN_PLACE), the drive's and Plane's objects, apitools' storage:
+    #     read where they lie by restic (in_place below), as the tar read them. A store with no hook — a SQLite file
+    #     among them (sites' state) — is read as its tar read it, no worse.
+    #   CACHE — `data.cache`: fetched or run again, left out (EXF-92: the off-server copy never carries it).
+    cache = {}
+    if in_place:
+        for root, aid in installed_apps():
+            for v in ((app_manifest(root, aid).get("data") or {}).get("cache") or []):
+                cache.setdefault(v, aid)
+
+    def keep_in_place(rel, of, app, source, name, note, **extra):
+        """`rel` is not copied: restic reads `source` where it lies, mounted read-only at its fixed place (in_place_at)."""
+        man["artifacts"][rel] = {"kind": "in-place", "of": of, "sha256": "", "bytes": 0, "note": note, "app": app,
+                                 "source": source, "place": in_place_at(of, name), **extra}
+        say(f"  > {rel[:-len(IN_PLACE)]}: in place — {source}, read at /backup/{in_place_at(of, name)}")
+        save()
+
+    def leave_cache(vol, app):
+        man["artifacts"][f"volumes/{vol}.CACHE"] = {
+            "kind": "skipped", "bytes": 0, "sha256": "", "app": app,
+            "note": f"{app}'s cache (data.cache): fetched or run again, so left out of this copy"}
+        say(f"  - {vol}: {app}'s cache (data.cache) — left out")
+        save()
 
     # SCOPE. A whole-deployment export walks the enabled apps; --app narrows to one app's declared
     # stores and produces an archive that stands on its own — the unit you move when you want THIS
@@ -1023,7 +1096,11 @@ def cmd_export(a):
                 say(f"quiescing {len(stopped)} writer(s): {' '.join(stopped)}")
                 sh(["docker", "stop"] + stopped, env=docker_env())
 
-        # 1. apps that own their own snapshot
+        # 1. apps that own their own snapshot. A hook is told FILES IN PLACE by its environment (docker_env carries it):
+        # one that copies files at rest beside its dump (n8n's home) then leaves them to step 2/3, read in place
+        os.environ.pop("ARCHIVE_FILES_IN_PLACE", None)
+        if in_place:
+            os.environ["ARCHIVE_FILES_IN_PLACE"] = "1"
         (out / "apps").mkdir(exist_ok=True)
         handled = set()
         for root, aid in apps:
@@ -1050,6 +1127,12 @@ def cmd_export(a):
                 continue
             if not _volume_exists(vol):
                 say(f"  - {vol}: does not exist on this engine (app never started) — skipped")
+                continue
+            if in_place and vol in cache:
+                leave_cache(vol, aid)
+                continue
+            if in_place:
+                keep_in_place(f"volumes/{vol}{IN_PLACE}", "volume", aid, f"{project_name()}_{vol}", vol, aid)
                 continue
             rel = f"volumes/{vol}.tar.gz"
             if done(rel):
@@ -1126,9 +1209,17 @@ def cmd_export(a):
             for v in ((m.get("data") or {}).get("volumes") or []) + datamoves.carried_volumes(REPO, aid, m):
                 dormant.setdefault(v, aid)
         for vol, aid in sorted(dormant.items()):
-            if vol in handled or f"volumes/{vol}.tar.gz" in man["artifacts"]:
+            # (an in-place entry or a cache's is written by FILES IN PLACE alone, so never there without it)
+            if vol in handled or any(f"volumes/{vol}{s}" in man["artifacts"] for s in (".tar.gz", IN_PLACE, ".CACHE")):
                 continue
             if not _volume_exists(vol):
+                continue
+            if in_place and vol in cache:
+                leave_cache(vol, aid)
+                continue
+            if in_place:
+                say(f"  ~ {vol}: {aid} is installed but disabled — its data is kept, so it is carried")
+                keep_in_place(f"volumes/{vol}{IN_PLACE}", "volume-dormant", aid, f"{project_name()}_{vol}", vol, aid)
                 continue
             rel = f"volumes/{vol}.tar.gz"
             if done(rel):
@@ -1180,7 +1271,8 @@ def cmd_export(a):
                 # a tarball of it an earlier run into this directory left (before the claim) goes: resumability
                 # keeps what is on disk, and a restore would unpack it over the dump's database (its second reader)
                 stale = "binds/" + relpath.replace("/", "__") + ".tar.gz"
-                if man["artifacts"].pop(stale, None) is not None:
+                popped = [man["artifacts"].pop(s, None) for s in (stale, stale[:-len(".tar.gz")] + IN_PLACE)]
+                if any(p is not None for p in popped):
                     save()
                 (out / stale).unlink(missing_ok=True)
                 man["artifacts"].setdefault("binds/" + relpath.replace("/", "__") + ".HANDLED", {
@@ -1197,6 +1289,13 @@ def cmd_export(a):
                     if a.mode == "config" else [])
             # …and a claimed store INSIDE a bind above it (data/<app> beside data/<app>/db) is left out of that one too
             excl += [c for c in claimed if c.startswith(relpath + "/")]
+            if in_place:
+                # read where it lies; what this tar would exclude, restic excludes (backup_run's --exclude)
+                keep_in_place("binds/" + relpath.replace("/", "__") + IN_PLACE, "bind", bind_owner.get(relpath),
+                              str(REPO / relpath), relpath,
+                              relpath + (f"  (excluded: {', '.join(excl)})" if excl else ""),
+                              exclude=[e[len(relpath) + 1:] for e in excl])
+                continue
             rel = "binds/" + relpath.replace("/", "__") + ".tar.gz"
             if done(rel):
                 say(f"  = {rel} (already complete)")
@@ -1327,7 +1426,7 @@ def cmd_export(a):
     # The manifest is carried across runs so an interrupted export can resume, and that memory has a
     # cost: an artifact this run no longer produces stays recorded forever. It happened immediately —
     # ownership of the auth/storage dump moved from platform-base/postgres to apps/supabase, and the
-    # next `bbox import` failed with "missing artifact apps/postgres/supabase-auth-storage.dump"
+    # next `dgo import` failed with "missing artifact apps/postgres/supabase-auth-storage.dump"
     # against a perfectly complete archive.
     #
     # Pruning is safe here and only here: control reaches this line only after every phase completed,
@@ -1335,7 +1434,7 @@ def cmd_export(a):
     # It is still reported — a quietly shrinking backup is the thing this whole file exists to
     # prevent.
     gone = [rel for rel, e in man["artifacts"].items()
-            if e["kind"] != "skipped" and not (out / rel).exists()]
+            if e["kind"] not in ("skipped", "in-place") and not (out / rel).exists()]
     for rel in gone:
         del man["artifacts"][rel]
     if gone:
@@ -1346,6 +1445,11 @@ def cmd_export(a):
     save()
     say(f"DONE  {len(man['artifacts'])} artifact(s), {total/1e6:.1f} MB total")
     say(f"      {out}")
+    if in_place:
+        kept = [e for e in man["artifacts"].values() if e["kind"] == "in-place"]
+        say(f"      in place, NOT in this directory: {len(kept)} store(s), each read by restic at /backup/<place> "
+            f"(`place` in the manifest); left out as caches: "
+            + (", ".join(r[len('volumes/'):-len('.CACHE')] for r in man["artifacts"] if r.endswith(".CACHE")) or "none"))
     print()
     # The handling advice DIFFERS by scope, and getting it wrong is not cosmetic: an app-scoped
     # archive carries no .env, so telling the operator it "holds .env in clear" would have them
@@ -1357,7 +1461,7 @@ def cmd_export(a):
         print("                           encrypted under a platform key restores unreadable unless")
         print("                           you carry that key across deliberately and separately.")
         print()
-        print(f"  On the target machine:  ./bbox data import <dir> --app {scope_app}")
+        print(f"  On the target machine:  ./dgo data import <dir> --app {scope_app}")
     else:
         print("  Travels IN the archive : " + ", ".join(carried + declared_carried))
         if man.get("undeclared_volumes") or man.get("anonymous_volumes"):
@@ -1368,7 +1472,7 @@ def cmd_export(a):
         print("                           channel you trust, and delete it from the source machine when")
         print("                           the restore is verified.")
         print()
-        print("  On the new machine:  unzip → ./bbox import <dir> → ./bbox run")
+        print("  On the new machine:  unzip → ./dgo import <dir> → ./dgo run")
     return 0
 
 
@@ -1380,6 +1484,20 @@ def _untar_volume(vol, src: pathlib.Path):
     sh(["docker", "run", "--rm", "-v", f"{full}:/v", "-v", f"{src.parent}:/in:ro",
         "alpine", "sh", "-c",
         f"rm -rf /v/* /v/.[!.]* 2>/dev/null; tar xzf /in/{src.name} -C /v"], env=docker_env())
+
+
+def _copy_in(src: pathlib.Path, mount, empty_first=False):
+    """FILES IN PLACE: put back a store from the directory a restic restore left at its place, where its tarball would
+    be unpacked: through a container (its files are root's, and their owners and modes come back as the tar's did),
+    into `mount` — a volume's name, or a host directory — emptied first for a volume, as _untar_volume empties one."""
+    empty = "rm -rf /v/* /v/.[!.]* 2>/dev/null; " if empty_first else ""
+    sh(["docker", "run", "--rm", "-v", f"{mount}:/v", "-v", f"{src}:/in:ro", "alpine", "sh", "-c",
+        f"{empty}cp -a /in/. /v/"], env=docker_env())
+
+
+def _of(e):
+    """The kind of store an artifact restores: its own kind, or for an in-place entry the store it was read as."""
+    return e.get("of") if e.get("kind") == "in-place" else e.get("kind")
 
 
 def carried_artifact(kind, note):
@@ -1457,18 +1575,27 @@ def restore_skips(artifacts, cfg):
     Known limit: a bind of an app that is installed but NOT enabled here, and that no app declares in
     data.paths, is in no compose config this office renders, so it is skipped by name (DGO-1510 slice 2:
     data.paths as the bind contract, with its gate).
+
+    An in-place entry (FILES IN PLACE) is judged as the store it was read as (`of`), by the same rules under its own
+    name (`<…>.in-place`), and is read only from the fixed place that name gives it (in_place_at): a `place` the archive
+    names otherwise is skipped by name, never read.
     """
     binds, volumes, sqls = None, None, None
     carried = SECRET_PATHS + DECLARATION_PATHS
     skips = {}
     for rel, e in artifacts.items():
-        kind = e.get("kind")
+        kind, suffix = e.get("kind"), ".tar.gz"
+        if kind == "in-place":
+            kind, suffix = e.get("of"), IN_PLACE
+            if kind not in ("bind", "volume", "volume-dormant"):
+                skips[rel] = f"an in-place entry of {kind!r}: only a volume or a folder is read in place"
+                continue
         if kind == "bind":
             if binds is None:
                 owner, _located = path_owner_map()
                 binds = writable_binds(cfg) | set(owner)
                 # the folder a store came from (`path:`, DGO-2019) is its app's own, as its old volume is: a backup of
-                # an office that still ran from it carries it, and the next `bbox run` here moves it into the folder —
+                # an office that still ran from it carries it, and the next `dgo run` here moves it into the folder —
                 # or, where the store moved here and was written since, decides a CONFLICT, as for an old volume
                 for root, aid in installed_apps():
                     binds |= set(datamoves.old_folders(app_manifest(root, aid)))
@@ -1479,13 +1606,15 @@ def restore_skips(artifacts, cfg):
                 skips[rel] = f"{raw!r} is not a path inside the checkout"
             elif norm not in binds:
                 skips[rel] = f"{norm!r} is not a directory this office mounts read-write or an app declares"
-            elif rel != "binds/" + norm.replace("/", "__") + ".tar.gz":
-                skips[rel] = f"a bind for {norm!r} must be named binds/{norm.replace('/', '__')}.tar.gz"
+            elif rel != "binds/" + norm.replace("/", "__") + suffix:
+                skips[rel] = f"a bind for {norm!r} must be named binds/{norm.replace('/', '__')}{suffix}"
             elif any(norm == c or norm.startswith(c + "/") for c in carried):
                 skips[rel] = f"{norm!r} is a carried secret or declaration, installed by its own rule"
             elif (REPO / norm).exists() and not (REPO / norm).is_dir():
                 # a single-file mount (a postgres init .sql, a password file): a tree is never unpacked over it
                 skips[rel] = f"{norm!r} is a file here, not a directory"
+            elif suffix == IN_PLACE and e.get("place") != in_place_at("bind", norm):
+                skips[rel] = f"the folder {norm!r} is read in place only at {in_place_at('bind', norm)}"
         elif kind in ("sql", "sql-functions"):
             if sqls is None:
                 sqls = {(aid, (decl or {}).get("database")) for aid, decl in app_sql_decls(installed_apps())}
@@ -1500,14 +1629,16 @@ def restore_skips(artifacts, cfg):
                     for v in ((m.get("data") or {}).get("volumes") or []):
                         volumes.add(v if isinstance(v, str) else (v or {}).get("name"))
                     # an old volume of a store now in data/<app>/ (DGO-2019): a backup of an office that still ran
-                    # from it carries it, and the next `bbox run` moves it into the folder
+                    # from it carries it, and the next `dgo run` moves it into the folder
                     volumes.update(datamoves.old_volumes(m))
             r = pathlib.PurePosixPath(rel)
-            vol = r.name[:-len(".tar.gz")] if r.name.endswith(".tar.gz") else ""
+            vol = r.name[:-len(suffix)] if r.name.endswith(suffix) else ""
             if r.parent.as_posix() != "volumes" or not _VOLUME_NAME_RE.fullmatch(vol):
-                skips[rel] = "not a volume archive by the name the export gives one (volumes/<name>.tar.gz)"
+                skips[rel] = f"not a volume archive by the name the export gives one (volumes/<name>{suffix})"
             elif vol not in volumes:
                 skips[rel] = f"no app installed here declares the volume {vol!r}"
+            elif suffix == IN_PLACE and e.get("place") != in_place_at(kind, vol):
+                skips[rel] = f"the volume {vol!r} is read in place only at {in_place_at(kind, vol)}"
     return skips
 
 
@@ -1586,7 +1717,11 @@ def _assert_app_owns(aid, artifacts):
     foreign = []
     for rel, e in sorted(artifacts.items()):
         kind = e.get("kind")
-        if kind in ("volume", "volume-dormant"):
+        if kind == "in-place" and _of(e) in ("volume", "volume-dormant"):     # FILES IN PLACE: as the volume it is
+            ok = volume_of(rel, e) in volumes
+        elif kind == "in-place" and _of(e) == "bind":
+            ok = owner_of_path((e.get("note") or "").split("  ")[0], owner, located)[0] == aid
+        elif kind in ("volume", "volume-dormant"):
             ok = (pathlib.PurePosixPath(rel).parent.as_posix() == "volumes"
                   and pathlib.PurePosixPath(rel).name[:-len(".tar.gz")] in volumes)
         elif kind == "bind":
@@ -1656,6 +1791,26 @@ def cmd_import(a):
     if only:
         _assert_app_owns(only, man["artifacts"])
 
+    # A MERGE (--merge, C21): only what the target LACKS, and only through the app's own hooks/restore, which must
+    # say it takes one (it reads DGO_RESTORE_MERGE; postgres's header is the contract). Nothing else of the archive
+    # is written — a bind, a volume, the per-app SQL (pg_restore --clean), a secret or a declaration would put the
+    # source's copy over the target's own: for postgres, vps1's pgsodium key over the HP's.
+    merge_env = None
+    if getattr(a, "merge", False):
+        root = next((r for r, i in installed_apps() if i == only), None)
+        hook = app_hook(root, only, "restore") if root else None
+        if not hook or "DGO_RESTORE_MERGE" not in hook.read_text(encoding="utf-8", errors="replace"):
+            raise SystemExit(f"[archive] REFUSING --merge: {only}'s hooks/restore does not take a merge (it never "
+                             "reads DGO_RESTORE_MERGE), so its restore is of the whole store")
+        mine = f"apps/{only}/"
+        for rel in sorted(r for r in man["artifacts"] if not r.startswith(mine)):
+            say(f"  ! {rel} NOT restored: a merge writes only what {only}'s own hooks/restore merges")
+        man["artifacts"] = {r: e for r, e in man["artifacts"].items() if r.startswith(mine)}
+        merge_env = {"DGO_RESTORE_MERGE": "plan" if a.dry_run else "absent",
+                     "DGO_RESTORE_MERGE_TABLES": a.tables or ""}
+        say(f"MERGE into what is here: the tables it lacks{', and rows of ' + a.tables if a.tables else ''}"
+            + (" — DRY RUN, rolled back" if a.dry_run else ""))
+
     say(f"restoring {d}")
     say(f"  from deployment '{man['deployment_name']}' (project '{man['compose_project']}')"
         f" mode={man['mode']} quiesced={man['quiesced']}")
@@ -1720,13 +1875,22 @@ def cmd_import(a):
     for rel, e in sorted(man["artifacts"].items()):
         if e["kind"] == "skipped":
             continue
+        if e["kind"] == "in-place":
+            # FILES IN PLACE: a directory where the snapshot's restore left it, beside this one (/backup/files beside
+            # /backup/office). Its bytes are restic's to vouch for (content-addressed, and `check` reads them).
+            if not (d.parent / str(e.get("place") or "")).is_dir():
+                raise SystemExit(f"[archive] missing artifact {rel}: no directory {d.parent / str(e.get('place'))} "
+                                 "— restore the snapshot's /backup/files with its /backup/office")
+            continue
         p = d / rel
         if not p.exists():
             raise SystemExit(f"[archive] missing artifact {rel}")
         digest, size = sha256_size(p)
         if digest != e["sha256"]:
             raise SystemExit(f"[archive] checksum mismatch on {rel}")
-    say(f"  {len([e for e in man['artifacts'].values() if e['kind'] != 'skipped'])} artifact(s) verified")
+    say(f"  {len([e for e in man['artifacts'].values() if e['kind'] not in ('skipped', 'in-place')])} artifact(s) "
+        "verified" + (f", {sum(e['kind'] == 'in-place' for e in man['artifacts'].values())} read in place"
+                      if any(e["kind"] == "in-place" for e in man["artifacts"].values()) else ""))
 
     # ── secrets ─────────────────────────────────────────────────────────────────────────────────
     # BEFORE anything else, because an n8n dump restored without the matching N8N_ENCRYPTION_KEY
@@ -1791,10 +1955,10 @@ def cmd_import(a):
     # …and each allowed bind's REAL directory is pinned before the first tree is unpacked: `docker -v` follows a
     # link, so a link one bind's tree planted where another bind goes would aim that one's root unpack elsewhere
     pinned = {rel: os.path.realpath(REPO / e["note"].split("  ")[0])
-              for rel, e in man["artifacts"].items() if e["kind"] == "bind" and rel not in rskips}
+              for rel, e in man["artifacts"].items() if _of(e) == "bind" and rel not in rskips}
 
     for rel, e in sorted(man["artifacts"].items()):
-        if e["kind"] != "bind" or rel in rskips:
+        if _of(e) != "bind" or rel in rskips:
             continue
         relpath = e["note"].split("  ")[0]
         target = REPO / relpath
@@ -1803,6 +1967,11 @@ def cmd_import(a):
                 f"(a link appeared there during this restore)")
             continue
         target.mkdir(parents=True, exist_ok=True)
+        if e["kind"] == "in-place":
+            # FILES IN PLACE: the folder as the snapshot's restore left it, put back where its tarball would be unpacked
+            _copy_in(d.parent / e["place"], target)
+            say(f"  bind -> {relpath}   (read in place: {e['place']})")
+            continue
         # Through a container, for the mirror of the reason _tar_dir_as_root exists: these trees
         # contain root-owned files, and an unprivileged host `tar -x` cannot restore their ownership
         # — it would hand apitools a cache it can read and a directory it cannot write.
@@ -1816,12 +1985,19 @@ def cmd_import(a):
     # would have exported those volumes faithfully and then silently declined to restore them —
     # a backup that passes every check and quietly drops the data of every disabled app.
     for rel, e in sorted(man["artifacts"].items()):
-        if e["kind"] not in ("volume", "volume-dormant") or rel in rskips:
+        if _of(e) not in ("volume", "volume-dormant") or rel in rskips:
             continue
-        vol = pathlib.Path(rel).name[:-len(".tar.gz")]
-        _untar_volume(vol, d / rel)
+        if e["kind"] == "in-place":
+            # FILES IN PLACE: the volume as the snapshot's restore left it, emptied and filled as _untar_volume does
+            vol = volume_of(rel, e)
+            sh(["docker", "volume", "create", f"{project_name()}_{vol}"], env=docker_env())
+            _copy_in(d.parent / e["place"], f"{project_name()}_{vol}", empty_first=True)
+        else:
+            vol = pathlib.Path(rel).name[:-len(".tar.gz")]
+            _untar_volume(vol, d / rel)
         say(f"  volume -> {project_name()}_{vol}"
-            + ("   (app was disabled at export; data restored)" if e["kind"] == "volume-dormant" else ""))
+            + ("   (app was disabled at export; data restored)" if _of(e) == "volume-dormant" else "")
+            + (f"   (read in place: {e['place']})" if e["kind"] == "in-place" else ""))
 
     # per-app SQL, written only by an --app export. pg_restore --clean so a re-import is idempotent;
     # --if-exists so the first import into an empty database does not fail on the drops.
@@ -1877,7 +2053,8 @@ def cmd_import(a):
         if not hook or not src.is_dir():
             continue
         say(f"app {aid}: {hook.relative_to(REPO).as_posix()}")
-        res = _run_hook(hook, [str(src), man["mode"]])
+        res = (_run_hook(hook, [str(src), man["mode"]], env=merge_env) if merge_env
+               else _run_hook(hook, [str(src), man["mode"]]))
         before = man["facts"].get(aid, {})
         for k, v in sorted(res["facts"].items()):
             was = before.get(k)
@@ -1885,6 +2062,11 @@ def cmd_import(a):
             print(f"    {flag} {aid}.{k}: exported={was} restored={v}")
             if flag == "DIFF":
                 man.setdefault("_diffs", []).append(f"{aid}.{k}: {was} -> {v}")
+        if merge_env:
+            # the hook prints the facts of what it merged and of nothing else: the diff is of those alone
+            rest = sorted(set(before) - set(res["facts"]))
+            say(f"  merge: {len(res['facts'])} fact(s) judged, of the tables it brought; not judged "
+                f"({len(rest)}, not brought): {', '.join(rest) or 'none'}")
 
     diffs = man.get("_diffs") or []
     if diffs:
@@ -1892,30 +2074,58 @@ def cmd_import(a):
         for x in diffs:
             print(f"    {x}")
         return 1
-    say("DONE — every recorded fact matches. Now: ./bbox run")
+    if merge_env and a.dry_run:
+        say("DRY RUN — the merge's transactions ran and were rolled back; nothing was written")
+        return 0
+    say("DONE — every fact of the merged tables matches" if merge_env
+        else "DONE — every recorded fact matches. Now: ./dgo run")
     return 0
 
 
 def cmd_verify(a):
-    """Re-read the LIVE estate and diff it against a manifest's recorded facts."""
+    """Re-read the LIVE estate and diff it against a manifest's recorded facts.
+
+    Each enabled app's `hooks/facts` prints, read-only and dumping nothing, the keys its backup printed, and each is
+    compared. What was NOT compared is never a pass. Measured on vps1 (2026-11-28): an n8n archive (workflows 90, active
+    78, credentials 25…) was verified, nothing was compared (n8n had no facts hook), and verify printed nothing and
+    exited 0. So: an app whose facts the manifest records and that no facts hook here reads is NOT CHECKED, a recorded
+    key the app's hook did not print is NOT CHECKED, each of them fails verify, and a verify that compared nothing
+    at all fails."""
     d = pathlib.Path(a.dir).resolve()
     man = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
-    bad = 0
+    recorded = {aid: f for aid, f in (man.get("facts") or {}).items() if f}
+    bad = compared = 0
+    read = set()
     for root, aid in enabled_apps():
         hook = app_hook(root, aid, "facts")
         if not hook:
             continue
-        res = _run_hook(hook, [])
+        # the archive's mode: a fact only a full export records (n8n's executions) is printed for a full one only
+        res = _run_hook(hook, [man.get("mode") or "full"])
+        read.add(aid)
+        was_all = recorded.get(aid) or {}
         for k, v in sorted(res["facts"].items()):
-            was = (man.get("facts", {}).get(aid) or {}).get(k)
+            was = was_all.get(k)
             same = str(was) == str(v)
+            compared += 1
             bad += 0 if same else 1
             print(f"  {'OK ' if same else 'DIFF'} {aid}.{k}: manifest={was} live={v}")
+        for k in sorted(set(was_all) - set(res["facts"])):
+            bad += 1
+            print(f"  NOT CHECKED {aid}.{k}: manifest={was_all[k]}, and its hooks/facts printed no such fact here")
+    for aid in sorted(set(recorded) - read):
+        bad += 1
+        keys = sorted(recorded[aid])
+        print(f"  NOT CHECKED {aid}: the manifest records {len(keys)} fact(s) of it ({', '.join(keys[:6])}"
+              f"{', …' if len(keys) > 6 else ''}), and no hooks/facts of an app enabled here reads them")
+    if not compared:
+        print("  NOTHING COMPARED: not one fact of this archive was read back from the live estate — not a pass")
+        return 1
     return 1 if bad else 0
 
 
 def main():
-    p = argparse.ArgumentParser(prog="bbox export|import")
+    p = argparse.ArgumentParser(prog="dgo export|import")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     e = sub.add_parser("export")
@@ -1930,8 +2140,12 @@ def main():
     e.add_argument("--app", metavar="ID",
                    help="export ONLY this app's declared stores, as a self-contained archive that "
                         "can be imported into a different deployment on its own")
-    # `bbox export --verify DIR`, the form this file's header documents: bbox hands every word after `export` to
-    # this parser, so the `verify` subcommand below had no door from bbox at all (issues/a-stranger-cannot-follow-…)
+    e.add_argument("--files-in-place", action="store_true",
+                   help="the nightly restic backup's export only: record each volume and folder instead of tarring "
+                        "it (restic reads it where it lies), leave caches (data.cache) out; dumps are staged as "
+                        "always (FILES IN PLACE in this file's header)")
+    # `dgo export --verify DIR`, the form this file's header documents: dgo hands every word after `export` to
+    # this parser, so the `verify` subcommand below had no door from dgo at all (issues/a-stranger-cannot-follow-…)
     e.add_argument("--verify", metavar="DIR",
                    help="export nothing: re-read the live estate and diff it against the manifest in DIR")
     e.set_defaults(fn=cmd_export)
@@ -1945,6 +2159,14 @@ def main():
     i.add_argument("--allow-shared-network", action="store_true",
                    help="permit joining a network another compose project is on. An outright ALIAS "
                         "collision is refused regardless — see assert_network_isolation.")
+    i.add_argument("--merge", action="store_true",
+                   help="with --app: restore only what this office LACKS, through the app's own hooks/restore "
+                        "(which must take a merge): a table on both sides is refused unless named in --tables. "
+                        "Nothing else of the archive is written")
+    i.add_argument("--tables", metavar="A,S.B",
+                   help="with --merge: tables on both sides to insert the archive's absent rows into, by primary key")
+    i.add_argument("--dry-run", action="store_true",
+                   help="with --merge: run the merge's transactions, measure, and roll them back")
     i.set_defaults(fn=cmd_import)
 
     v = sub.add_parser("verify")
@@ -1956,9 +2178,14 @@ def main():
         # an empty DIR (`--verify "$DIR"` with DIR unset) must not fall through into a full export
         if not a.verify.strip():
             p.error("export --verify needs the directory of an export's manifest")
-        if a.out or a.app or a.quiesce or a.force or a.mode != "full":
+        if a.out or a.app or a.quiesce or a.force or a.files_in_place or a.mode != "full":
             p.error("export --verify reads the live estate against DIR's manifest; it takes no export option")
         a.dir, a.fn = a.verify, cmd_verify
+    if a.cmd == "import":
+        if (a.tables or a.dry_run) and not a.merge:
+            p.error("--tables and --dry-run are a merge's: add --merge")
+        if a.merge and not a.app:
+            p.error("--merge needs --app ID: a merge is one app's, through its own hooks/restore")
     try:
         return a.fn(a)
     except RuntimeError as ex:

@@ -1,19 +1,35 @@
 name: fresh-install
 
-# A clean machine, the documented path and nothing else: git, `bbox install debian`, a secretless .env,
-# the product's default state with the BASE collection, then `bbox run`. The drill the MacBook's engine
-# cannot host: beside a live office the base bring-up drove it to load 82 on 4 cores (the 0.2.0 drill,
-# DGO-1040). GitHub's runners are fresh Ubuntus with systemd — 24.04 and 26.04, the two LTS releases a
-# client's new VPS comes with — so this is also the path that VPS takes. Only on request — it spends hosted minutes (this repo chose a self-hosted runner over
-# them; .github/workflows/ci-verify.yml): a push to dgo-stable whose head commit says "[fresh-install]"
-# runs it on that commit, and a skipped job costs nothing. (workflow_dispatch works once this file is
-# on the default branch, which GitHub requires for it.)
+# A clean machine and a stranger's path to a signed-in office, on every version tag (v04b-006, DGO-2378):
+# a person who is NOT in the docker group runs `packaging/install.sh` the way the site hands it (`curl … | bash`
+# reads it from a pipe), the first-admin line it prints is used over HTTP, and the console's `/api/office` must
+# answer that admin's session. Three times are printed for the tag — the engine, the first run, the first
+# sign-in — with this run's address, on both LTS Ubuntus a client's new VPS comes with.
 #
-#   gh workflow run fresh-install.yml --ref dgo-stable -f ref=<commit|branch|tag>
+# What it replaced (until 2026-11-25): `dgo install debian` + a secretless .env + six apps switched off +
+# `dgo run`, as the runner's own user (already in the docker group), and nothing opened. Its last green run, on
+# public 0.3.7 (45496593684): 6.7 min on 24.04 and 7.3 on 26.04 for the BASE collection. This one installs the
+# product's default, as a stranger gets it, so expect it to be slower; the target (v040-503/506) is under 10 min.
+#
+# The machines: GitHub's own, one per system, named and never "-latest" (it moved to 26.04 under v0.2.0,
+# b32afc37). 26.04 is the harder one: Docker publishes only 29.x for it (the installer takes 28.x from the noble
+# channel) and python3 is 3.14 for every host-side script (DGO-1038). The private repository's account cannot
+# start GitHub's machines while its payment is due (DGO-1116): a tag runs this in the public copy only.
+#
+# When:
+#   * a version tag (v0.4.0), in the public copy: install.sh clones that tag itself (DGO_REF), exactly as a
+#     person who asked for that version would;
+#   * a dispatch, with `ref` (a commit, branch or tag; empty = the dispatched ref): that ref's tree is put where
+#     install.sh would clone it, and install.sh finds it there ("using the checkout already in …") — the clone
+#     is the one step not measured, and the summary says so;
+#   * a push to dgo-stable whose head commit says "[fresh-install]" (a skipped job costs nothing), as a dispatch.
+#
+#   gh workflow run fresh-install.yml --ref <tag or branch> -f ref=<commit|branch|tag>
 
 on:
   push:
     branches: [dgo-stable]
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       ref:
@@ -25,24 +41,27 @@ permissions:
 
 jobs:
   install:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[fresh-install]')
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (startsWith(github.ref, 'refs/tags/v') && !github.event.repository.private)
+      || (github.ref == 'refs/heads/dgo-stable' && contains(github.event.head_commit.message, '[fresh-install]'))
     # On the JOB, not the workflow: a later push that does not ask for a drill starts a run too, and a
     # workflow-level group let it cancel the drill and then skip its own job. Per system, or the two
     # legs of one run would cancel each other.
     concurrency:
       group: fresh-install-${{ inputs.ref || github.ref }}-${{ matrix.os }}
       cancel-in-progress: true
-    # Both named, never ubuntu-latest (it moved to 26.04 under v0.2.0, b32afc37). 26.04 is the harder one:
-    # Docker publishes only 29.x for it (the installer takes 28.x from the noble channel), and python3 is
-    # 3.14 for every host-side script, the compiler included (DGO-1038).
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 80
+    timeout-minutes: 120
+    env:
+      PERSON: office                 # the stranger: a fresh login, sudo, and NOT in the docker group
+      DIR: /home/office/digital-office
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.ref || github.ref }}
 
@@ -58,55 +77,206 @@ jobs:
         run: |
           uname -srm; nproc; free -m | head -2; df -h / | tail -1
           docker version --format 'docker {{.Server.Version}}' 2>/dev/null || echo "docker: no daemon answers"
-          python3 --version
+          python3 --version; curl --version | head -1
 
-      # The runner comes with a Docker of its own; the platform needs 28.x, and the installer replaces
-      # anything else only when told to (BBOX_REPLACE_DOCKER) — on a throwaway runner nothing is lost.
-      - name: bbox install debian
-        env:
-          BBOX_REPLACE_DOCKER: "1"
-        run: ./bbox install debian
-
-      - name: A secretless .env, the product's default state, the base collection
+      # A person types the sudo password once; a runner cannot, so the person's sudo asks for none. Everything
+      # else is as on a new VPS: a fresh home, no docker group, no keys, no checkout.
+      - name: A person who is not in the docker group
         run: |
-          # The state first: ci-env.sh writes the identity the state on disk runs (forward-auth here).
-          cp platform.state.default.yaml platform.state.yaml
-          CI_ENV_FORCE=1 bash scripts/ci-env.sh
-          ./bbox apps disable apitools indox drive mail bina-ds data-management
+          sudo useradd -m -s /bin/bash "${PERSON}"
+          echo "${PERSON} ALL=(ALL) NOPASSWD:ALL" | sudo tee "/etc/sudoers.d/${PERSON}" >/dev/null
+          sudo chmod 0440 "/etc/sudoers.d/${PERSON}"
+          id "${PERSON}"
+          if id -nG "${PERSON}" | grep -qw docker; then echo "::error::${PERSON} is already in the docker group"; exit 1; fi
 
-      # The product's identity since 0.3.0 is forward-auth (r030-005): one Go binary with no migrations,
-      # so this phase is seconds where authentik's was its own cold boot.
-      - name: bbox run — identity first
+      # A version tag in the public copy: install.sh clones that very tag from the public repository, as a person
+      # who asked for it. Anything else: the ref's own tree is put where install.sh clones to, and it is used.
+      - name: Where install.sh takes the office from
+        id: src
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* && "${{ github.event_name }}" == push ]]; then
+            echo "mode=clone" >> "$GITHUB_OUTPUT"; echo "dgo_ref=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "install.sh clones ${GITHUB_REPOSITORY} at ${GITHUB_REF_NAME} itself"
+          else
+            sudo git clone -q --no-local "${GITHUB_WORKSPACE}" "${DIR}"
+            sudo chown -R "${PERSON}:${PERSON}" "${DIR}"
+            echo "mode=checkout" >> "$GITHUB_OUTPUT"; echo "dgo_ref=" >> "$GITHUB_OUTPUT"
+            echo "the ref's own tree ($(git rev-parse --short HEAD)) is in ${DIR}: install.sh uses it, no clone"
+          fi
+
+      # Every line the person sees, with the second it was printed: the three times are read from it. The first-
+      # admin code is a secret of an office that is gone when the job ends; it is still never shown in the log.
+      - name: install.sh, as the site hands it
+        id: install
         env:
-          BBOX_WAIT_TIMEOUT: "1800"
-        run: ./bbox run forward-auth
+          DGO_REF: ${{ steps.src.outputs.dgo_ref }}
+        run: |
+          set +e -uo pipefail   # the step's own -e would end it at the pipeline, before its exit code is read
+          stamp() { while IFS= read -r l; do printf '%(%s)T %s\n' -1 "$l"; done; }
+          hide() { sed -u -E 's/(code=)[0-9A-Fa-f]+/\1…/g'; }
+          t0="$(date +%s)"; echo "t0=${t0}" >> "$GITHUB_OUTPUT"
+          # BBOX_REPLACE_DOCKER: the runner comes with a Docker of its own, which a fresh VPS does not; the
+          # installer keeps any 28.x and replaces anything else only when told to.
+          cat packaging/install.sh | sudo -iu "${PERSON}" env DGO_REF="${DGO_REF}" BBOX_REPLACE_DOCKER=1 bash 2>&1 \
+            | stamp | tee install.log | cut -d' ' -f2- | hide
+          rc="${PIPESTATUS[1]}"
+          echo "install.sh: exit ${rc}"
+          echo "rc=${rc}" >> "$GITHUB_OUTPUT"
+          [ "${rc}" = 0 ] || exit "${rc}"
 
-      - name: bbox run — the base collection
+      # install.sh stops here when it has just put the person in the docker group (v04b-005): the person logs out
+      # and back in, and runs the one command it printed. Done here as that person's next login, and counted.
+      - name: After «log out and back in», the command it printed
+        id: relogin
+        run: |
+          set +e -uo pipefail
+          stamp() { while IFS= read -r l; do printf '%(%s)T %s\n' -1 "$l"; done; }
+          hide() { sed -u -E 's/(code=)[0-9A-Fa-f]+/\1…/g'; }
+          if ! grep -q "log out and back in" install.log; then
+            echo "relogin=0" >> "$GITHUB_OUTPUT"; echo "install.sh brought the office up itself: no second login"; exit 0
+          fi
+          echo "relogin=1" >> "$GITHUB_OUTPUT"
+          echo "install.sh stopped for a new login (the docker group); the person's next login runs: cd ${DIR} && ./dgo run"
+          sudo -iu "${PERSON}" bash -c "cd '${DIR}' && ./dgo run" 2>&1 | stamp | tee -a install.log | cut -d' ' -f2- | hide
+          rc="${PIPESTATUS[0]}"
+          echo "dgo run: exit ${rc}"
+          [ "${rc}" = 0 ] || exit "${rc}"
+
+      # The link install.sh tells the person to open, used as a browser would: the setup form makes the first
+      # administrator, and the session it answers with must open the console. Without it, the console must not.
+      - name: The first administrator, and the console signed in
+        id: signin
+        run: |
+          set -euo pipefail
+          ran="$(date +%s)"; echo "ran=${ran}" >> "$GITHUB_OUTPUT"
+          link="$(grep -o 'first run: open [^ ]*' install.log | tail -1 | cut -d' ' -f4 || true)"
+          [ -n "${link}" ] || { echo "::error::no first-admin line (/setup?code=) in what install.sh printed"; exit 1; }
+          code="$(printf '%s' "${link}" | sed -nE 's/.*[?&]code=([0-9A-Fa-f]+).*/\1/p')"
+          echo "::add-mask::${code}"
+          base="${link%%/setup*}"                                   # http://<sign-in host>
+          rd="$(printf '%s' "${link}" | sed -nE 's/.*[?&]rd=([^&]+).*/\1/p')"
+          console="${rd%/}"; [ -n "${console}" ] || console="http://console.localhost"
+          pw="$(openssl rand -hex 16)"; echo "::add-mask::${pw}"
+          # *.localhost is this machine (RFC 6761); every name goes to the edge on this host's :80.
+          c() { curl -sS --connect-to ::127.0.0.1: --max-time 20 "$@"; }
+          echo "sign-in host: ${base} · console: ${console}"
+          for i in $(seq 1 120); do
+            s="$(c -o /dev/null -w '%{http_code}' "${base}/setup" || true)"
+            [ "${s}" = 200 ] && break
+            [ "$((i % 6))" = 0 ] && echo "  the sign-in page answers ${s:-nothing} — waiting ($((i * 5)) s)"
+            sleep 5
+          done
+          [ "${s}" = 200 ] || { echo "::error::the sign-in page never answered 200 (last: ${s:-nothing})"; exit 1; }
+          s="$(c -o setup.body -D setup.headers -w '%{http_code}' \
+                --data-urlencode "code=${code}" --data-urlencode "user=owner" \
+                --data-urlencode "password=${pw}" --data-urlencode "again=${pw}" \
+                --data-urlencode "rd=${console}/" "${base}/setup")"
+          echo "POST /setup: ${s}"
+          [ "${s}" = 303 ] || { echo "::error::the setup form answered ${s}, not 303"; sed -n '1,40p' setup.body | sed -E 's/<[^>]+>//g' | grep -v '^\s*$' | head -20; exit 1; }
+          cookie="$(tr -d '\r' < setup.headers | grep -i '^set-cookie:' | sed -E 's/^[Ss]et-[Cc]ookie: *([^;]*).*/\1/' \
+                    | grep -v '=$' | paste -sd ';' - | sed 's/;/; /g' || true)"
+          [ -n "${cookie}" ] || { echo "::error::the setup form signed nobody in (no Set-Cookie)"; exit 1; }
+          echo "::add-mask::${cookie#*=}"
+          s="$(c -o anon.body -w '%{http_code}' "${console}/api/office")"
+          echo "GET /api/office, no session: ${s}"
+          case "${s}" in 30[1278]|401|403) ;; *) echo "::error::the console answered ${s} to nobody"; exit 1 ;; esac
+          for i in $(seq 1 24); do
+            s="$(c -o office.json -w '%{http_code}' -H "Cookie: ${cookie}" "${console}/api/office" || true)"
+            [ "${s}" = 200 ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if "installed" in d else 1)' office.json && break
+            sleep 5
+          done
+          [ "${s}" = 200 ] || { echo "::error::GET /api/office with the admin's session answered ${s}"; exit 1; }
+          echo "GET /api/office, as the admin: ${s} $(head -c 300 office.json)"
+          echo "signed=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      # Nothing half up: a container that is unhealthy or restarting fails the run; one still starting is waited
+      # for (5 min), then judged.
+      - name: Every container healthy
+        run: |
+          set -uo pipefail
+          for i in $(seq 1 30); do
+            sudo docker ps -a --format '{{.Names}}\t{{.Status}}' | sort > ps.txt
+            grep -q 'health: starting' ps.txt || break
+            sleep 10
+          done
+          cat ps.txt
+          echo "containers: $(wc -l < ps.txt) · up: $(grep -c $'\tUp' ps.txt)"
+          bad="$(grep -E '\(unhealthy\)|Restarting|health: starting' ps.txt || true)"
+          [ -z "${bad}" ] || { echo "::error::not healthy:"; echo "${bad}"; exit 1; }
+
+      - name: The three times
+        if: always() && steps.install.outputs.t0 != ''
         env:
-          BBOX_WAIT_TIMEOUT: "1800"
-        run: ./bbox run
+          T0: ${{ steps.install.outputs.t0 }}
+          RAN: ${{ steps.signin.outputs.ran }}
+          SIGNED: ${{ steps.signin.outputs.signed }}
+          RELOGIN: ${{ steps.relogin.outputs.relogin }}
+          MODE: ${{ steps.src.outputs.mode }}
+        run: |
+          set -uo pipefail
+          at() { awk -v p="$1" 'index($0, p) { print $1; exit }' install.log; }
+          # span <from> <to>: m:ss between two epoch seconds, or — when either was never reached
+          span() { if [ -n "${1:-}" ] && [ -n "${2:-}" ] && [ "$(($2 - $1))" -ge 0 ]; then
+                     printf '%d:%02d' "$((($2 - $1) / 60))" "$((($2 - $1) % 60))"; else printf '—'; fi; }
+          cloned="$(at 'installing what the office needs')"
+          engine="$(at 'bringing the office up')"; [ -n "${engine}" ] || engine="$(at 'log out and back in')"
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          ref="${{ inputs.ref || github.ref_name }}"
+          {
+            echo "### ${{ matrix.os }} · ${ref} · $(git rev-parse --short HEAD)"
+            echo
+            echo "| step | time |"
+            echo "|---|---|"
+            if [ "${MODE}" = clone ]; then echo "| clone (install.sh) | $(span "${T0}" "${cloned}") |"
+            else echo "| clone | not measured: the ref's tree was put in place |"; fi
+            echo "| **engine** (start → «bringing the office up») | **$(span "${T0}" "${engine}")** |"
+            echo "| **first run** (→ \`dgo run\` exit 0$([ "${RELOGIN}" = 1 ] && echo ', after a new login')) | **$(span "${engine}" "${RAN}")** |"
+            echo "| **first sign-in** (→ \`/api/office\` as the admin) | **$(span "${RAN}" "${SIGNED}")** |"
+            echo "| total, first byte → signed-in console | $(span "${T0}" "${SIGNED}") |"
+            echo
+            echo "A new login was needed (docker group): $([ "${RELOGIN}" = 1 ] && echo yes || echo no) · run: ${run_url}"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ -n "${SIGNED}" ] || echo "(not signed in: the times after the last step reached are —)"
 
-      # The same command again on what it just brought up: it should find nothing to build, re-create or
-      # wait for. On ubuntu-24.04 — whose own Docker 28.0.4 and Compose 2.38.2 the installer keeps, as any
-      # 28.x — the base run's second `up` re-created the seven containers it had just built, where 26.04's
-      # pinned 28.5.2 and Compose 2.40.3 re-created none (run 41199369095): once, or every run? (DGO-1038)
-      - name: bbox run — again, on what is up
-        timeout-minutes: 20   # a probe: a rebuild here must not spend the job's 80 minutes
-        env:
-          BBOX_WAIT_TIMEOUT: "600"
-        run: ./bbox run
-
-      # Bounded and traced: on its first run `bbox status` was still running 20 minutes after the base
-      # came up, and a cancelled job keeps no log — so it gets 300 s, and its trace's last lines say
-      # where it was (DGO-1038).
+      # Bounded and traced: on its first run `dgo status` was still running 20 minutes after the base came up,
+      # and a cancelled job keeps no log — so it gets 300 s, and its trace's last lines say where it was (DGO-1038).
       - name: What runs
         if: always()
         timeout-minutes: 10
         run: |
           set +e
-          PS4='+ $(date +%T) ${BASH_SOURCE##*/}:${LINENO}: ' timeout 300 bash -x ./bbox status > status.out 2> status.trace
-          echo "bbox status: exit $? (124 = still running after 300 s)"
+          [ -d "${DIR}" ] || { echo "no office folder"; exit 0; }
+          sudo -iu "${PERSON}" bash -c "cd '${DIR}' && PS4='+ \$(date +%T) \${BASH_SOURCE##*/}:\${LINENO}: ' timeout 300 env DGO_CLI_NAME=bbox bash -x ./dgo status" > status.out 2> status.trace
+          echo "dgo status: exit $? (124 = still running after 300 s)"
           tail -80 status.out
           echo "--- where it was: the trace's last lines"
           tail -40 status.trace
           sudo docker ps -a --format '{{.Names}}\t{{.Status}}' | sort
+
+  # The file the site serves is the one in the tag (v04b-006): a person who runs `curl …/install.sh | bash` runs
+  # what this tag proved. On a tag a difference is red; on anything else it is said.
+  site-copy:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (startsWith(github.ref, 'refs/tags/v') && !github.event.repository.private)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          sparse-checkout: packaging/install.sh
+          sparse-checkout-cone-mode: false
+      - name: The site's install.sh is this ref's
+        run: |
+          set -euo pipefail
+          curl -fsSL --max-time 30 -o site-install.sh https://digital-office.co.il/install.sh
+          site="$(sha256sum site-install.sh | cut -d' ' -f1)"; here="$(sha256sum packaging/install.sh | cut -d' ' -f1)"
+          echo "site: ${site}"; echo "here: ${here}"
+          if [ "${site}" = "${here}" ]; then echo "the site serves this ref's install.sh" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          diff -u site-install.sh packaging/install.sh | head -40 || true
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "::error::the site serves another install.sh than ${GITHUB_REF_NAME}'s"; exit 1
+          fi
+          echo "::warning::the site serves another install.sh than this ref's (not a tag: said, not failed)"

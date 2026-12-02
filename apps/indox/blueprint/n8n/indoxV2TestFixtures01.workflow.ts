@@ -329,7 +329,7 @@ return rows.map(r=>({json:{INLINE_ACTION:'TABLE_UPSERT', table:'settings', insta
 -- Guarded: fires only when the whole table is mail-less (a real deployment never is).
 -- id is GENERATED ALWAYS (see fixtures/schema.sql) — never supply it.
 insert into {{ (() => { const i = String($('When Called').first().json.__instance || ''); if (!/^[a-z][a-z0-9_]*$/.test(i)) { throw new Error('indoxV2TestFixtures01: no valid __instance — public fallback removed at the 2026-08-31 cutover'); } return 'indox_' + i; })() }}.companies ("instance", "שם חברה", "מזהה 1", "מייל 1")
-select 'incoming-documents-main', 'SV3S Sender Co', '900000290', 'person71-x-x@example.com'
+select 'incoming-documents-main', 'SV3S Sender Co', '900000290', 'person25-x-x@example.com'
 -- the guard is per-instance too: "does a mail-carrying company already exist" has to mean
 -- "...for THIS instance". Left global, the first instance's rows satisfy it forever and every
 -- later instance silently never receives its fixture — a suite that then fails for a reason

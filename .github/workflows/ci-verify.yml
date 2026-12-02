@@ -15,9 +15,9 @@ name: ci-verify
 on:
   push:
     branches: [main, owner-laptop, release-v2-lockin, platform-os-refactor]
-    # The auto-publish step below commits the refreshed scorecard/screenshots back
-    # to .ci-cd/ with [skip ci]; ignoring that path is a second guard against loops.
-    paths-ignore: ['.ci-cd/**']
+    # G4's committed reference shots (ui-map.yml) are no input of this lane. Nothing commits back from
+    # here any more: a run's scorecard is its artifact (app-folders apf-204, decision 10).
+    paths-ignore: ['apps/ci/ui-map/**']
   pull_request:
   workflow_dispatch:
 
@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write   # publish step pushes the refreshed .ci-cd/ back to the branch
+  contents: read
   checks: write     # named JUnit Check Run
 
 jobs:
@@ -44,7 +44,7 @@ jobs:
     # repository, or every outside contributor's run held for approval.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, portable, ssd]
-    timeout-minutes: 95   # 50 for the job + up to 45 that ops/prejob_waitfree.sh may hold it (memory, heat, a fresh boot)
+    timeout-minutes: 95   # 50 for the job + up to 45 that apps/ci-runner/prejob.sh may hold it (memory, heat, a fresh boot)
     env:
       # Everything except apitools (headless OCR backend, no UI) and the redundant
       # n8n-worker-2 replica (+its runner) — dropped to free runner CPU/RAM so
@@ -70,7 +70,7 @@ jobs:
         incoming-documents,
         n8n-worker-2,n8n-worker-2-runners
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # apitools is excluded via LANE_EXCLUDE above, so the derived SERVICES never names it.
       # The old "Strip apitools service" step that edited production/compose{,.override}.yml is
@@ -106,26 +106,26 @@ jobs:
       - name: Bring up stack (identity first, then the rest)
         run: |
           set -euo pipefail
-          chmod +x bbox scripts/* 2>/dev/null || true   # bbox is the deployment CLI used below
+          chmod +x dgo bbox scripts/* 2>/dev/null || true   # dgo is the deployment CLI used below; bbox its alias, until cli-108
           # traefik-network is declared external (created out-of-band on the host).
           . ./scripts/lib.sh && ensure_network   # one implementation (scripts/lib.sh)
-          # A cold CI runner builds every first-party image, so give `bbox run --wait` a generous
+          # A cold CI runner builds every first-party image, so give `dgo run --wait` a generous
           # ceiling (same gate local uses, just more headroom).
           export BBOX_WAIT_TIMEOUT=600
           # Phase 1 — the identity service ALONE, so every gated host has its sign-in before the rest
           # comes up: the one ci-env.sh wrote, which follows the state this lane runs (r030-005).
           # forward-auth is one Go binary with no migrations. authentik + redis get uncontended cores
           # for their migrations and serial blueprints (init ~20 min racing the stack, a few alone), and
-          # `bbox run` --waits for the authentik-bootstrap SENTINEL: blueprint applied AND the embedded
+          # `dgo run` --waits for the authentik-bootstrap SENTINEL: blueprint applied AND the embedded
           # outpost serving every gated host — the gap that caused transient *.localhost 404s.
           if grep -q '^DGO_IDENTITY=forward-auth$' .env; then
-            ./bbox run forward-auth
+            ./dgo run forward-auth
           else
-            ./bbox run authentik-postgres authentik-server authentik-worker authentik-bootstrap redis
+            ./dgo run authentik-postgres authentik-server authentik-worker authentik-bootstrap redis
           fi
           # Phase 2 — everything else (build the custom images now); --wait gates the rest too.
-          ./bbox run --build $SERVICES
-          ./bbox run $SERVICES   # reconcile any "created" stragglers
+          ./dgo run --build $SERVICES
+          ./dgo run $SERVICES   # reconcile any "created" stragglers
           echo "---- initial state ----"
           ./scripts/dc ps
 
@@ -142,7 +142,7 @@ jobs:
 
       - name: Publish verification report (named per-app checks)
         if: always()
-        uses: mikepenz/action-junit-report@v5
+        uses: mikepenz/action-junit-report@3585e9575db828022551b4231f165eb59a0e74e3 # v5
         with:
           report_paths: ci-artifacts/ci-results.junit.xml
           check_name: deployment-verification
@@ -152,32 +152,11 @@ jobs:
 
       - name: Upload verification artifacts (report + screenshots)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ci-verify-${{ github.run_number }}
           path: ci-artifacts/
           if-no-files-found: ignore
-
-      # Publish the scorecard + screenshots into committed .ci-cd/ so the
-      # observability is browsable on the repo page (not just inside this run).
-      # Runs on push + manual dispatch (NOT pull_request — forks have no write
-      # token). Commit carries [skip ci] and .ci-cd/** is in paths-ignore → no loop.
-      - name: Publish observability to .ci-cd/ (commit back)
-        if: always() && github.event_name != 'pull_request'
-        run: |
-          set -euo pipefail
-          chmod +x scripts/ci-publish.sh
-          export CI_PUBLISH_DATE="$(date -u '+%Y-%m-%d %H:%M UTC')"
-          ./scripts/ci-publish.sh ci-artifacts
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f .ci-cd
-          if git diff --cached --quiet; then
-            echo "No .ci-cd changes to publish."; exit 0
-          fi
-          git commit -m "ci(observability): publish run #${{ github.run_number }} scorecard + screenshots [skip ci]"
-          # Rebase the single publish commit onto the current branch tip, then push.
-          git push origin "HEAD:${GITHUB_REF_NAME}" || echo "push skipped (branch advanced or no write access) — artifacts still uploaded."
 
       - name: Diagnostics on failure
         if: failure()
@@ -190,7 +169,7 @@ jobs:
 
       - name: Teardown (wipe volumes)
         if: always()
-        run: ./bbox reset --force --remove-orphans || ./scripts/dc down -v --remove-orphans || true
+        run: ./dgo reset --force --remove-orphans || ./scripts/dc down -v --remove-orphans || true
 
   # ── platform-OS invariants ────────────────────────────────────────────────
   # These are cheap, need no stack, and exist so the app-ownership model cannot
@@ -200,16 +179,20 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, portable, ssd]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: bash scripts/ci/pip-ensure.sh yaml:pyyaml
       - name: G5 — nothing lives outside apps/
         run: python3 scripts/refactor/ownership-lint.py --strict
+      # debt 6 (DGO-2692): every tracked file in an app folder or on the root list; printed, not yet
+      # counted by --strict. The self-test proves it sorts each shape and never passes on reading nothing.
+      - name: G5 — self-test
+        run: python3 scripts/refactor/ownership-lint.py --self-test
       - name: G7 — no bare `docker compose` (silent no-op under the app model)
         run: python3 scripts/refactor/compose-invocation-lint.py
       - name: G9 — layering invariant (a base app may never name a layer-3 app)
         run: python3 scripts/refactor/layering-lint.py --strict
       # G31 — G9's blind spot. It scans platform-base/ but never looked at LAYER 0, which is where
-      # app knowledge actually piled up: bbox minted portainer's admin password on every run (for a
+      # app knowledge actually piled up: dgo minted portainer's admin password on every run (for a
       # gallery app that ships disabled), chmod'ed traefik's acme.json, and lib.sh carried a whole
       # browser42-keyed function into every entry point. G9 passed the entire time. Ratcheted: the
       # three known debts are listed in the script with their task ids, anything new fails.
@@ -341,7 +324,7 @@ jobs:
       # N rows populated, 2026-08-05).
       - name: G39 — executeWorkflowTrigger's declared schema matches the table it upserts
         run: python3 scripts/refactor/trigger-schema-drift-lint.py --self-test && python3 scripts/refactor/trigger-schema-drift-lint.py
-      # G40 — scripts/ui-coverage/seed.sh (bbox ui-map / bbox seed, seeding opt-OUT by default)
+      # G40 — scripts/ui-coverage/seed.sh (dgo ui-map / dgo seed, seeding opt-OUT by default)
       # upserted apps/indox/blueprint/fixtures/settings.json's 6-entry demo `sync_registry`
       # straight over a real client's live sync registry, twice, deleting two configured drive
       # pipes and blanking `connection` on two more (2026-08-05). seed.sh itself is now
@@ -367,7 +350,7 @@ jobs:
       # Actions Switch" drops extract_invoice_google_ai (plus 4 more of its own decide function's
       # return values); indoxV2ActionsBS01/GDoc01/Ship01 each drop at least one more of their own.
       # KNOWN FAILING as of 2026-08-05 — the detector is correct; the 8 underlying drops are not yet
-      # fixed (see ai/context/ERROR-RCA-2026-08-05.md addendum). Left wired per this file's own rule
+      # fixed (see context/ERROR-RCA-2026-08-05.md addendum). Left wired per this file's own rule
       # (GATES.md, "Adding a gate": "a gate that runs nowhere is documentation") rather than hidden
       # until someone fixes the switches — that is what red CI is for.
       - name: G41 — switch fallback + decide/switch case coverage
@@ -384,7 +367,8 @@ jobs:
       # `indoxIdentity01`: workflows an agent lane invented, the owner rejected as "not part of the
       # existing architecture", which never executed once and were disarmed on 2026-08-07. The
       # comment block above is kept as the record of what they asserted and why it no longer holds.
-      # Scripts moved to data/_attic_agent_drafts/ alongside the workflows. See GATES.md.
+      # Scripts moved to data/_attic_agent_drafts/ alongside the workflows, deleted with it 2026-11-30 (apf-202;
+      # git keeps them: `git show e32dbbad2:data/_attic_agent_drafts/README.md`). See GATES.md.
       # G43 — INDOX-UNIFIED-N8N-SPEC.md §2: one sub-workflow (indoxIdentity01) computes document
       # identity; nothing else may. Three divergent SHORT_DOC_ID (last-5-alphanumeric) formulas were
       # confirmed live pre-indoxIdentity01 (INDOX-CODEBASE-MAP-2026-08-05.md §1c), with known collision
@@ -496,7 +480,7 @@ jobs:
       # secret over a working live credential. `.env` carried `GEMINI_API_KEY=`, so every push
       # blanked `6mfcsdRaqQ4IdQ8Y` and `Balance Sheet Extractor - v2- person06` failed 100% with
       # "Forbidden - perhaps check your credentials?". The step is instance-global, so a scoped
-      # `bbox n8n <app> push` destroyed an unrelated app's credential. Replaying the shipped
+      # `dgo n8n <app> push` destroyed an unrelated app's credential. Replaying the shipped
       # resolver: 20 PATCHes, 5 carrying an empty field.
       - name: G63 — a push may never blank a live credential
         run: python3 scripts/refactor/credential-blank-lint.py --self-test && python3 scripts/refactor/credential-blank-lint.py
@@ -556,13 +540,13 @@ jobs:
         run: bash scripts/ci/pip-ensure.sh flask pytest && python3 scripts/refactor/plane-tests-lint.py --self-test && python3 scripts/refactor/plane-tests-lint.py
       # G73 — a manifest the compiler refuses is a render that fails on every office that pulls the
       # commit. `reconcile.py validate` already runs below, before the render; this is the same call
-      # as a GATE, because scripts/ci/gates.sh — what a local run and `bbox baseline` execute — did not
+      # as a GATE, because scripts/ci/gates.sh — what a local run and `dgo baseline` execute — did not
       # have it, and a commit that broke every render was pushed on a green local run (2026-10-06).
       - name: G73 — every app manifest is one the compiler accepts
         run: python3 scripts/refactor/manifest-lint.py --self-test && python3 scripts/refactor/manifest-lint.py
       # G74 — compose is run by the host AND by every container that brings other containers up, and
       # each carries its own copy of the plugin. Two versions normalise one file differently, so a
-      # service is one container to the apps screen and another to `bbox run`, and each re-creates
+      # service is one container to the apps screen and another to `dgo run`, and each re-creates
       # what the other made (three versions among four callers on hp-laptop, 2026-10-06). The host's
       # compose is the fact and an image that installs the plugin is built with it (ARG + build.args);
       # the installers name one default; an unpinned install or a moving image tag is a finding.
@@ -588,7 +572,7 @@ jobs:
       - name: G77 — a screen says it in words, in the page
         run: python3 scripts/refactor/screen-words-lint.py --self-test && python3 scripts/refactor/screen-words-lint.py
       # G78 — the UI map's denominator builds, and every app the shell frames has a view in it.
-      # `bbox ui-map` starts by deriving its inventory from the apps' own source, and the inventory
+      # `dgo ui-map` starts by deriving its inventory from the apps' own source, and the inventory
       # refuses when an app's view model stops matching what it reads. On 2026-10-06 the apps screen
       # gave its tabs an `icon:` key, the reader counted 0 rows, and the map could not be built on any
       # office for a day; on an office that does not run every app it could never be built, because the
@@ -648,7 +632,7 @@ jobs:
       - name: G86 — every consumer of the X-authentik-* header family is enumerated and declares it
         run: python3 scripts/refactor/identity-header-lint.py --self-test && python3 scripts/refactor/identity-header-lint.py
       # G84 — the static half of the exposure question the pentest behind `rap-009` answered live, and
-      # the standard is the owner's own exported security session (`ai/context/dgo-security-session.md`,
+      # the standard is the owner's own exported security session (`context/private/docs/dgo-security-session.md`,
       # re-sent 2026-10-09). Its first two rules are the ones the pentest found broken: traefik
       # publishing `6379`/`15432` on `0.0.0.0` — Docker's port publish bypasses the host firewall, which
       # the doc says in as many words — and the engine socket read-write in six containers. Every one of
@@ -665,7 +649,7 @@ jobs:
         run: python3 scripts/refactor/exposure-lint.py --self-test && python3 scripts/refactor/exposure-lint.py
       # G85 — the mirror question, one layer in, and AGENTS.md rule 8's enumerator for it: which ROUTES
       # of the app plane can a linked office write this office's state through? §9 of the pairing
-      # contract (`ai/context/dgo-pairing-contract.md`, «E — the trust boundary of a paired office»)
+      # contract (`context/dgo/dgo-pairing-contract.md`, «E — the trust boundary of a paired office»)
       # says a request that crossed a link cannot write this office's OWN state — and measured
       # 2026-10-09 (DGO-49), EIGHT of its routes answered a linked caller anyway: `enable` without
       # `restore`, `disable`, `archive`, `unarchive`, `uninstall`, `move` (the very route §9 names),
@@ -684,13 +668,13 @@ jobs:
       # workflow (`*.json` exports and `*.workflow.ts` blueprints, 242 on 2026-10-22) and fails on a
       # credential header — authorization, cookie, set-cookie, x-api-key and their kin — pinned with a
       # value; n8n's own redaction object passes. It never prints a value. `--fix` strips them, and
-      # `bbox n8n pull` / `pull-app` strip the same list when they export.
+      # `dgo n8n pull` / `pull-app` strip the same list when they export.
       - name: G87 — no committed n8n workflow pins a credential its trigger captured
         run: python3 scripts/refactor/pinned-credential-lint.py --self-test && python3 scripts/refactor/pinned-credential-lint.py
-      # G88 — a here-document's text is not text. `bbox help` prints out of one unquoted `cat <<EOF`
+      # G88 — a here-document's text is not text. `dgo help` prints out of one unquoted `cat <<EOF`
       # (it must expand ${c1}/${c0}/${DN}), and a line of that help text written the way a person
       # writes a filename — ITSELF declares a `hooks/update` — was a COMMAND SUBSTITUTION: every
-      # `bbox help` ran it (`./bbox: line 478: hooks/update: No such file or directory`, measured
+      # `dgo help` ran it («./bbox: line 478: hooks/update: No such file or directory», measured
       # 2026-10-24), and an app's own hooks/update is exactly what that sentence is about. It reads
       # `bbox`, the shell files of `scripts/`, and under `platform-base/` and `apps/` every `*.sh`
       # AND every file with no extension whose shebang names a shell — 206 files on 2026-10-25, up
@@ -707,7 +691,7 @@ jobs:
         run: python3 scripts/refactor/counted-plural-lint.py --self-test && python3 scripts/refactor/counted-plural-lint.py
       # G92 — no tracked file carries a private key or a provider's token. The public export scrubs what it
       # publishes; the PRIVATE repo, which every office's checkout reads, was asked by nothing, and on this
-      # gate's first run it held an OpenSSH private key in ai/context/ (DGO-1223). The export's own definition
+      # gate's first run it held an OpenSSH private key in context/ (DGO-1223). The export's own definition
       # of a secret over every tracked text file; prints `path:line kind`, never a value.
       - name: G92 — no tracked file carries a private key or a provider's token
         run: python3 scripts/refactor/tracked-secret-lint.py --self-test && python3 scripts/refactor/tracked-secret-lint.py
@@ -770,6 +754,10 @@ jobs:
       # n8n workers, browser42's runner). Stage 1: each such mount is named with the counts, not failed.
       - name: G119 — no compose mounts a single tracked file
         run: python3 scripts/refactor/single-file-bind-lint.py --self-test && python3 scripts/refactor/single-file-bind-lint.py
+      # G120 — an office beside another stack names its shared network (.env BBOX_SHARED_NETWORK, DGO-2368); code that
+      # writes `traefik-network` as a docker NAME reaches the other stack's network there. Stage 1: listed, not failed.
+      - name: G120 — the shared network's docker name comes from one place
+        run: python3 scripts/refactor/shared-network-name-lint.py --self-test && python3 scripts/refactor/shared-network-name-lint.py
       # G18 — a healthcheck must probe the APP, not itself. chat probed a
       # node:22-slim image with `curl`, which that image does not have, so every check died with
       # "exec: curl: executable file not found" and the container reported unhealthy forever while
@@ -868,6 +856,15 @@ jobs:
           python3 scripts/refactor/vault-sources-lint.py
           && bash scripts/ci/pip-ensure.sh pytest
           && python3 -m pytest scripts/refactor/test_vault_sources_lint.py -q
+      # G121 — what a workflow runs is named by a commit, never by a tag its owner can move (DGO-2582, wci-504).
+      - name: 'G121: every action a workflow uses is pinned to a commit (actions-pin-lint)'
+        run: python3 scripts/refactor/actions-pin-lint.py --self-test && python3 scripts/refactor/actions-pin-lint.py
+      # G122 — no file is tracked that the tree's own .gitignore names (C19, v040-002).
+      - name: 'G122: nothing tracked that .gitignore names (tracked-ignored-lint)'
+        run: python3 scripts/refactor/tracked-ignored-lint.py --self-test && python3 scripts/refactor/tracked-ignored-lint.py
+      # G127 — the command is `dgo` (msg 2207, DGO-2484 cli-101): every use of `bbox` as the CLI only falls.
+      - name: 'G127: no new use of the old name as the CLI (bbox-caller-lint)'
+        run: python3 scripts/refactor/bbox-caller-lint.py --self-test && python3 scripts/refactor/bbox-caller-lint.py
       # G27 — apps BUNDLE a copy of the design system rather than link it, because an app has to stay
       # independently installable. The price of that decision is drift, and it was already being paid:
       # bina-ui.css and the mailview copy carried two different dark palettes for the same token, so

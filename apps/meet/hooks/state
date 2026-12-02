@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what the meetings app holds, one `<name> <value>` per line:  ./bbox meet state
+#: state — what the meetings app holds, one `<name> <value>` per line:  ./dgo meet state
 #: In the recorder (data/meet/recordings): the recordings — every .mp4 — and the sessions' metadata files. In prosody
 #: (data/meet/prosody): the meetings' live captions (meet-captions/, mod_meet_captions — transcripts meet-start files
 #: with each meeting) younger than the prune can take within two days — it removes those older than

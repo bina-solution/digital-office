@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """«ישויות» from the shell — runs inside the app's container, against its API on loopback (hooks/cli):
 
-  ./bbox entities list [role] [--q <word>] [--kind person|organization]
-  ./bbox entities show <id>
-  ./bbox entities add <person|organization> "<name>" [--role <role>]... [<field>=<value>]... [<role>.<field>=<value>]...
-  ./bbox entities set <id> [name="<name>"] [kind=person|organization] [<field>=<value>]... [<role>.<field>=<value>]...
+  ./dgo entities list [role] [--q <word>] [--kind person|organization]
+  ./dgo entities show <id>
+  ./dgo entities add <person|organization> "<name>" [--role <role>]... [<field>=<value>]... [<role>.<field>=<value>]...
+  ./dgo entities set <id> [name="<name>"] [kind=person|organization] [<field>=<value>]... [<role>.<field>=<value>]...
                                                                (an empty value removes; a kind its roles fit)
-  ./bbox entities role <id> <role> [<field>=<value>]...        add a role, or change its fields
-  ./bbox entities unrole <id> <role>
-  ./bbox entities relate <person-id> works_at <organization-id> ["<title>"]   ·  relate <id> handles <id>
-  ./bbox entities party <id>                                   the block a document prints
-  ./bbox entities patterns                                     the kinds, the roles and their fields
-  ./bbox entities history [<id>]
+  ./dgo entities role <id> <role> [<field>=<value>]...        add a role, or change its fields
+  ./dgo entities unrole <id> <role>
+  ./dgo entities relate <person-id> works_at <organization-id> ["<title>"]   ·  relate <id> handles <id>
+  ./dgo entities party <id>                                   the block a document prints
+  ./dgo entities patterns                                     the kinds, the roles and their fields
+  ./dgo entities history [<id>]
 
 Roles: company · customer · supplier · salesperson · contact. One line per entity: id | kind | name | roles | key.
 The documents' own old list of customers moves here by itself: the ledger hands it over the first time it finds

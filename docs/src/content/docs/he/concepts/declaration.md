@@ -17,7 +17,7 @@ description: איך שני קבצים — app.json של כל אפליקציה ו
 
 ### המהדר בונה מהם את מה שרץ
 
-`./bbox run` מריץ את המהדר, `platform/manager/reconcile.py`. המהדר:
+`./dgo run` מריץ את המהדר, `platform/manager/reconcile.py`. המהדר:
 
 1. קורא כל `app.json` ואת המצב של הלשכה.
 2. בודק כל הצהרה מול החוזה.
@@ -28,14 +28,14 @@ description: איך שני קבצים — app.json של כל אפליקציה ו
 
 | פקודה | מה היא עושה |
 |---|---|
-| `./bbox reconcile validate` | בודקת כל `app.json` מול החוזה |
-| `./bbox reconcile plan` | מראה מה ייפתר ומה ישתנה, בלי לכתוב |
-| `./bbox reconcile render` | כותבת את `.generated/` בלבד |
+| `./dgo reconcile validate` | בודקת כל `app.json` מול החוזה |
+| `./dgo reconcile plan` | מראה מה ייפתר ומה ישתנה, בלי לכתוב |
+| `./dgo reconcile render` | כותבת את `.generated/` בלבד |
 
 ### לא עורכים את `.generated/`
 
 התיקייה נכתבת מחדש מההצהרות בכל הרצה. שינוי שנעשה בה ביד נמחק בהרצה הבאה.
-את השינוי עושים בהצהרה: ב-`app.json`, או בהחלטה על אפליקציה (`./bbox apps enable` ו-`./bbox apps disable` כותבים ל-`platform.state.yaml`).
+את השינוי עושים בהצהרה: ב-`app.json`, או בהחלטה על אפליקציה (`./dgo apps enable` ו-`./dgo apps disable` כותבים ל-`platform.state.yaml`).
 
 ## מה זה מאפשר
 

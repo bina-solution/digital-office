@@ -12,7 +12,7 @@ cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1   # repo root, w
 GALLERY="browser42 ollama openhands portainer redisinsight supabase google-workspace-agent"
 
 echo "=== enabling every gallery app ==="
-for a in $GALLERY; do ./bbox apps enable "$a" >/dev/null 2>&1; done
+for a in $GALLERY; do ./dgo apps enable "$a" >/dev/null 2>&1; done
 ./scripts/dc up -d --remove-orphans >/dev/null 2>&1
 echo "waiting for containers…"; sleep 90
 

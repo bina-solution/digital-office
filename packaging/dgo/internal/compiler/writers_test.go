@@ -602,7 +602,7 @@ func TestRemoteSetMatchesPython(t *testing.T) {
 		{name: "nothing on stdin", verb: "remote-set", stdin: "\n"},
 		{name: "not JSON", verb: "remote-set", stdin: `[{"office": "x",]`},
 		{name: "every entry refused", verb: "remote-set", stdin: `["x", {"office": "A b"}, {"office": null}, {"office": true}, {"office": "dup", "address": "10.79.1.2"}, {"office": "dup"},
-			{"office": "o1", "address": "93.184.216.7"}, {"office": "o2", "address": "10.79.1.0"}, {"office": "o3", "address": "10.79.1.255"}, {"office": "o4", "address": "10.79.1.256"},
+			{"office": "o1", "address": "93.184.216.3"}, {"office": "o2", "address": "10.79.1.0"}, {"office": "o3", "address": "10.79.1.255"}, {"office": "o4", "address": "10.79.1.256"},
 			{"office": "o5", "address": "::1"}, {"office": "o6", "address": "10.079.1.2"}, {"office": "o7", "address": "fe80::1%eth0"}, {"office": "o8", "address": " 10.79.1.9 ", "apps": []},
 			{"office": "o9", "address": "10.79.1.9", "apps": "x"}]`},
 		{name: "every app refused", verb: "remote-set", stdin: `[{"office": "peer", "address": "10.79.5.2", "label": 5, "apps": ["x", {"app": "Bad_ID"}, {"app": "a", "alias": "B B"},
@@ -807,6 +807,81 @@ sys.stdout.write(json.dumps([out, [[ord(c), int(c)] for c in digits]]))`
 		}
 	}
 	t.Logf("%d strings and %d decimal digits agree with Python", len(strs), len(want[1].([]any)))
+}
+
+// TestReprPrintableIsPython312s: what repr() shows as itself is CPython 3.12's str.isprintable() over every
+// code point — its Unicode 15.0.0, whatever Unicode the Go toolchain carries (Go 1.27's newer one made
+// argparse's repr of an invalid --state differ on 34 fuzzed lines, dgo-stable 2026-11-27). The table is
+// pyval/printable.go; DGO_WRITE_PRINTABLE=1 writes it from this oracle.
+func TestReprPrintableIsPython312s(t *testing.T) {
+	py := python(t)
+	const script = `import sys, json, unicodedata
+rs, s = [], None
+for c in range(0x110000):
+    p = chr(c).isprintable()
+    if p and s is None: s = c
+    if not p and s is not None: rs.append([s, c - 1]); s = None
+if s is not None: rs.append([s, 0x10FFFF])
+sys.stdout.write(json.dumps({"ucd": unicodedata.unidata_version, "ranges": rs}))`
+	v, err := yamlish.LoadJSON(string(pyRun(t, py, script, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := v.(*yamlish.Map)
+	ucd, _ := m.Get("ucd")
+	if ucd != "15.0.0" {
+		unprovable(t, fmt.Sprintf("this python's Unicode is %v, not CPython 3.12's 15.0.0", ucd))
+	}
+	raw, _ := m.Get("ranges")
+	var want [][2]rune
+	for _, p := range raw.([]any) {
+		want = append(want, [2]rune{rune(p.([]any)[0].(int64)), rune(p.([]any)[1].(int64))})
+	}
+	if os.Getenv("DGO_WRITE_PRINTABLE") == "1" {
+		var b strings.Builder
+		b.WriteString("// Code generated from CPython 3.12's unicodedata (Unicode 15.0.0) by TestReprPrintableIsPython312s; DO NOT EDIT.\n\n" +
+			"package pyval\n\n" +
+			"// printable is str.isprintable() as CPython 3.12 answers it, as sorted [first, last] pairs: the characters\n" +
+			"// repr() shows as themselves.\nvar printable = [...]uint32{\n")
+		for i, r := range want {
+			sep := " "
+			if i%6 == 0 {
+				sep = "\t"
+			}
+			fmt.Fprintf(&b, "%s0x%x, 0x%x,", sep, r[0], r[1])
+			if i%6 == 5 || i == len(want)-1 {
+				b.WriteString("\n")
+			}
+		}
+		b.WriteString("}\n")
+		if err := os.WriteFile(filepath.Join("..", "pyval", "printable.go"), []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got [][2]rune
+	for r := rune(0); r <= 0x10FFFF; r++ {
+		if !pyval.IsPrintable(r) {
+			continue
+		}
+		if n := len(got); n > 0 && got[n-1][1] == r-1 {
+			got[n-1][1] = r
+		} else {
+			got = append(got, [2]rune{r, r})
+		}
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		for i := 0; i < len(got) || i < len(want); i++ {
+			if i >= len(got) || i >= len(want) || got[i] != want[i] {
+				t.Fatalf("printable ranges differ from range %d (go %d ranges, python %d): regenerate with DGO_WRITE_PRINTABLE=1", i, len(got), len(want))
+			}
+		}
+	}
+	for _, c := range []struct{ in, want string }{{"\U00013987'\"", `'\U00013987\'"'`}, {"\U0001ce80", `'\U0001ce80'`}, {"é ש", `'é ש'`}} {
+		if g := pyval.Repr(c.in); g != c.want {
+			t.Errorf("repr(%q): go %s, python %s", c.in, g, c.want)
+		}
+	}
+	t.Logf("%d printable ranges agree with Python's Unicode %v", len(got), ucd)
 }
 
 func strsAny(xs []string) []any {

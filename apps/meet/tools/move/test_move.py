@@ -1,4 +1,4 @@
-"""`bbox meet move` end to end on this machine (DGO-1861): two "machines" that are two folders, each with its own
+"""`dgo meet move` end to end on this machine (DGO-1861): two "machines" that are two folders, each with its own
 recordings volume and work folder, driven by move.py exactly as the computers app would drive them — host.py and
 meet_move.py installed and run there by `bash -c`, the carry by a tar stream (an SSH target) and by exec pieces (a
 target behind a link). What it holds: the meeting arrives byte for byte with its times, nothing else moves, the source's

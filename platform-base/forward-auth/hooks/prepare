@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 #: a fresh office's owner: the one-time first-run link
-# prepare — forward-auth's bring-up bootstrap (DGO-1090). Invoked generically by `bbox run` for every
-# enabled app that has one; bbox does not name this app.
+# prepare — forward-auth's bring-up bootstrap (DGO-1090). Invoked generically by `dgo run` for every
+# enabled app that has one; dgo does not name this app.
 #
 # On a FRESH office nobody has been made yet: forward-auth's store (data/forward-auth/state) has no users
 # file. So this mints a one-time code, hands the service ONLY its SHA-256 — through the binary itself,
 # `forward-auth -first-run`, since a scratch image has no shell to write with — and prints the link that
 # makes the office's owner (platform-base/forward-auth/setup.go). The line goes to bbox's output: on
 # Android the VM's serial console, which only the app can read, and which the app opens as the office's
-# first screen; on a server, the terminal of whoever ran `bbox run`.
+# first screen; on a server, the terminal of whoever ran `dgo run`. Where the install named the owner
+# (DGO_OWNER_EMAIL / DGO_OWNER_TELEGRAM), nothing is printed: hooks/owner-link sends it to them.
 #
-# The code itself is kept root-only on this machine until the owner exists, so every `bbox run` before
+# The code itself is kept root-only on this machine until the owner exists, so every `dgo run` before
 # then prints the SAME link (a fresh code on each run would void the link a person is holding). Once the
 # service says the owner exists, the code is deleted and nothing is printed again.
 set -euo pipefail
@@ -21,7 +22,7 @@ old_users=/var/lib/forward-auth/users
 sudo=""
 [ "$(id -u)" = 0 ] || sudo=sudo
 
-# The image this commit builds: `bbox run` builds after the prepare hooks, and an older image has neither
+# The image this commit builds: `dgo run` builds after the prepare hooks, and an older image has neither
 # -first-run nor its own /etc/forward-auth. Not where the images were built for this very commit
 # (BBOX_PREBUILT — the phone's guest, where a build would run under emulation).
 if [ -z "${BBOX_PREBUILT:-}" ]; then
@@ -47,7 +48,7 @@ ask() {
 # office's sign-in down until a hand chown (2026-11-11). The image has no shell (FROM scratch), so it is done here, on
 # the store itself: only what is not 65534's, never a value read or changed — through `${sudo}`, as every other step
 # of this hook. Where it cannot, it says the one command that does it, and the hook goes on.
-#   The store is the folder data/forward-auth/state (DGO-2019) — moved there by `bbox run` before this hook (on a fresh
+#   The store is the folder data/forward-auth/state (DGO-2019) — moved there by `dgo run` before this hook (on a fresh
 # office the engine first waits on the volume while the image is not built, and moves it at the next run), or made by
 # hand, where nothing gave it its owner. Only where the office
 # still runs it from its old volume (a wait file, data/.moves/wait/forward-auth.yml) is the volume's mountpoint the
@@ -75,7 +76,7 @@ fa_volume_owner() {
     dir="$(docker volume inspect -f '{{.Mountpoint}}' "${vol}" 2>/dev/null)" || return 0
     [ -n "${dir}" ] || return 0
   fi
-  # …and the image's own mode for it, 700: a folder `bbox run` made before the image was here has the umask's — the
+  # …and the image's own mode for it, 700: a folder `dgo run` made before the image was here has the umask's — the
   # users file inside is 600 either way, but nobody else on the machine lists what the service keeps
   if [ -n "${folder}" ] && [ "$(${sudo} stat -c %a "${dir}" 2>/dev/null)" != 700 ]; then
     ${sudo} chmod 700 "${dir}" 2>/dev/null || echo "[forward-auth] ${dir} is not 700 and could not be made so: sudo chmod 700 $(printf '%q' "${dir}")"
@@ -136,6 +137,18 @@ case "${said}" in
 esac
 
 env_of() { sed -n "s/^[[:space:]]*$1=//p" "${REPO_ROOT}/.env" 2>/dev/null | tail -1; }
+# People named at install (DGO_OWNER_EMAIL, DGO_MANAGER_EMAIL, DGO_OWNER_TELEGRAM; rep-hp-261130-133005): the link goes
+# to them once the stack is up (hooks/onboard → hooks/owner-link), and is never printed here, to whoever runs it.
+named() { local v; v="$(read_env_value "$1")"; printf '%s' "${v:-${!1:-}}"; }
+masks=()
+for n in DGO_OWNER_EMAIL DGO_MANAGER_EMAIL DGO_OWNER_TELEGRAM; do
+  IFS=', ' read -r -a ones <<< "$(named "${n}")"
+  for e in ${ones[@]+"${ones[@]}"}; do masks+=("--mask=${e}"); done
+done
+if [ "${#masks[@]}" -gt 0 ]; then
+  echo "[forward-auth] first run: the owner's link goes to $(python3 "$(npath "${REPO_ROOT}")/platform-base/forward-auth/owner_link.py" "${masks[@]}") once the office is up"
+  exit 0
+fi
 proto="$(env_of AUTH_PROTOCOL)"
 signin="$(env_of FORWARD_AUTH_BASE_URL)"
 console="$(env_of CONSOLE_BASE_URL)"

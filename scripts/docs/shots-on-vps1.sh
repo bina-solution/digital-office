@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shots-on-vps1.sh <page>… — run ON vps1 (piped through `bbox computers ssh … 'bash -s -- <pages>'`): screenshots of
+# shots-on-vps1.sh <page>… — run ON vps1 (piped through `dgo computers ssh … 'bash -s -- <pages>'`): screenshots of
 # the BUILT docs (/opt/bina-sites/dgo-docs/site), the way a reader sees them, at 1440×1000 and a phone's 390×844 @2x.
 # Not on the Mac (8 GB; the coordinator, 2026-11-11): here, one page at a time, under the host's heavy lock. Each shot
 # is its own throwaway container from the meet recorder's image (it carries Chrome and python3): `--init`, no

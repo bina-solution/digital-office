@@ -12,7 +12,7 @@ Data is fetched via `docker exec any-concurrency-<dn>` so it works wherever the 
 import json, subprocess, sys, os, collections
 
 DN = sys.argv[1] if len(sys.argv) > 1 else 'ci'
-OUT = sys.argv[2] if len(sys.argv) > 2 else '.ci-cd/indox-e2e/latest'
+OUT = sys.argv[2] if len(sys.argv) > 2 else 'ci-artifacts'   # a run's output, never the tree (apf-204)
 HOURS = float(sys.argv[3]) if len(sys.argv) > 3 else 1.0
 os.makedirs(OUT, exist_ok=True)
 

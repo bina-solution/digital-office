@@ -26,6 +26,8 @@ CONTAINER="bina-ds-${DEPLOYMENT_NAME:-staging}"
 WANT="${1:-$(docker inspect -f '{{.Id}}' ghcr.io/bina-solution/digital-office/bina-ds:latest 2>/dev/null)}"
 MARKER="${2:-bina-voice-strip}"
 OUT="${REPO}/data/bina-ds/post-update-verify.log"
+# the office's shared network by its docker name — its own where it names one (DGO-2368)
+OFFICE_NET="$(bash "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/scripts/shared-network")" || exit 2
 mkdir -p "$(dirname "${OUT}")"
 
 say() { printf '%s %s\n' "$(date '+%F %T')" "$*" | tee -a "${OUT}"; }
@@ -92,7 +94,7 @@ if [ -z "${ip}" ] || [ -z "${launch_token}" ]; then
   exit 0
 fi
 docker rm -f bina-voice-verify >/dev/null 2>&1 || true
-docker run -d --name bina-voice-verify --network traefik-network \
+docker run -d --name bina-voice-verify --network "${OFFICE_NET}" \
   -e BASE_URL="http://bina.localhost:3080" -e TOKEN="${launch_token}" \
   -e HOST_MAP="bina.localhost ${ip}" -e MOBILE=1 -e MODE=short -e SHORT_MS=8000 \
   -e WAIT_AFTER_STOP_MS=120000 -e NODE_PATH=/tmp/node_modules \

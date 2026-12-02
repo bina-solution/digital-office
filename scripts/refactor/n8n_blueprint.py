@@ -10,7 +10,7 @@ each one broke differently:
 
     G39/G41/G48/G50/G53   report "blueprint file not found" AS A FINDING — so they inspect
                           nothing while looking merely red
-    bbox n8n push all     aborted on every invocation, with an error naming the wrong cause
+    dgo n8n push all     aborted on every invocation, with an error naming the wrong cause
     G64                   a HARD pre-flight — blocked the entire INDOX E2E battery
     hooks/sync-engine     a safety guard that could only ever refuse
 
@@ -28,17 +28,17 @@ retired era alive in the exact places that failed to notice it had ended. If a c
 `.json` path we say so and name the `.workflow.ts` it should be asking for instead.
 
 HOW. There is already exactly one compiler — `apps/n8n/tooling/wrap.mjs`, the same one
-`bbox n8n push` uses — so this shells out to it rather than reimplementing the transformer. It
+`dgo n8n push` uses — so this shells out to it rather than reimplementing the transformer. It
 compiles a whole DIRECTORY at a time (69 workflows in one call for apps/indox/blueprint/n8n), so
 results are cached per directory: a gate reading twenty blueprints from one app pays for one
 compile, not twenty.
 
 ACROSS GATES, ONE COMPILE (`N8N_BP_CACHE=<dir>`, DGO-2123). That cache lived and died with one process, and every
 gate is a process of its own: each of the ~17 gates that read blueprints compiled every directory again — about 18 s
-each, a fifth of the version's proof (research_notes/CICD 2026-11/tables.md §8). With N8N_BP_CACHE naming a directory,
+each, a fifth of the version's proof (context/private/research/CICD 2026-11/tables.md §8). With N8N_BP_CACHE naming a directory,
 a directory's compiled workflows are kept there under the hash of its files and of the transformer, so a later gate —
 another process — reads them back instead of compiling. scripts/ci/gates.sh makes one for its run and removes it after;
-nothing else sets it, so `bbox n8n push` and every other caller compile as before. A cache that cannot be read is a
+nothing else sets it, so `dgo n8n push` and every other caller compile as before. A cache that cannot be read is a
 miss, never an answer, and an entry is written whole or not at all (a rename). The key holds the transformer's
 own files too (every `.mjs` beside wrap.mjs, and its lockfile): literal-check.mjs decides what a compile refuses.
 """
@@ -110,7 +110,7 @@ prune_stale()
 def _node():
     """Find a node binary. PATH is not enough: a gate invoked from a hook or a test harness
     inherits whatever PATH that caller had, and a userland install (~/.local/bin) is invisible
-    to it. That is not hypothetical — it is how `bbox indox test` came to refuse to run: G64
+    to it. That is not hypothetical — it is how `dgo indox test` came to refuse to run: G64
     could not read a blueprint, reported ten findings that were all the same missing binary,
     and blocked the whole battery.
 
@@ -194,7 +194,7 @@ def _compile_dir(src: pathlib.Path) -> dict:
     if node is None:
         raise CompileError(
             "no `node` found, and blueprints are TypeScript. Gates that read a blueprint need "
-            "the same toolchain `bbox n8n push` uses. Looked at $NODE_BIN, PATH, "
+            "the same toolchain `dgo n8n push` uses. Looked at $NODE_BIN, PATH, "
             "~/.local/bin/node, /usr/local/bin/node, /usr/bin/node. Install node or set "
             "NODE_BIN=/path/to/node.")
     out = tempfile.mkdtemp(prefix="n8n-bp-")

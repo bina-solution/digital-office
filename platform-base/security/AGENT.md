@@ -18,8 +18,9 @@ curl -s http://security:8995/api/network | jq .facts                  # interfac
 curl -s http://security:8995/api/host/overview                        # the machine
 curl -s http://security:8995/api/herd                                 # every linked office's summary
 ```
-Over a link: `./bbox remote <office> security /api/summary`; from the shell the same reads:
-`./bbox security summary|inbound|outbound [hours]`, `ip <address>`, `bans|herd`.
+Over a link: `./dgo remote <office> security /api/summary`; from the shell the same reads:
+`./dgo security summary|inbound|outbound [hours]`, `ip <address>`, `bans|herd|closed|certs|access`,
+`usage [day]`, `digest [hours] [--counted]`, `telegram [pair]` (v040-1: README.md).
 
 ## Change (refused over a link unless SECURITY_REMOTE_CONTROL=1)
 ```bash
@@ -47,8 +48,9 @@ curl -s -X PUT $S/settings -H "$H" -d '{"mode":"enforce"}'
 * **The certificate is visible**: `/.well-known/acme-challenge/…` is kind `acme`, never scan evidence,
   and traefik's ACME lines (its only trace: it writes no access line) are events; a failing renewal
   is a notice.
-* Mode: a new office starts in **observe** — bans recorded as «היה נחסם», nothing dropped. The owner
-  switches to **enforce** on the screen (Bans → מעבר לאכיפה); an agent never flips it.
+* Mode: a new office starts in **observe** — bans recorded as «היה נחסם», nothing dropped. The office
+  switches to **enforce** (Bans → מעבר לאכיפה) once that log refuses no known person; said first, then
+  checked from outside.
 * Enforcement: the sensor's own nftables table `inet dgo_security` (prerouting, priority -300: before
   docker's NAT, ufw and the edge). Elements carry their own timeout; `nft list table inet dgo_security`
   shows it.
@@ -57,9 +59,8 @@ curl -s -X PUT $S/settings -H "$H" -d '{"mode":"enforce"}'
 * Who called: a flow's app is named WHEN IT IS INGESTED (`flow.who`) from a 15-minute memory of the
   engine's address map; a one-off container by its image (`image:node`). Names: DNS answers and TLS
   server names off the wire, a reverse name (PTR) once a day for an address nobody named.
-* Routers: the sensor probes the default gateway (`role: gateway`) and every address in
-  `SECURITY_ROUTER_HINTS` (`role: declared`). On a Mac/Windows office the gateway is the VM host
-  itself — the screen calls it the virtual router; the declared one is the router at home.
+* Routers: the default gateway (`gateway`) and `SECURITY_ROUTER_HINTS` (`declared`); on a laptop the
+  gateway is the VM host.
 * Egress (egress.py, DGO-1561): `egress.yaml` says where each app may go (a compose service; `@host`;
   `@unnamed` or `image:` for a container known by address or image); `SECURITY_EGRESS_EXTRA` adds an office's
   own. A row to a stranger no app was declared for is `declared: false` (`kpi.out_undeclared`), judged by the

@@ -27,13 +27,14 @@ Verbs:
     open <slug> <url> get-or-use the grouped direct-site tab; print the attach snippet
   handoff-open <app> <url> [--slug S] [--sentence T]
                    a page a PERSON must act on: awake, the slug's tabs closed, one tab opened, the
-                   hand-off recorded `needed` for <app> (`bbox b42 open`; handoff.py, DGO-1336)
+                   hand-off recorded `needed` for <app> (`dgo b42 open`; handoff.py, DGO-1336)
   list             list groups + live tab counts
   close <slug>     close exactly this group's tabs; remove its manifest
   gc [--stale N]   close + remove groups idle > N hours (default 24)
 """
 import json
 import hashlib
+import importlib.util
 import os
 import re
 import shutil
@@ -240,7 +241,7 @@ def tab_census() -> dict:
         census["warning"] = (
             f"⚠️ {open_tabs} browser tabs are open (>{TAB_WARN_THRESHOLD}). Every open tab holds a lane in "
             "any-concurrency and real browser memory — finish or close tasks you no longer need "
-            "(bbox b42 task finish <slug> / bbox b42 close <slug>) before starting new ones."
+            "(dgo b42 task finish <slug> / dgo b42 close <slug>) before starting new ones."
         )
     return census
 
@@ -449,7 +450,7 @@ def touch(slug: str) -> dict:
 
 
 def resolve_slug(name=None, return_source=False) -> tuple | str:
-    """Resolve the stable session slug. Layers (see ai/context/browser42-groups.md):
+    """Resolve the stable session slug. Layers (see context/private/docs/browser42-groups.md):
 
     1. explicit name — always wins; same name => same slug forever.
     2. BROWSER42_SESSION env — per-session identity injected by the agent host
@@ -820,7 +821,7 @@ def _open_deadline(_signum, _frame):
 
 
 def cmd_handoff_open(argv: list) -> None:
-    """`bbox b42 open <app> <url|-> [--slug <slug>] [--sentence <text>] [--episode <id>]` — a page a PERSON
+    """`dgo b42 open <app> <url|-> [--slug <slug>] [--sentence <text>] [--episode <id>]` — a page a PERSON
     must act on. `-` reads the address from stdin, so a sign-in's query is never in a process list.
     `--episode` is the id the CALLER minted for this press: it knows its episode even when this process
     never answers (killed at its caller's timeout), so it can always end the hand-off it opened.
@@ -1282,7 +1283,7 @@ def tab_command(argv: list) -> dict:
         elif verb == "shot":
             path = DATA / "tabs" / ident[:16].lower() / f"{time.strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:6]}.png"
             path.parent.mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=str(path), full_page=len(args) > 1, timeout=30000)
+            _shot(page, path=str(path), full_page=len(args) > 1, timeout=30000)
             answer["screenshot"] = {"path": str(path.relative_to(DATA)), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
         elif verb == "copy":
             got = page.evaluate(COPY_JS, args[1] if len(args) > 1 else "") or {}
@@ -1307,7 +1308,7 @@ def tab_command(argv: list) -> dict:
 
 # ── site logins: the credential comes from the credential PLANE, never from argv ────────────────
 #
-# The agent says `bbox b42 task login <slug> facebook` and nothing else. The username and password
+# The agent says `dgo b42 task login <slug> facebook` and nothing else. The username and password
 # are leased from `connections` at the moment of typing, under THIS container's own identity, and go
 # straight into the page through CDP. They are never printed, never journaled, never part of a
 # response — which is the whole point: an agent that drives the browser must be able to sign in to
@@ -1424,21 +1425,48 @@ def lease_connection(cid: str) -> dict:
     except URLError as error:
         raise BrowserTaskError("credential_unreachable",
                                f"cannot reach the credential plane ({CONNECTIONS_URL}): {error.reason}") from error
+    # a connection the broker REFUSED by name is said as that refusal, with its reason — an empty answer read as «no
+    # password stored» sent a person to fill a slot that was full (the second reader of v04b-305)
+    refused = next((r for r in (payload.get("refused") or []) if isinstance(r, dict) and r.get("id") == cid), None)
+    if refused:
+        raise BrowserTaskError("credential_refused",
+                               f"connections refused the lease for {cid}: {str(refused.get('reason') or '')[:200]}")
     return payload.get("env") or {}
+
+
+def _slot_credential(slot: str) -> tuple:
+    """(flow, username, password) for a SLOT in «סודות» (`browser-login-<host>`, v04b-305): the generic sign-in derived
+    from the slot (apps/browser42/login_flows.py), leased by name under this container's identity at the moment of
+    typing, its password typed only on the host the slot names (`pass_host`). Each refusal keeps its own name."""
+    try:
+        spec = importlib.util.spec_from_file_location("login_flows", Path(__file__).with_name("login_flows.py"))
+        flows = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(flows)
+    except (OSError, ImportError, AttributeError) as error:
+        raise BrowserTaskError("login_flows_missing",
+                               f"the generic sign-in (login_flows.py) is not beside this tool: {type(error).__name__}"
+                               ) from None
+    try:
+        return flows.credential_for(slot, lease_connection)
+    except flows.LoginError as error:
+        raise BrowserTaskError(error.code, str(error)) from None
 
 
 def login_credential(site: str) -> tuple:
     """(flow, username, password) for `site`, or a failure that says exactly what is missing."""
     flow = LOGIN_FLOWS.get(site)
+    if not flow and site.startswith("browser-login-"):
+        return _slot_credential(site)
     if not flow:
         raise BrowserTaskError("unknown_login_site",
-                               f"no login flow for '{site}' (known: {', '.join(sorted(LOGIN_FLOWS))})")
+                               f"no login flow for '{site}' (known: {', '.join(sorted(LOGIN_FLOWS))}, or a slot "
+                               "in «סודות»: browser-login-<host>)")
     env = lease_connection(LOGIN_CREDENTIAL_PREFIX + site)
     user, password = env.get(flow["user_env"], ""), env.get(flow["pass_env"], "")
     if not password:
         raise BrowserTaskError(
             "credential_not_configured",
-            f"the credential plane holds no password for '{site}'. Open חיבורים ומפתחות "
+            f"the credential plane holds no password for '{site}'. Open סודות "
             f"(/a/connections/), fill '{LOGIN_CREDENTIAL_PREFIX}{site}' once — then the browser signs "
             "in by itself and no agent ever sees the value")
     return flow, user, password
@@ -1485,7 +1513,7 @@ def totp_code(site: str, slug: str) -> str:
             raise BrowserTaskError(
                 "needs_totp_secret",
                 f"'{site}' asks for a one-time code and the credential plane holds no TOTP secret for "
-                f"it. Open חיבורים ומפתחות (/a/connections/) and fill '{cid}' → {said['field']} once — "
+                f"it. Open סודות (/a/connections/) and fill '{cid}' → {said['field']} once — "
                 f"סוד ה-TOTP מתוך «אימות דו-שלבי → אפליקציית אימות» — or finish this sign-in by hand: "
                 f"{handoff_link(slug)}") from error
         if error.code == 404:
@@ -1588,23 +1616,32 @@ def click_first(page, selectors: list, what: str, timeout: int = 8000) -> str:
                            f"none of the {what} selectors resolved: {selectors} (last error: {type(last).__name__})")
 
 
-def fill_first(page, selectors: list, value: str, what: str, timeout: int = 8000, host: str | None = None) -> str:
+def fill_first(page, selectors: list, value: str, what: str, timeout: int = 8000, host: str | None = None,
+               scheme: str | None = None) -> str:
     """Type into the first selector that resolves, and name the one that worked.
 
     `host`: the value is typed only while the page is on that host, read once the field is there — a redirect
     between two sign-in pages (a Workspace account's own sign-in, any page off the site) gets a refusal, never
-    the value (the fourth reader of DGO-1825)."""
+    the value (the fourth reader of DGO-1825). The field checked is the field typed into: it is HELD (an element
+    handle) before the address is read, so a navigation between the two leaves a dead handle, never the next page's
+    box (the second reader of v04b-305). `scheme`: the same for http against https."""
     last = None
     for selector in selectors:
         try:
             handle = page.locator(selector).first
             handle.wait_for(state="visible", timeout=timeout)
+            if host or scheme:
+                handle = handle.element_handle(timeout=timeout)
         except Exception as error:                      # noqa: BLE001 — the next candidate is the point
             last = error
             continue
         if host and _host(page.url) != host:
             raise BrowserTaskError("login_wrong_page",
                                    f"the {what} field is on {_host(page.url) or 'no page'}, not {host}: nothing typed")
+        if scheme and (urlparse(page.url or "").scheme or "").lower() != scheme:
+            raise BrowserTaskError("login_wrong_page",
+                                   f"the {what} field is on a {urlparse(page.url or '').scheme or '?'} page, not "
+                                   f"{scheme}: nothing typed")
         try:
             handle.fill(value, timeout=timeout)
             return selector
@@ -1639,7 +1676,7 @@ def task_start(slug: str, url: str, requirements: dict) -> dict:
         raise BrowserTaskError(
             "browser_tab_pressure",
             f"{live_tabs} tabs open in the shared browser (cap {HARD_TAB_CAP}); finish or close "
-            "existing tasks before starting new ones (bbox b42 task finish <slug> / bbox b42 close <slug>)",
+            "existing tasks before starting new ones (dgo b42 task finish <slug> / dgo b42 close <slug>)",
         )
     # policy deny-popup: ad networks window.open popups that the
     # extension's 'single' policy would ADOPT — closing the original owned tab and
@@ -1851,7 +1888,7 @@ def task_action(slug: str, action: dict) -> dict:
             name = re.sub(r"[^a-z0-9-]+", "-", str(action.get("name", "evidence")).lower()).strip("-") or "evidence"
             path = task_path(slug).parent / "screenshots" / f"{name}.png"
             path.parent.mkdir(parents=True, exist_ok=True)
-            retry_safe(task, "capturing", lambda: page.screenshot(path=str(path), full_page=bool(action.get("full_page", False)), timeout=30000))
+            retry_safe(task, "capturing", lambda: _shot(page, path=str(path), full_page=bool(action.get("full_page", False)), timeout=30000))
             task["evidence"]["screenshots"].append({
                 "path": str(path.relative_to(DATA)),
                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -2142,7 +2179,7 @@ def _captcha_read(task: dict, page, frame):
 def _captcha_evidence(task: dict, page, path, clip=None) -> dict | None:
     """A picture is evidence, never a failure: it is recorded, and a missing one never raises."""
     try:
-        retry_safe(task, "capturing", lambda: page.screenshot(path=str(path), clip=clip, timeout=30000))
+        retry_safe(task, "capturing", lambda: _shot(page, path=str(path), clip=clip, timeout=30000))
         task["evidence"]["screenshots"].append({
             "path": str(path.relative_to(DATA)),
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -2381,7 +2418,7 @@ def task_captcha(slug: str, sub: str, argument: str) -> dict:
 #: ---- reading a WHOLE page, whatever the viewport ---------------------------------------------------
 #: The office browser is one small shared screen (its viewport is ~780x395 most of the time), and a
 #: transcript, a log or a long document does not fit in it. Scrolling it by hand to "get the context"
-#: is what this exists to end: `bbox b42 task read <slug>` walks the page's own scroll container from
+#: is what this exists to end: `dgo b42 task read <slug>` walks the page's own scroll container from
 #: the top to the bottom, reads the text at every step, stitches the steps by their overlap, and
 #: returns the WHOLE text in one answer — plus a full-page picture on request. The screen size stops
 #: mattering, which is the point (the owner, 2026-10-09: "solve once and for all the need to scroll
@@ -2547,6 +2584,18 @@ def task_login(slug: str, site: str) -> dict:
         except Exception:                                          # noqa: BLE001 — read what there is
             pass
         already = _host(page.url) == landed
+    elif flow.get("pass_host"):
+        # A SLOT (v04b-305): «already in» is a page of the slot's own host that has shown no password box once it
+        # loaded and waited — not an app still drawing its form, and not a redirect to another host (the second reader)
+        try:
+            page.wait_for_load_state("load", timeout=20000)
+        except Exception:                                          # noqa: BLE001 — read what there is
+            pass
+        try:
+            page.locator(flow["logged_out"]).first.wait_for(state="attached", timeout=8000)
+            already = False
+        except Exception:                                          # noqa: BLE001 — no box came: maybe in
+            already = _host(page.url) == flow["pass_host"] and "login" not in page.url
     else:
         already = page.locator(flow["logged_out"]).count() == 0 and "login" not in page.url
     if already:
@@ -2559,11 +2608,86 @@ def task_login(slug: str, site: str) -> dict:
         raise BrowserTaskError("login_needs_person",
                                f"'{site}' shows «Choose an account» — the browser remembers an account that is signed "
                                "out; sign in once in the office browser, or remove the account it remembers")
-    used_user = fill_first(page, flow["user"], user, "username")
+    secret = [user, password]                            # handed over, and emptied by the one who types it
+    del password, user
+    typed = {}                                           # which selector the password went into, said by _sign_in
+    try:
+        return _sign_in(task, slug, site, flow, page, landed, secret, typed)
+    except BaseException:
+        # A sign-in that STOPS — failed, a second step, a refusal, a timeout — leaves what it typed in the page, where
+        # `task js` / `tab eval` read a field's value (v04b-306): the password boxes are emptied before the stop goes
+        # out, as InterNIC's own sign-in empties its form on every stop (apps/domain-internic/login.py)
+        _empty_password_fields(page, typed.get("pass"))
+        raise
+
+
+#: What a screenshot never shows (v04b-309): a field that holds, or is made to hold, a secret. A `type=password` box draws
+#: dots by itself; a page that draws its password as a plain box (InterNIC's portal, apps/domain-internic/login.py)
+#: does not — so a box is covered for what it IS, never for how it draws.
+SECRET_INPUTS = ("input[type=password], input[autocomplete=current-password], input[autocomplete=new-password], "
+                 "input[autocomplete=one-time-code], input[name*=pass i], input[id*=pass i], input[name*=pwd i], "
+                 "input[id*=pwd i], input[name*=secret i], input[id*=secret i], input[name*=token i], "
+                 # what a person reads off the box (InterNIC's own rule, apps/domain-internic/login.py)
+                 "input[placeholder*=password i], input[placeholder*=סיסמ], input[aria-label*=password i], "
+                 "input[aria-label*=סיסמ]")
+
+
+def _shot(page, **options):
+    """Every screenshot this tool takes, with each secret field covered (Playwright's own `mask`), in the page and in
+    every frame it holds: the evidence a task keeps, a `shot` an agent reads, the picture of a sign-in — none of them
+    ever shows a password a field holds."""
+    # A frame that DETACHES between listing it and the shot fails the whole screenshot (ads come and go): the frames are
+    # listed again once, and only then is the page masked without them — never no shot, never an unmasked page.
+    last = None
+    for attempt in range(3):
+        frames = [] if attempt == 2 else [f for f in (getattr(page, "frames", None) or [])
+                                          if f is not getattr(page, "main_frame", None)]
+        try:
+            return page.screenshot(mask=[page.locator(SECRET_INPUTS)] + [f.locator(SECRET_INPUTS) for f in frames],
+                                   **options)
+        except Exception as error:                      # noqa: BLE001 — a detached frame; anything else repeats too
+            last = error
+            if "detached" not in str(error).lower():
+                raise
+    raise last
+
+
+#: Sets every matched box's value to nothing, in the page — never reads one. Not `fill("")`: that waits for a box to be
+#: usable, so a HIDDEN password box (Google keeps `Passwd` in the DOM on its challenge page) kept what was typed, and a
+#: box after it in the same list was never reached (the second reader of landing 3).
+EMPTY_JS = "els => { els.forEach(e => { e.value = ''; }); return els.length; }"
+
+
+def _empty_password_fields(page, typed_selector=None) -> int:
+    """Empty every password box on the page — the flow's own boxes and every `type=password`, hidden or not. Never the
+    wider SECRET_INPUTS: it also matches a hidden CSRF token and a `passport_no`, and the person who finishes the
+    sign-in would then submit a form the site refuses (the second reader's re-check). One selector at a time, each in
+    its own try: a page that went elsewhere has none left, and that is no failure."""
+    emptied = 0
+    # the box the password went into (the FIRST match of its selector, as fill_first typed it — never every match: a
+    # generic `name*=pass` also matches a `passport_no`), and every `type=password` box, hidden or not
+    boxes = ([page.locator(typed_selector).first] if typed_selector else []) + [page.locator("input[type=password]")]
+    for box in boxes:
+        try:
+            emptied += int(box.evaluate_all(EMPTY_JS) or 0)
+        except Exception:                               # noqa: BLE001 — the next box is the point; a gone page has none
+            continue
+    return emptied
+
+
+def _sign_in(task: dict, slug: str, site: str, flow: dict, page, landed, secret: list, typed: dict | None = None) -> dict:
+    """Type the credential and see the sign-in through (task_login's second half; any stop here empties the password
+    boxes, there). `secret` is [user, password], emptied at once: nothing below may carry them."""
+    user, password = secret
+    secret.clear()
+    # the user name is held to the slot's host too: an SSO page of another site gets no account name either
+    used_user = fill_first(page, flow["user"], user, "username", host=flow.get("pass_host"), scheme=flow.get("pass_scheme"))
     # a site that asks the password on a page of its own (Google): its «next», then the password field is waited for
     used_next = click_first(page, flow["user_next"], "next") if flow.get("user_next") else None
     used_pass = fill_first(page, flow["pass"], password, "password", timeout=20000 if used_next else 8000,
-                           host=flow.get("pass_host"))
+                           host=flow.get("pass_host"), scheme=flow.get("pass_scheme"))
+    if typed is not None:
+        typed["pass"] = used_pass
     del password, user                                   # nothing below may carry them
     clicked = click_first(page, flow["submit"], "submit")
     # Signed in = the login form is GONE. A site with a second factor shows a one-time-code field
@@ -2585,12 +2709,20 @@ def task_login(slug: str, site: str) -> dict:
         return bool(flow.get("challenge")) and flow["challenge"] in page.url and not (
             flow.get("challenge_not") and flow["challenge_not"] in page.url)
 
-    def second_step_needed():
+    def second_step_needed(what="a second step this flow cannot pass"):
+        # ONE shape for a person's step, in every flow (v04b-306): the named stop, the notice «נדרש אדם» with the link
+        # that brings this tab forward (a phone too), and `dgo b42 await` continues the same task once it is done
+        link = human_handoff(slug, f"{_host(page.url)}: {what} — משלימים בדפדפן של הלשכה, והמשימה ממשיכה",
+                             since=task.get("created_at"))
         return BrowserTaskError("second_step_needed",
-                                f"'{site}' asks for a second step this flow cannot pass "
-                                f"({_host(page.url)}{urlparse(page.url).path}) — approve it once in the office browser")
+                                f"'{site}' asks for {what} ({_host(page.url)}{urlparse(page.url).path}) — a person's "
+                                f"step: finish it in the office browser ({link}), then `await` continues this task")
     if otp and a_second_step():
         raise second_step_needed()
+    if otp and site.startswith("browser-login-"):
+        # a SLOT's site asking a one-time code: the code comes to a person (an SMS, an app) — the office holds no
+        # seed for a slot, so it is the person's step, said so, never `totp_unavailable` («rebuild the vault»)
+        raise second_step_needed("a one-time code")
     if otp:
         code = totp_code(site, slug)
         field = page.locator(otp).first
@@ -2613,7 +2745,7 @@ def task_login(slug: str, site: str) -> dict:
                                                    f"(it is on {_host(page.url)})")
     path = task_path(slug).parent / "screenshots" / f"login-{site}.png"
     path.parent.mkdir(parents=True, exist_ok=True)
-    retry_safe(task, "capturing", lambda: page.screenshot(path=str(path), timeout=30000))
+    retry_safe(task, "capturing", lambda: _shot(page, path=str(path), timeout=30000))
     task["evidence"]["screenshots"].append({
         "path": str(path.relative_to(DATA)),
         "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -2877,7 +3009,7 @@ sys.stdout.flush(); os._exit(0)            # NOT b.close() — would kill shared
 #
 # Not every sign-in leaves a cookie, and the ones that matter most to a person do not: WhatsApp Web
 # keeps its session in IndexedDB and its pairing screen never touches the cookie jar — so
-# `bbox b42 logins await whatsapp` REFUSES, by name (`not_a_cookie`), and it is right to. What IS
+# `dgo b42 logins await whatsapp` REFUSES, by name (`not_a_cookie`), and it is right to. What IS
 # measurable there is the page itself: the app replaces its QR screen with the chat list the moment
 # the phone scans, and that is a fact this verb can watch instead of assuming.
 #
@@ -2891,7 +3023,7 @@ AWAIT_DEFAULT_SECONDS = 280
 #: handoff is a LOOP of calls (each one heartbeats while it waits, so the task is never stalled
 #: between them).
 AWAIT_MAX_SECONDS = 280
-#: On a SESSION tab the runner is not in the path at all (`bbox b42 await` execs this module
+#: On a SESSION tab the runner is not in the path at all (`dgo b42 await` execs this module
 #: directly in the browser container, like `groups`/`session` do), so the only ceiling is this
 #: one — and it exists because an unbounded wait cannot report either.
 AWAIT_SESSION_MAX_SECONDS = 3600
@@ -3019,7 +3151,7 @@ def task_await(slug: str, spec: str, seconds: str = "") -> dict:
     The caller is an agent that handed a person a link; this is how it learns — by measurement — that
     the person is done, instead of sleeping and hoping. Scoped to a TASK, so it is also bounded by the
     task's own total budget (BROWSER42_TASK_TOTAL_SECONDS, 30 minutes): a handoff that may outlive
-    that belongs to `bbox b42 await` on a session tab, which has no such clock.
+    that belongs to `dgo b42 await` on a session tab, which has no such clock.
     """
     task = read_task(slug)
     if task["state"] not in ACTIVE_STATES:
@@ -3044,7 +3176,7 @@ def task_await(slug: str, spec: str, seconds: str = "") -> dict:
 
 
 def cmd_await(slug: str, spec: str, seconds: str = "") -> None:
-    """`bbox b42 await <slug> <conditions> [seconds]` — the STANDING handoff (a session, not a task).
+    """`dgo b42 await <slug> <conditions> [seconds]` — the STANDING handoff (a session, not a task).
 
     A task carries a total budget — `BROWSER42_TASK_TOTAL_SECONDS`, 1800s from its first activity —
     and is killed with it; a person is not. Measured 2026-10-14: the WhatsApp handoff died at exactly
@@ -3061,7 +3193,7 @@ def cmd_await(slug: str, spec: str, seconds: str = "") -> None:
             "no_such_tab",
             f"group '{slug}' owns {len(pages)} live tab(s). Either it was closed, or the office "
             f"browser slept and the tab it reopened lost its tag (it is reopened by URL, without "
-            f"`window.name`). Open it again with `bbox b42 group {slug} <url>`.")
+            f"`window.name`). Open it again with `dgo b42 group {slug} <url>`.")
     print(json.dumps({"ok": True, "slug": slug, **_await_wait(pages[0], conditions, budget)},
                      ensure_ascii=False, sort_keys=True))
 
@@ -3117,7 +3249,7 @@ def main():
         elif verb == "open":
             cmd_open(sys.argv[2] if len(sys.argv) > 2 else None, sys.argv[3] if len(sys.argv) > 3 else None)
         elif verb == "handoff-open":
-            # `bbox b42 open <app> <url>`: a page a PERSON must act on, handed to every console (DGO-1336)
+            # `dgo b42 open <app> <url>`: a page a PERSON must act on, handed to every console (DGO-1336)
             cmd_handoff_open(sys.argv[2:])
         elif verb == "list":
             cmd_list()

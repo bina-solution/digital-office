@@ -5,7 +5,7 @@ description: Every app of the office, by layer, with its id and what is on in a 
 
 ## How to read the table
 
-- **Id** is the app's name in commands: `./bbox apps enable <id>`.
+- **Id** is the app's name in commands: `./dgo apps enable <id>`.
 - **Layer**: 1 and 2 are the base of every office (`platform-base/`). 3 are apps you add (`apps/`).
 - **On in a new install**: what the default file `platform.state.default.yaml` says. An app not listed in it is off, except «Containers», which is on as long as the office's state (`platform.state.yaml`) does not say otherwise.
 - **Administrators only**: a person you invited to the office does not open this app.
@@ -93,7 +93,7 @@ description: Every app of the office, by layer, with its id and what is on in a 
 ## See your own office's list
 
 ```bash
-./bbox apps list
+./dgo apps list
 ```
 
 The «Apps» screen shows the same list, with each app's state.

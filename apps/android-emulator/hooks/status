@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: status — the emulator's state: off | waiting | booting | running | paused, who asked, the CPU's °C:  ./bbox android-emulator status
+#: status — the emulator's state: off | waiting | booting | running | paused, who asked, the CPU's °C:  ./dgo android-emulator status
 # Asks the app's own door (server/server.py) from inside its container; the supervisor is the device's one owner.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

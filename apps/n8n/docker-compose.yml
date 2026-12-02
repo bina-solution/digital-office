@@ -3,7 +3,7 @@
 services:
   n8n-postgres:
     container_name: n8n-postgres-${DEPLOYMENT_NAME:-bina-deployment}
-    image: postgres:17
+    image: postgres:17@sha256:87c8b42f423b45d5247e6aa8fdb2e7762fec164c68a50fe3eb07e7bfcaf4dbcf
     hostname: n8n-postgres
     command:
     - postgres
@@ -99,11 +99,11 @@ services:
           # the stateless tiers, and the ones that can migrate off this laptop later.
           #
           # ENV-DRIVEN, and that is the fix rather than the styling: as a literal this was the one
-          # CPU limit no profile could size and no clamp could lower, so `bbox run` ABORTED the whole
+          # CPU limit no profile could size and no clamp could lower, so `dgo run` ABORTED the whole
           # bring-up on any machine with fewer than 3 cores —
           #   `range of CPUs is from 0.01 to 2.00, as there are only 2 CPUs available`
           # which is exactly what happens when an office is installed on a 2-core server (measured
-          # 2026-09-30, vps1). `bbox_clamp_cpus_to_host` in scripts/lib.sh lowers every `*CPUS=` key
+          # 2026-09-30, vps1). `dgo_clamp_cpus_to_host` in scripts/lib.sh lowers every `*CPUS=` key
           # to the host's core count, and this is the same rule the other limits already follow.
           cpus: ${N8N_DB_CPUS:-3}
           # 3G -> 2G, 2026-08-06. Measured high-water 1452MiB, and that sample INCLUDES a 65s WAL
@@ -130,7 +130,7 @@ services:
     restart: unless-stopped
     volumes:
     # workflows, credentials, executions — in the DGO folder's data/n8n/db (DGO-2019; it was the volume postgres_storage,
-    # moved once by `bbox run` with the database stopped). Backed up by hooks/backup's pg_dump, never as files (SKIPVOL)
+    # moved once by `dgo run` with the database stopped). Backed up by hooks/backup's pg_dump, never as files (SKIPVOL)
     - ../../data/n8n/db:/var/lib/postgresql/data
     logging:
       driver: json-file
@@ -382,7 +382,7 @@ services:
       interval: ${HEALTHCHECK_INTERVAL:-30s}
       timeout: ${HEALTHCHECK_TIMEOUT:-10s}
       retries: 5
-      # FIRST BOOT AFTER `bbox reset` runs ~100 schema migrations before /healthz answers. With a
+      # FIRST BOOT AFTER `dgo reset` runs ~100 schema migrations before /healthz answers. With a
       # 60s start_period n8n was marked unhealthy mid-migration, and every dependent declaring
       # `condition: service_healthy` (task-runners, worker-1/2 + their runners) aborted with
       # "dependency failed to start: container n8n-... is unhealthy". Failures during start_period
@@ -844,9 +844,10 @@ services:
       options:
         max-size: 10m
         max-file: '3'
+    # n8n main healthy is the wait: it answers /healthz only once it reached its database and migrated. The
+    # database itself is not named — it is the part n8n-postgres where the office runs it, and the platform's sql
+    # (supabase-db, answering the name n8n-postgres) on a new office (app.json parts, DGO-2542).
     depends_on:
-      n8n-postgres:
-        condition: service_healthy
       n8n:
         condition: service_healthy
     healthcheck:
@@ -1168,9 +1169,8 @@ services:
     # the probes' DIRECTORY, never one file: a single-file bind keeps the inode git replaced, and on the HP's
     # 9p mount the old one is gone outright (11-18: «can't open '/worker-liveness.sh': I/O error»; G119)
     - ./probes:/probes:ro
+    # n8n main healthy is the wait (see n8n-worker-1): the database is a part, not always this office's own
     depends_on:
-      n8n-postgres:
-        condition: service_healthy
       n8n:
         condition: service_healthy
     restart: unless-stopped

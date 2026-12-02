@@ -10,7 +10,7 @@ its sign-in as a SYSTEM url —
 xdg-open answered `no method available for opening …` and «Continue with Google» left the app on its
 Sign In screen forever, with nothing to click. The office DOES have a browser — browser42, signed in
 to the owner's Google — so this is the door the owner asked for («שיפתח בדפדפן ואז יחזור לאפליקציה
-ויחבר אותה»): the URL goes there as a HAND-OFF (`bbox b42 open bina-claude`), which every console that
+ויחבר אותה»): the URL goes there as a HAND-OFF (`dgo b42 open bina-claude`), which every console that
 shows the office browser brings to whoever is looking, and `hop` carries the answer back to the app.
 
   open-url <url>       what xdg-open calls (this image's http/https handler, and its $BROWSER)
@@ -195,7 +195,7 @@ def current(nonce):
 
 def repo_root():
     """Where this office's checkout is, in this container's own namespace."""
-    if os.path.exists("/workspace/office/bbox"):
+    if os.path.exists("/workspace/office/dgo"):
         return "/workspace/office"
     return os.environ.get("BBOX_REPO_HOST") or "/workspace/office"
 
@@ -205,14 +205,14 @@ def bbox(*args, timeout=300, stdin=None):
     that would leave a hand-off `needed` with nobody to end it."""
     root = repo_root()
     try:
-        return subprocess.run([os.path.join(root, "bbox"), *args], cwd=root, input=stdin,
+        return subprocess.run([os.path.join(root, "dgo"), *args], cwd=root, input=stdin,
                               capture_output=True, text=True, timeout=timeout)
     except (subprocess.TimeoutExpired, OSError) as error:
         return subprocess.CompletedProcess(args, 124, stdout="", stderr=type(error).__name__)
 
 
 def answer_of(result):
-    """A bbox call's JSON answer, or {} — and its error CODE only: browser42's messages can quote a page's
+    """A dgo call's JSON answer, or {} — and its error CODE only: browser42's messages can quote a page's
     address (`await_timeout … (url: …)`), so a message is never carried into this log."""
     try:
         payload = json.loads(result.stdout)
@@ -249,7 +249,7 @@ def cmdline(pid):
 
 def stop_previous_hop():
     """One watcher per sign-in: the newest attempt owns the answer. The previous one is stopped — its
-    whole process group, the `bbox b42 await` it is inside included — and the log says what HAPPENED:
+    whole process group, the `dgo b42 await` it is inside included — and the log says what HAPPENED:
     it used to say «stopped» the moment the signal was sent, while the old hop went on running. A hop
     that outlives this leaves by itself at its next look (its nonce is no longer the current one)."""
     try:
@@ -315,7 +315,7 @@ def opened(url, episode):
     tries, said in the log. Returns "" when it is open, SUPERSEDED when a newer press took over, and the
     reason when it could not be opened.
 
-    `bbox b42 open` records the hand-off `needed` first, wakes the browser, closes the group (a sleeping
+    `dgo b42 open` records the hand-off `needed` first, wakes the browser, closes the group (a sleeping
     browser's close is a no-op, and the tab a wake restores keeps its old tag) and opens exactly one
     tab. The nonce is still LOOKED for in the tab: it is the one mark a previous attempt's page cannot
     carry (measured on the HP, 2026-11-04). browser42's own «superseded» is believed only while this

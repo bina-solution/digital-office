@@ -28,7 +28,7 @@ faq:
   - q: "האם כל מה שרץ בתוך DGO הוא קוד פתוח?"
     a: "לא. AGPL חלה על המאגר של DGO. אפליקציות חיצוניות שהלשכה מריצה נשארות תחת הרישיון שלהן, ו-n8n תחת Sustainable Use License, שאינו קוד פתוח. התוכנית היא להוציא את n8n מהליבה ולהציע אותה כתוסף אופציונלי."
   - q: "איפה מורידים את הקוד של DGO ואיך מריצים אותו?"
-    a: "במאגר github.com/bina-solution/digital-office. מריצים ./bbox run (ב-Windows bbox.cmd run) על Docker 28.x ובלי Docker Desktop. הבנייה הראשונה לוקחת 10 עד 15 דקות על מחשב קטן."
+    a: "במאגר github.com/bina-solution/digital-office. מריצים ./dgo run (ב-Windows dgo.cmd run) על Docker 28.x ובלי Docker Desktop. הבנייה הראשונה לוקחת 10 עד 15 דקות על מחשב קטן."
   - q: "כמה עולה להריץ את DGO?"
     a: "DGO עצמה חינמית. משלמים על המחשב, על VPS אם רוצים, ועל API של מודל AI אם בוחרים. VPS מסוג Hostinger KVM 2 עולה 8.79$ לחודש במבצע ו-14.99$ בחידוש, כ-27 עד 47 ₪ בשער היציג של 3.11 ש״ח לדולר ב-19.10.2026."
 sources:
@@ -107,12 +107,12 @@ AGPL נפוצה בתשתיות: [Plane](https://github.com/makeplane/plane), [Ne
 
 ## מה עושים עכשיו?
 
-ההרצה היא פקודה אחת, `./bbox run` (ב-Windows `bbox.cmd run`), על Docker 28.x ובלי Docker Desktop; הבנייה הראשונה לוקחת 10 עד 15 דקות על מחשב קטן.
+ההרצה היא פקודה אחת, `./dgo run` (ב-Windows `dgo.cmd run`), על Docker 28.x ובלי Docker Desktop; הבנייה הראשונה לוקחת 10 עד 15 דקות על מחשב קטן.
 
 ```bash
 git clone https://github.com/bina-solution/digital-office
 cd digital-office
-./bbox run
+./dgo run
 ```
 
 DGO חינמית, ומשלמים על המחשב. לשכה שלמה רצה אצלנו על VPS מסוג Hostinger KVM 2 (2 vCPU, 8 GB), ש[עולה 8.79$ לחודש במבצע ו-14.99$ בחידוש](https://www.hostinger.com/vps-hosting): כ-27 עד 47 ₪ ב-19.10.2026, בשער [בנק ישראל](https://boi.org.il/PublicApi/GetExchangeRates?asXml=false) 3.11.

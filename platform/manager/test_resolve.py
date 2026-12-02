@@ -1486,3 +1486,247 @@ def test_blueprints_lists_the_workflows_of_the_engine_where_it_is_only_pulled_in
     app("agent", use=[{"capability": "workflow"}, {"capability": "lib-api"}, {"capability": "nothing-provides-this"}])
     r = ask()
     assert (r.returncode, r.stdout) == (0, "agent\tapps/agent/flows\n"), r.stderr
+
+
+# ── an app's PARTS (DGO-2542): what a new office does not run, and a running office keeps ─────────────────
+PARTS_COMPOSE = """# the engine's own file
+services:
+  main:
+    image: engine:1
+    depends_on:
+      db: { condition: service_healthy }
+  # the second worker, and why
+  worker-2:
+    image: engine:1
+    depends_on:
+      main: { condition: service_healthy }
+  worker-2-runner:
+    image: runner:1
+    depends_on: [worker-2]
+
+  db:   # its own database
+    image: postgres:17
+networks:
+  traefik-network:
+    external: true
+"""
+
+
+def parts_app(tmp_path, compose=PARTS_COMPOSE, **extra):
+    d = tmp_path / "apps" / "engine"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "docker-compose.yml").write_text(compose, encoding="utf-8")
+    a = {"id": "engine", "layer": 3, "compose": "docker-compose.yml", "_dir": d,
+         "capabilities": [{"name": "workflow"}, {"name": "speech"}], "use": [{"capability": "sql"}],
+         "parts": [{"id": "engine-worker-2", "services": ["worker-2", "worker-2-runner"], "title": {"he": "x", "en": "x"}},
+                   {"id": "engine-speech", "services": ["db"], "title": {"he": "x", "en": "x"}, "serves": ["speech"]}]}
+    a.update(extra)
+    return a
+
+
+@pytest.fixture
+def gen(tmp_path, monkeypatch):
+    """The office's .generated/ in the case's own folder: running_parts reads the previous compile there."""
+    monkeypatch.setattr(rc, "GEN", tmp_path / ".generated")
+    return tmp_path / ".generated"
+
+
+def test_a_part_the_state_does_not_name_runs_so_a_running_office_keeps_what_it_ran(tmp_path, gen):
+    cat = catalog(parts_app(tmp_path))
+    assert rc.running_parts(cat, {"apps": {"engine": {"enabled": True}}}, ["engine"]) == \
+        (["engine-worker-2", "engine-speech"], [], [])
+
+
+def test_a_part_the_state_names_off_does_not_run_and_one_named_on_does(tmp_path, gen):
+    cat = catalog(parts_app(tmp_path))
+    st = {"apps": {"engine": {"enabled": True}, "engine-worker-2": {"enabled": False},
+                   "engine-speech": {"state": "enabled", "by": "cli"}}}
+    assert rc.running_parts(cat, st, ["engine"]) == (["engine-speech"], ["engine-worker-2"], [])
+    # archived is not running, as for an app
+    st["apps"]["engine-speech"] = {"state": "archived"}
+    assert rc.running_parts(cat, st, ["engine"]) == ([], ["engine-worker-2", "engine-speech"], [])
+
+
+def test_an_app_that_uses_what_a_part_serves_brings_it_on_whatever_the_state_says(tmp_path, gen):
+    cat = catalog(parts_app(tmp_path), app("meet", use=[use("speech", strength="wants")]))
+    st = {"apps": {"engine-speech": {"enabled": False}}}
+    assert rc.running_parts(cat, st, ["engine"])[1] == ["engine-speech"]
+    # on for what it serves, and said so: the next compile does not keep it by rule 4
+    assert rc.running_parts(cat, st, ["engine", "meet"]) == (["engine-worker-2", "engine-speech"], [], ["engine-speech"])
+    # ...but never a conflict: that is no use of it
+    cat["meet"]["use"] = [use("speech", strength="conflicts")]
+    assert "engine-speech" in rc.running_parts(cat, st, ["engine", "meet"])[1]
+
+
+def test_the_parts_of_an_app_the_plan_does_not_run_are_nobodys(tmp_path, gen):
+    cat = catalog(parts_app(tmp_path), app("other"))
+    assert rc.running_parts(cat, {"apps": {}}, ["other"]) == ([], [], [])
+
+
+def test_a_part_the_office_ran_stays_on_against_the_product_defaults_line(tmp_path, gen):
+    cat = catalog(parts_app(tmp_path), app("meet", use=[use("speech")]))
+    default = {"apps": {"engine-worker-2": {"enabled": False}, "engine-speech": {"enabled": False}}}
+    # a new office: no previous compile, so the line decides
+    assert rc.running_parts(cat, default, ["engine"]) == ([], ["engine-worker-2", "engine-speech"], [])
+    # an office whose previous compile ran the engine and every part of it keeps them (its state made again from
+    # the product default — dgo-extend's converge — says off, and nobody chose that)
+    gen.mkdir()
+    (gen / "resolved.json").write_text('{"order": ["engine"], "migrated": ["engine", 7]}', encoding="utf-8")
+    assert rc.running_parts(cat, default, ["engine"]) == (["engine-worker-2", "engine-speech"], [], [])
+    # ...not a part it did not run, nor one it ran only for what it serves: that one follows Meet
+    (gen / "parts.off").write_text("engine-worker-2\n", encoding="utf-8")
+    (gen / "parts.served").write_text("engine-speech\n", encoding="utf-8")
+    assert rc.running_parts(cat, default, ["engine"]) == ([], ["engine-worker-2", "engine-speech"], [])
+    assert rc.running_parts(cat, default, ["engine", "meet"]) == (["engine-speech"], ["engine-worker-2"], ["engine-speech"])
+    # a part the office CHOSE off goes, whatever it ran (what `bbox apps disable` writes)
+    (gen / "parts.off").unlink()
+    (gen / "parts.served").unlink()
+    chose = {"apps": {"engine-worker-2": {"state": "disabled", "by": "cli"}, "engine-speech": {"enabled": False}}}
+    assert rc.running_parts(cat, chose, ["engine"]) == (["engine-speech"], ["engine-worker-2"], [])
+    # a previous compile that cannot be read is none
+    (gen / "resolved.json").write_text('{"migrated": "engine"}', encoding="utf-8")
+    assert rc.previous_compile()[0] is None
+    (gen / "resolved.json").write_text("not json", encoding="utf-8")
+    assert rc.running_parts(cat, default, ["engine"])[1] == ["engine-worker-2", "engine-speech"]
+
+
+def test_a_part_whose_store_holds_data_runs_whatever_the_state_says(tmp_path, gen):
+    a = parts_app(tmp_path)
+    a["parts"][1]["stores"] = ["data/engine/db"]
+    cat = catalog(a)
+    st = {"apps": {"engine-speech": {"state": "disabled", "by": "cli"}}}
+    assert rc.running_parts(cat, st, ["engine"])[1] == ["engine-speech"]             # no folder: nothing held
+    store = tmp_path / "data" / "engine" / "db"
+    store.mkdir(parents=True)
+    assert rc.running_parts(cat, st, ["engine"])[1] == ["engine-speech"]             # an empty one holds nothing
+    (store / "PG_VERSION").write_text("17\n", encoding="utf-8")
+    assert rc.running_parts(cat, st, ["engine"]) == (["engine-worker-2", "engine-speech"], [], [])
+    (store / "PG_VERSION").unlink()
+    if os.name == "posix" and os.getuid() != 0:          # a folder this user may not list is a database server's own
+        store.chmod(0)
+        try:
+            assert rc.store_holds_data("data/engine/db")
+        finally:
+            store.chmod(0o755)
+    (tmp_path / "data" / "engine" / "file").write_text("x", encoding="utf-8")
+    assert not rc.store_holds_data("data/engine/file") and not rc.store_holds_data("data/engine/file/db")
+    # a store still on its old volume: the app's data-move wait file names a service of the part
+    wait = tmp_path / "data" / ".moves" / "wait"
+    wait.mkdir(parents=True)
+    (wait / "engine.yml").write_text("# GENERATED\nservices:\n  db:\n    volumes:\n    - db_data:/var/lib/postgresql/data\n"
+                                     "volumes:\n  worker-2:\n    external: true\n", encoding="utf-8")
+    assert rc.running_parts(cat, st, ["engine"])[0] == ["engine-worker-2", "engine-speech"]
+    assert rc.waits_on_volume("engine", ["db"]) and not rc.waits_on_volume("engine", ["worker-2"])  # a volume is no service
+    assert not rc.waits_on_volume("other", ["db"])
+    # a part that names no store is not kept by anything under data/
+    assert rc.running_parts(catalog(parts_app(tmp_path)), st, ["engine"])[1] == ["engine-speech"]
+
+
+def test_the_cut_leaves_out_whole_blocks_and_keeps_every_other_byte(tmp_path):
+    text, cut = rc.cut_services(PARTS_COMPOSE, {"worker-2", "worker-2-runner"})
+    assert cut == ["worker-2", "worker-2-runner"]
+    assert "worker-2" not in text
+    # what is kept is the file's own text, comments included — not a YAML round trip
+    assert text.startswith("# the engine's own file\nservices:\n  main:\n")
+    assert "  db:   # its own database\n    image: postgres:17\nnetworks:\n" in text
+    assert text.endswith("    external: true\n")
+    # nothing named: the file as it was; CRLF lines are cut the same way and keep their ends
+    assert rc.cut_services(PARTS_COMPOSE, set()) == (PARTS_COMPOSE, [])
+    crlf, cut = rc.cut_services(PARTS_COMPOSE.replace("\n", "\r\n"), {"db"})
+    assert cut == ["db"] and crlf == rc.cut_services(PARTS_COMPOSE, {"db"})[0].replace("\n", "\r\n")
+
+
+def test_a_service_written_any_other_way_is_not_cut_and_the_render_refuses(tmp_path):
+    flow = PARTS_COMPOSE.replace("  worker-2-runner:\n    image: runner:1\n    depends_on: [worker-2]\n",
+                                 "  worker-2-runner: {image: 'runner:1'}\n")
+    a = parts_app(tmp_path, compose=flow)
+    text, errs = rc.parts_compose(a, ["worker-2", "worker-2-runner"])
+    assert len(errs) == 1 and "cannot leave out: worker-2-runner" in errs[0]
+    # ...and a KEPT service written that way after a cut block would go with it: refused, never lost in silence
+    kept = PARTS_COMPOSE.replace("\n  db:   # its own database\n    image: postgres:17\n", "\n  db: {image: 'postgres:17'}\n")
+    _text, errs = rc.parts_compose(parts_app(tmp_path, compose=kept), ["worker-2", "worker-2-runner"])
+    assert any("would take db with it" in e for e in errs), errs
+
+
+def test_a_kept_service_that_needs_a_cut_one_refuses_the_render(tmp_path):
+    a = parts_app(tmp_path)
+    _text, errs = rc.parts_compose(a, ["db"])
+    assert errs == ["engine: main needs db, which a part this office does not run — switch the part on, "
+                    "or let main do without it"]
+    a2 = parts_app(tmp_path, compose=PARTS_COMPOSE.replace("    image: runner:1\n",
+                                                            "    image: runner:1\n    network_mode: service:main\n"))
+    assert rc.parts_compose(a2, ["worker-2", "worker-2-runner"])[1] == []
+    assert any("worker-2-runner needs main" in e for e in rc.parts_compose(a2, ["main", "db"])[1])
+
+
+def test_the_render_reads_no_route_of_an_off_part_and_no_overlay_gives_it_a_mount(tmp_path):
+    a = parts_app(tmp_path, routing=[{"host": "engine", "service": "main", "port": 5678},
+                                     {"host": "studio", "service": "db", "port": 3000}])
+    cat = catalog(a)
+    view = rc.without_off_parts(cat, {"engine": ["db"]})
+    assert [r["host"] for r in view["engine"]["routing"]] == ["engine"]
+    assert view["engine"]["_parts_off"] == ["db"]
+    assert cat["engine"]["routing"][1]["host"] == "studio"            # the catalog itself is not touched
+    assert rc.without_off_parts(cat, {}) is cat
+    # a contribution aimed at a service of an off part is skipped, as one aimed at a switched-off app is
+    cat["engine"]["routing"] = []
+    cat["indox"] = {"id": "indox", "contributes": {"volumes": {
+        "engine:worker-2": ["./docs:/docs:ro"], "engine:main": ["./docs:/docs:ro"]}}}
+    view = rc.without_off_parts(cat, {"engine": ["worker-2", "worker-2-runner"]})
+    out = rc.render_routing(view, ["engine", "indox"]) or ""
+    assert "  main:\n    volumes:\n    - ./docs:/docs:ro" in out and "worker-2" not in out
+
+
+def test_a_lane_leaves_out_the_services_of_the_parts_the_office_does_not_run(tmp_path):
+    cat = catalog(parts_app(tmp_path))
+    assert rc.lane_services(cat, ["engine"], off=["worker-2", "worker-2-runner"]) == ["main", "db"]
+    assert rc.parts_off_services(cat, ["engine"], ["engine-worker-2"]) == {"engine": ["worker-2", "worker-2-runner"]}
+
+
+def test_an_off_parts_name_is_answered_by_the_provider_of_the_capability_it_leaves_it_to(tmp_path):
+    a = parts_app(tmp_path)
+    a["parts"][0]["when_off"] = {"alias": {"host": "engine-db", "capability": "sql"}}
+    pd = tmp_path / "platform-base" / "postgres"
+    pd.mkdir(parents=True)
+    (pd / "docker-compose.yml").write_text(
+        "services:\n  db:\n    hostname: supabase-db\n    networks:\n      traefik-network: { aliases: [supabase-db] }\n",
+        encoding="utf-8")
+    pg = {"id": "postgres", "layer": 1, "compose": "docker-compose.yml", "_dir": pd,
+          "capabilities": [{"name": "sql", "endpoint": "postgres://supabase-db:5432"}]}
+    cat = catalog(a, pg)
+    text, errs = rc.parts_overlay(cat, ["postgres", "engine"], ["engine-worker-2"])
+    assert errs == []
+    import yaml
+    assert yaml.safe_load(text) == {"services": {"db": {"networks": {"traefik-network": {
+        "aliases": ["engine-db", "supabase-db"]}}}}}
+    # the part on: no overlay at all, so every other office keeps a byte-identical -f list
+    assert rc.parts_overlay(cat, ["postgres", "engine"], []) == ("", [])
+    # no provider runs: refused by name, never an alias nobody answers
+    assert "this office runs 0 (none)" in rc.parts_overlay(cat, ["engine"], ["engine-worker-2"])[1][0]
+
+
+def test_validate_says_what_a_part_gets_wrong(tmp_path, monkeypatch):
+    monkeypatch.setattr(rc, "SCHEMA", HERE.parent / "schema" / "app.schema.json")
+    good = parts_app(tmp_path, title={"he": "x", "en": "x"}, kind="service")
+    errs, _ = rc.validate(catalog(good))
+    assert not [e for e in errs if "part" in e], errs
+    bad = parts_app(tmp_path, title={"he": "x", "en": "x"}, kind="service")
+    bad["parts"] = [
+        {"id": "engine", "services": ["nope", "main"], "title": {"he": "x", "en": "x"}, "extra": 1},
+        {"id": "Off", "services": [], "title": {"he": "x", "en": "x"}, "serves": ["nothing"],
+         "when_off": {"alias": {"host": "x", "capability": "kv"}}},
+        {"id": "engine-x", "services": ["main"], "title": {"he": "x", "en": "x"}, "stores": ["data/engine/db"]},
+    ]
+    errs, _ = rc.validate(catalog(bad))
+    want = ["engine: parts[0] has the key 'extra', which a part does not have",
+            "engine: parts[0] names the service 'nope', which engine's compose does not declare",
+            "engine: parts[1] id 'Off' is not an id the state can name (a-z, 0-9, -)",
+            "engine: parts[1] names no service — a part is the services it leaves out",
+            "engine: parts[1] serves 'nothing', which engine does not provide",
+            "engine: parts[1] when_off.alias leaves its name to 'kv', which engine does not require",
+            "engine: the service 'main' is in two parts (parts[0] and parts[2])",
+            "engine: parts[2] stores 'data/engine/db', which engine's data.paths does not list — a part's store is "
+            "one of its app's own",
+            "part conflict: 'engine' is a part of engine and an app's id — platform.state.yaml names both the same way"]
+    for w in want:
+        assert w in errs, (w, errs)

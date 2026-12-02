@@ -9,19 +9,19 @@
 # and answered it by hand, in its own docstring, with a `docker run` line.
 #
 # WHAT KIND OF DECLARATION THIS IS. `digital-office/` is the dev-only design/spec workbench: no
-# app.json, no compose service, no bbox verbs, never shipped, never run by CI (CLAUDE.md § "What
+# app.json, no compose service, no dgo verbs, never shipped, never run by CI (CLAUDE.md § "What
 # digital-office/ is (and is not)"). So the suite itself declares nothing. What it NEEDS is a
 # browser, and the office already declares exactly one place for that: `ui-capture`, built from
 # `scripts/ui-coverage/Dockerfile` (`pip install playwright`, apt chromium, UI_CHROME_BIN). This
 # script is the missing half — the invocation — and it is declared where the office's other verbs
-# are: `bbox flow-qa`. Fresh clone → `bbox flow-qa console --live`, no hand step.
+# are: `dgo flow-qa`. Fresh clone → `dgo flow-qa console --live`, no hand step.
 #
 # USAGE
-#   bbox flow-qa                          # every suite, against the offline simulation
-#   bbox flow-qa console                  # one suite
-#   bbox flow-qa console --live           # …against the office running here (http://console:8000)
-#   bbox flow-qa console --live=http://console:8000
-#   bbox flow-qa windows --mobile         # any flag the suite itself takes, passed through untouched
+#   dgo flow-qa                          # every suite, against the offline simulation
+#   dgo flow-qa console                  # one suite
+#   dgo flow-qa console --live           # …against the office running here (http://console:8000)
+#   dgo flow-qa console --live=http://console:8000
+#   dgo flow-qa windows --mobile         # any flag the suite itself takes, passed through untouched
 #
 # SIGNED IN, DECLAREDLY (rel-2). A real address sends the browser to the office's sign-in, so a live run
 # there measures the login page and not the office (measured 2026-11-04 signed out: `console` 1/3, and
@@ -35,7 +35,7 @@
 # moves, and with no flag the run is the run it always was. An absolute path is rewritten to its place
 # under the `/repo` mount below, so the flag means one file on both sides of the container.
 #
-#   bbox flow-qa console --live=https://console.staging.digital-office.co.il \
+#   dgo flow-qa console --live=https://console.staging.digital-office.co.il \
 #       --auth ci-artifacts/flow-qa/storage-state.json
 #
 # WHAT A LIVE RUN IS ALLOWED TO BLAME ON THE ADDRESS (rel-2). `--live` aims the suite at the name the
@@ -56,7 +56,7 @@
 #              on a real address such as https://console.staging.digital-office.co.il).
 # There is no --force-green and nothing here that switches a check off.
 #
-# It does NOT bring the office up — `bbox run` does that — and it writes the suite's screenshots to
+# It does NOT bring the office up — `dgo run` does that — and it writes the suite's screenshots to
 # `digital-office/sim/ui-map/` through the bind mount, exactly as a host run would.
 #
 # Exit code is the suite's own, passed through untouched: 0 a clean baseline, 2 no real failure but
@@ -75,7 +75,7 @@ REPO_ROOT="$(cd "${HERE}/../.." && pwd -P)"
 LOG_TAG=flow-qa                        # …so every line this script prints names itself
 
 # `--live` is sugar for the address the console answers on INSIDE the office network (the same name
-# `scripts/remote-ui-capture.py` and `bbox ui-map` use; Traefik is not involved from in here). That
+# `scripts/remote-ui-capture.py` and `dgo ui-map` use; Traefik is not involved from in here). That
 # name has NO domain under it, and the paragraph above says what the suite does about that.
 CONSOLE_URL="${FLOW_QA_URL:-http://console:8000}"
 LIVE=0
@@ -132,7 +132,7 @@ if [ "${LIVE}" = 0 ] \
    && [ ! -f "${REPO_ROOT}/digital-office/platform-sim.html" ] \
    && [ ! -f "${REPO_ROOT}/digital-office/sim/platform-sim.html" ]; then
   die "no --live and no built simulation at digital-office/platform-sim.html — build it with
-  'node digital-office/sim/build.mjs', or aim this at the office running here: 'bbox flow-qa <suite…> --live'"
+  'node digital-office/sim/build.mjs', or aim this at the office running here: 'dgo flow-qa <suite…> --live'"
 fi
 
 ensure_capture_image "flow-qa" || die "the browser image could not be built (see above)"
@@ -142,10 +142,11 @@ ensure_capture_image "flow-qa" || die "the browser image could not be built (see
 # only when it is there, and a fresh clone with no stack still runs the sim. A live run without that
 # network is not a failure to guess at: it is an office that is not up.
 NET_ARGS=()
-if docker network inspect traefik-network >/dev/null 2>&1; then
-  NET_ARGS=(--network traefik-network)
+OFFICE_NET="$(shared_network)" || die "the office's network has no name to read (DGO-2368) — render again"
+if docker network inspect "${OFFICE_NET}" >/dev/null 2>&1; then
+  NET_ARGS=(--network "${OFFICE_NET}")
 elif [ "${LIVE}" = 1 ]; then
-  die "no traefik-network on this engine — the office is not running here. Bring it up first: ./bbox run"
+  die "no ${OFFICE_NET} on this engine — the office is not running here. Bring it up first: ./dgo run"
 fi
 
 say "${TARGET}  (image=${IMAGE}; suite args: ${ARGS[*]:-all})"
@@ -171,7 +172,7 @@ case "${rc}" in
   # they are NOT a verdict on the office: no session was ever handed to the browser. Before 2026-11-10
   # they arrived as a string `sys.exit(...)`, which is 1 — "a flow failed" — so a gate could not tell a
   # missing sign-in from a regression. `rc` is still passed through untouched below.
-  3) warn "NO SESSION: no storage_state was obtained, so the suite had nothing to sign in with (mint it: 'bbox flow-qa-session') — this is not a verdict on the office" ;;
+  3) warn "NO SESSION: no storage_state was obtained, so the suite had nothing to sign in with (mint it: 'dgo flow-qa-session') — this is not a verdict on the office" ;;
   4) warn "SIGNED IN, TARGET REFUSED: the target would not take the session it was given — this is not a verdict on the office" ;;
   5) warn "BAD INVOCATION: a flag was given with no value — nothing ran, and this is not a verdict on the office" ;;
   *) warn "exit ${rc} (a failed flow, a JS error that is not the address's, or an engine failure)" ;;

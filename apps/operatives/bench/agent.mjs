@@ -1,5 +1,5 @@
 // agent.mjs — the DGO benchmark's runner (DGO-949). Runs INSIDE a bina-ds container (its token, its harness
-// on loopback), piped in on stdin by `bbox ops bench`, the cases in BENCH_CASES_JSON (the checkout is not
+// on loopback), piped in on stdin by `dgo ops bench`, the cases in BENCH_CASES_JSON (the checkout is not
 // mounted at the same path in every office):
 //   node --input-type=module - <provider> <model> [<case-id>…]
 // For each case: a new session with the «עזריה · מקומי» preset on <provider>/<model>, the request sent,

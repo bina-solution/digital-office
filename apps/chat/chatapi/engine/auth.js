@@ -14,7 +14,7 @@
  *      forward-auth (see apps/chat/docker-compose.yml labels), so reaching this point at all means
  *      the deployment already authenticated a human; the binding then says which profile that
  *      session is acting as. Mapping platform users to profiles is a separate concern by design
- *      (ai/context/app-engine-pattern.md §10) and must not be faked here.
+ *      (context/dgo/app-engine-pattern.md §10) and must not be faked here.
  *
  * AND THE RULE THAT MAKES A CREDENTIAL WORTH HAVING: if a request presents profile B's key while
  * naming profile A's connection, it is REFUSED (403). A credential can only ever act as itself.

@@ -25,9 +25,9 @@ DGO, «הלשכה הדיגיטלית», היא מערכת הפעלה ללשכה 
 ## איך מתקינים
 
 ההתקנה: `git clone https://github.com/bina-solution/digital-office`, ואחר כך פקודה אחת או שתיים לפי המחשב:
-- על לינוקס: `./bbox install debian`, ואז `./bbox run`.
-- על macOS: `./bbox run`.
-- על Windows: `bbox.cmd install windows`, ואז `bbox.cmd run`.
+- על לינוקס: `./dgo install debian`, ואז `./dgo run`.
+- על macOS: `./dgo run`.
+- על Windows: `dgo.cmd install windows`, ואז `dgo.cmd run`.
 
 ![ארבע דלתות מדף הבית: מה זה DGO, התחלה, המושגים, כמה מחשבים — לשכה אחת](/diagrams/four-doors.svg)
 

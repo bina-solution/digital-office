@@ -109,6 +109,9 @@ remote)
 
 lb)
   LBDIR=${LB_CFG_DIR:?set LB_CFG_DIR to the load balancer config folder}
+  # the office's shared network by its docker name — its own where it names one (DGO-2368); read here, so the rollback
+  # (`down`) and the reads (`status`, `drift`) never depend on it
+  OFFICE_NET="$(bash "$HERE/../../../scripts/shared-network" "$HERE/../../..")" || exit 2
   mkdir -p "$LBDIR" 2>/dev/null
   # THE CONFIG FILE CAN BE ROOT-OWNED and this script does not run as root, so the write
   # silently fails and the `docker kill -s USR2` below then reloads the OLD config —
@@ -127,7 +130,7 @@ lb)
   if ! cmp -s <(tr -d '\r' < "$HERE/haproxy.cfg") "$LBDIR/haproxy.cfg"; then
     echo "deployed config does not match the repo copy; aborting"; exit 1
   fi
-  docker run --rm --network traefik-network \
+  docker run --rm --network "$OFFICE_NET" \
     -v "$LBDIR"/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro \
     haproxy:alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg || {
       echo "config invalid, not deploying"; exit 1; }
@@ -146,7 +149,7 @@ lb)
   fi
   # Two aliases: `apitools` puts it in the production DNS rotation ALONGSIDE the real container;
   # `apitools-lb` stays available for testing it in isolation.
-  docker run -d --name apitools-lb --network traefik-network \
+  docker run -d --name apitools-lb --network "$OFFICE_NET" \
     --network-alias apitools --network-alias apitools-lb \
     --restart unless-stopped \
     -v "$LBDIR"/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro \

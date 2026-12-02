@@ -18,7 +18,7 @@ corpus (`/docGen`); the ledger (`src/doc_data/store.py`) and `/docGen/house` ren
 ## What it prints, and why
 
 - **PDF/A-3b, with the document's own data inside** (`dgo-document.json`), so the file says what it is,
-  in data, years from now (research_notes/DGO-2029 …/05).
+  in data, years from now (context/private/research/DGO-2029 …/05).
 - **«מקור» / «העתק»** on documents of the books only (tax invoice, invoice-receipt, credit note, receipt,
   delivery note); a quote, a payment request or an agreement prints none (Instruction 36; research 04). The
   ledger draws both when it issues one and keeps both: a copy is never drawn again by a later renderer.

@@ -4,7 +4,7 @@
 // carried-over node is byte-identical to its v1 original (type + typeVersion + parameters +
 // credentials) and that its wiring (to nodes within the same workflow) matches v1. If this
 // passes, each action behaves exactly as v1 by construction.
-//   ./bbox app indox v2-actions-test        exit 0 = identical, 1 = any drift
+//   ./dgo app indox v2-actions-test        exit 0 = identical, 1 = any drift
 //
 // [T-13, 2026-08-14] Same path bug as v2-decide-test.mjs, same root cause: WF() resolved
 // id+'.json' under 'apps/n8n/blueprint/n8n', which never held these files in this

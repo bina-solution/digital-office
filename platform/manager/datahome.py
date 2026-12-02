@@ -293,14 +293,38 @@ def enabled_apps() -> dict:
     return {a: cat[a] for a in sorted(reconcile.enabled_ids(state, cat))}
 
 
+_COPIES = {}
+
+
+def compiled_copies() -> dict:
+    """{an app's folder, resolved: the copy of its compose the office compiles} for every app the office compiles
+    WITHOUT a part of it (DGO-2542): .generated/compose.yml includes it as `path: .generated/parts/<id>.yml` with
+    `project_directory: <its folder>`. Read once per compile (keyed by the file's mtime and size)."""
+    f = REPO / ".generated" / "compose.yml"
+    try:
+        st = f.stat()
+        key = (str(f), st.st_mtime_ns, st.st_size)
+        if key not in _COPIES:
+            incs = (yaml.safe_load(f.read_text(encoding="utf-8")) or {}).get("include") or []
+            _COPIES.clear()
+            _COPIES[key] = {str((REPO / i["project_directory"]).resolve()): REPO / i["path"] for i in incs
+                            if isinstance(i, dict) and isinstance(i.get("project_directory"), str)
+                            and isinstance(i.get("path"), str)}
+        return _COPIES[key]
+    except (OSError, yaml.YAMLError, AttributeError):
+        return {}
+
+
 def binds_of(m: dict) -> tuple[dict, list, dict]:
     """(compose document, every bind into data/ as [(repo-relative folder, service, target, read-only)], {service: its
-    mount targets}) of one app's compose."""
+    mount targets}) of one app's compose — the copy the office compiles where it runs the app without a part of it
+    (DGO-2542: no store, wait file or seed for a service the office does not run), its paths read from its folder."""
     d = pathlib.Path(m["_dir"])
     comp = m.get("compose") if isinstance(m.get("compose"), str) else "docker-compose.yml"
-    if not (d / comp).is_file():
+    src = compiled_copies().get(str(d.resolve())) or d / comp
+    if not src.is_file():
         return {}, [], {}
-    doc = yaml.safe_load((d / comp).read_text(encoding="utf-8")) or {}
+    doc = yaml.safe_load(src.read_text(encoding="utf-8")) or {}
     binds, targets = [], {}                             # targets: every service's mounts, what a wait file may name
     for svc, spec in (doc.get("services") or {}).items():
         for v in (spec or {}).get("volumes") or []:
@@ -466,12 +490,31 @@ def read_ledger(st) -> dict:
     return datamoves.read(REPO, st["app"], st["rel"])
 
 
+def put_text(p: pathlib.Path, text: str) -> None:
+    """`p` holds `text`: written through a `.<pid>.tmp` and os.replace — and not at all when it already holds exactly
+    that, so a run that changes nothing needs no write access (on the Dell data/.moves/ is root's, written by the
+    follow's containers, and every compose command runs `waits`: DGO-2623). A needed write that cannot be made still
+    raises, as before; the tmp it made is taken away first, so no stray .tmp stays."""
+    try:
+        if p.read_text(encoding="utf-8") == text:
+            return
+    except (OSError, UnicodeDecodeError):
+        pass                                     # absent or unreadable: it is written, or the write fails as before
+    tmp = p.with_suffix(f".{os.getpid()}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, p)
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)          # gone once replaced; what a failed write left, taken away
+        except OSError:
+            pass                                 # the write's own error is the one raised
+
+
 def write_ledger(st, rec: dict) -> None:
     p = ledger_path(st)
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(rec, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, p)
+    put_text(p, json.dumps(rec, indent=1, ensure_ascii=False))
 
 
 # ── deciding ────────────────────────────────────────────────────────────────────────────────────
@@ -875,10 +918,7 @@ def write_override(waiting: list[dict], engine: bool = True) -> None:
                 # never made (a hand-made volume) — without it compose warns at every command, and `down -v` takes it
                 if k in used and (k not in volumes or (volumes[k] or {}).get("name") == (v or {}).get("name")):
                     volumes[k] = v
-        tmp = p.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(head + yaml.safe_dump({"services": services, "volumes": volumes}, sort_keys=True),
-                       encoding="utf-8")
-        os.replace(tmp, p)
+        put_text(p, head + yaml.safe_dump({"services": services, "volumes": volumes}, sort_keys=True))
 
 
 def compiled_apps() -> dict:
@@ -893,6 +933,11 @@ def compiled_apps() -> dict:
         p = inc.get("path") if isinstance(inc, dict) else inc
         p = p[0] if isinstance(p, list) and p else p
         mf = (REPO / p).parent / "app.json" if isinstance(p, str) else None
+        # an app compiled without a part this office does not run is included as a copy under .generated/parts/,
+        # from its own folder (DGO-2542): the folder is its `project_directory`
+        pd = inc.get("project_directory") if isinstance(inc, dict) else None
+        if isinstance(pd, str):
+            mf = REPO / pd / "app.json"
         if mf and mf.is_file():
             m = json.loads(mf.read_text(encoding="utf-8"))
             m["_dir"] = mf.parent
@@ -983,10 +1028,7 @@ def prune_wait_files(compiled: dict) -> None:
             continue
         volumes = {k: v for k, v in (have.get("volumes") or {}).items() if k in used}
         head = "".join(ln + "\n" for ln in p.read_text(encoding="utf-8").splitlines() if ln.startswith("#"))
-        tmp = p.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(head + yaml.safe_dump({"services": services, "volumes": volumes}, sort_keys=True),
-                       encoding="utf-8")
-        os.replace(tmp, p)
+        put_text(p, head + yaml.safe_dump({"services": services, "volumes": volumes}, sort_keys=True))
 
 
 def ensure(dry: bool = False, apps: dict | None = None, services: set | None = None) -> int:

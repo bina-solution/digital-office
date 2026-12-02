@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # baseline.sh — prove a HEALTHY BASELINE for the whole platform in ONE fresh command.
 #
-#   ./bbox baseline                    # full fresh proof (reset -> build --pull -> up -> verify)
+#   ./dgo baseline                    # full fresh proof (reset -> build --pull -> up -> verify)
 #
 # A "healthy baseline" (the operator's definition) is five things, all green:
 #   1. one command, always a FRESH hard-reset build run (down -v -> build --pull -> up)
-#   2. all tests green — scripts/ci-verify.sh (infra battery) AND `bbox indox test all` (functional)
+#   2. all tests green — scripts/ci-verify.sh (infra battery) AND `dgo indox test all` (functional)
 #   3. any-concurrency (כל מקביל) full log review — all green
 #   4. notification service (התראות) working — no special errors
 #      (3 and 4 are now asserted by those apps' OWN hooks/verify — see P6. This script names no app.)
@@ -13,15 +13,15 @@
 #
 # It runs byte-for-byte the same locally and (optionally) in CI, reusing the exact machinery the
 # individual lanes already use — this script only ORCHESTRATES + SCORES, it invents no new mechanism:
-#   your own .env · bbox reset/run · scripts/ci-verify.sh · bbox indox test ·
-#   bbox ui-map · the services' own /healthz endpoints.
+#   your own .env · dgo reset/run · scripts/ci-verify.sh · dgo indox test ·
+#   dgo ui-map · the services' own /healthz endpoints.
 #
 # Result scorecard -> ci-artifacts/baseline-summary.md ; exit 0 only if ALL applicable criteria pass.
 #
 # Env knobs (all optional):
 #   (baseline NEVER touches .env — it uses yours as-is, so creds are stable across runs)
 #   BASELINE_SKIP_BUILD=1   skip the fresh `docker compose build --pull` (use present images)
-#   BASELINE_SKIP_RESET=1   skip the destructive `bbox reset` (bring up on top of current state)
+#   BASELINE_SKIP_RESET=1   skip the destructive `dgo reset` (bring up on top of current state)
 #   BASELINE_RESET=wipe     the reset on a machine whose office already holds data — asked for by name, or refused
 #   BASELINE_NO_INDOX=1     skip the functional INDOX suites (criterion 2b)
 #   BASELINE_NO_UIMAP=1     skip the ui-map capture (criterion 5)
@@ -55,7 +55,7 @@ die() { echo "${cr}[baseline] error:${c0} $*" >&2; exit 2; }
 # ── P0 preflight ─────────────────────────────────────────────────────────────
 hr "P0  preflight (env + network + volumes)"
 need_docker
-# P1's reset WIPES the office's data (down -v, through `bbox reset --force`, which skips reset's own question). On a
+# P1's reset WIPES the office's data (down -v, through `dgo reset --force`, which skips reset's own question). On a
 # machine whose office already holds containers or volumes that is never done because the verb was typed: it is
 # asked for by name (BASELINE_RESET=wipe), or the baseline proves the running office without it
 # (BASELINE_SKIP_RESET=1). Asked HERE, first — before the gates' minutes, so a refusal costs nothing — and a refused
@@ -64,8 +64,8 @@ if [ "${BASELINE_SKIP_RESET:-0}" != 1 ] && [ "${BASELINE_RESET:-}" != wipe ]; th
   _held=0; office_holds_data || _held=$?   # the form that survives `set -e`, as in bbox
   if [ "${_held}" != 1 ]; then
     printf '%s\n' "baseline: refused — this office ($(office_project)) $([ "${_held}" = 0 ] && echo holds containers, volumes or stores in data/ || echo may hold data: the engine did not say), and P1's reset would WIPE its containers and volumes (down -v; data/ stays as it is). Choose, by name:" \
-      "  BASELINE_RESET=wipe ./bbox baseline        wipe it, then prove a fresh baseline" \
-      "  BASELINE_SKIP_RESET=1 ./bbox baseline      prove the office as it runs, nothing wiped" >&2
+      "  BASELINE_RESET=wipe ./dgo baseline        wipe it, then prove a fresh baseline" \
+      "  BASELINE_SKIP_RESET=1 ./dgo baseline      prove the office as it runs, nothing wiped" >&2
     rm -f "${RESULTS}"
     exit 2
   fi
@@ -115,19 +115,19 @@ esac
 # SIGTERM, and the next start runs crash recovery that stalls on `the database system is starting up`.
 # Same reasoning as the API-floor check above: this is a FAILURE, not a warning — a baseline run on
 # such a host is a hundred red checks whose cause no message names. It is never fixed here: loading a
-# host profile is an explicit verb (`./bbox apparmor install`, it gets root itself), and neither `apparmor_restrict_unprivileged_unconfined=0` nor
-# `apparmor=unconfined` is acceptable. `./bbox apparmor …` is where both halves live.
+# host profile is an explicit verb (`./dgo apparmor install`, it gets root itself), and neither `apparmor_restrict_unprivileged_unconfined=0` nor
+# `apparmor=unconfined` is acceptable. `./dgo apparmor …` is where both halves live.
 # AA_PULL=1: a baseline run may fetch the tiny probe image, so a fresh host MEASURES rather than
-# saying "could not measure" (`bbox run` asks for it too, but with a 20 s cap).
+# saying "could not measure" (`dgo run` asks for it too, but with a 20 s cap).
 aa_m="$(AA_PULL=1 bash "${SELF_DIR}/apparmor-host.sh" status --machine 2>/dev/null || true)"
 aa_label="$(printf '%s\n' "${aa_m}" | tr ' ' '\n' | sed -n 's/^label=//p' | head -1)"
 aa_signal="$(printf '%s\n' "${aa_m}" | tr ' ' '\n' | sed -n 's/^signal=//p' | head -1)"
 aa_reason="$(printf '%s\n' "${aa_m}" | sed -n 's/.*reason=\([^ ]*\).*/\1/p' | head -1)"
 case "${aa_label:-unknown}:${aa_signal:-unknown}" in
-  unconfined:ok)  crit "P0 apparmor-container-signals" warn "containers on this host run with NO AppArmor profile (apparmor=unconfined): everything works, and the host's hardening was traded away for it. That is a decision for this host, never a product default — ./bbox apparmor install is the way back to a real profile" ;;
-  stacked:denied) crit "P0 apparmor-container-signals" fail "this kernel STACKS the container's AppArmor label (docker-default//&unconfined) and DENIES signals between a container's own processes: every postgres-backed app will hang (gosu spins, autovacuum cancelled, docker stop is a kill) and the cause appears in no error. Install the profile that lifts it (it does not weaken the host, and the verb gets root itself — sudo, or this host's own docker engine): ./bbox apparmor install (read it first: ./bbox apparmor status)" ;;
+  unconfined:ok)  crit "P0 apparmor-container-signals" warn "containers on this host run with NO AppArmor profile (apparmor=unconfined): everything works, and the host's hardening was traded away for it. That is a decision for this host, never a product default — ./dgo apparmor install is the way back to a real profile" ;;
+  stacked:denied) crit "P0 apparmor-container-signals" fail "this kernel STACKS the container's AppArmor label (docker-default//&unconfined) and DENIES signals between a container's own processes: every postgres-backed app will hang (gosu spins, autovacuum cancelled, docker stop is a kill) and the cause appears in no error. Install the profile that lifts it (it does not weaken the host, and the verb gets root itself — sudo, or this host's own docker engine): ./dgo apparmor install (read it first: ./dgo apparmor status)" ;;
   *:ok)           crit "P0 apparmor-container-signals" pass "a container's processes can signal each other${aa_label:+ (label: ${aa_label})}" ;;
-  *)              crit "P0 apparmor-container-signals" warn "could not measure the host's AppArmor${aa_reason:+ (${aa_reason})} — a stacked label would stop every database container; ./bbox apparmor status says it by hand, with the reason it gives." ;;
+  *)              crit "P0 apparmor-container-signals" warn "could not measure the host's AppArmor${aa_reason:+ (${aa_reason})} — a stacked label would stop every database container; ./dgo apparmor status says it by hand, with the reason it gives." ;;
 esac
 
 # Container egress. A container that cannot resolve a name is a host-readiness fact checkable in
@@ -137,16 +137,16 @@ esac
 # throughout, because ufw's before-rules accept echo in FORWARD, so even a ping test would have
 # said everything was fine. See issues/ufw-forward-drop-blocks-container-egress.yaml.
 # [2026-08-23] This FAILED the run; it now reports what is true and lets the run continue.
-# The default bridge having no egress does not stop a build -- bbox builds first-party images
+# The default bridge having no egress does not stop a build -- dgo builds first-party images
 # over the HOST network when it detects this (see ccr_build_serial / ccr_proxy_build_flags), and
 # nothing the platform RUNS is on docker0 anyway: every service sits on traefik-network, which
 # reaches TCP/443 and DNS normally. Measured on portable-ubuntu: docker0 pings 1.1.1.1 but cannot
 # open TCP/443 or UDP/53, while the same probe on traefik-network succeeds on both -- and a full
-# `bbox run` then completed 40 of 42 services with 0 DNS failures.
+# `dgo run` then completed 40 of 42 services with 0 DNS failures.
 # Failing here was wrong twice: it red-flagged a host that builds correctly, and it hid the P0
 # checks after it behind a stop that had nothing to do with them.
 if ! docker run --rm --quiet alpine:latest nslookup deb.debian.org >/dev/null 2>&1; then
-  crit "P0 container-egress" warn "the default bridge cannot resolve DNS — first-party images will be built over the host network (bbox handles this); services run on traefik-network and are unaffected"
+  crit "P0 container-egress" warn "the default bridge cannot resolve DNS — first-party images will be built over the host network (dgo handles this); services run on traefik-network and are unaffected"
 else
   crit "P0 container-egress" pass "containers resolve DNS on the default bridge"
 fi
@@ -158,18 +158,18 @@ if ecout="$(python3 "$(npath "${SELF_DIR}")/env-consistency-check.py" 2>&1)"; th
 else
   crit "P0 env-consistency" fail "$(printf '%s' "${ecout}" | sed -n '3,12p')"
 fi
-docker network inspect traefik-network >/dev/null 2>&1 || { log "creating traefik-network"; docker network create traefik-network >/dev/null; }
+ensure_network || crit "P0 network" fail "the office's shared network could not be made or named (lib.sh ensure_network, DGO-2368)"
 docker volume  inspect wa_media        >/dev/null 2>&1 || { log "creating volume wa_media";  docker volume create wa_media >/dev/null; }
-# baseline uses YOUR .env exactly as a manual `bbox run` does — it never generates, rewrites or
+# baseline uses YOUR .env exactly as a manual `dgo run` does — it never generates, rewrites or
 # edits one. Credentials therefore stay identical across every run unless you deliberately change
 # them. (Random per-run secrets are minted ONLY by scripts/ci-env.sh, which the CI lanes call
 # themselves; baseline does not.)
-[ -f .env ] || die "no .env — run './bbox run' once (with no .env it makes a local office), or put your office's own .env here, then re-run"
+[ -f .env ] || die "no .env — run './dgo run' once (with no .env it makes a local office), or put your office's own .env here, then re-run"
 log "using existing .env ($(grep -c = .env) keys) — baseline does not modify it"
-# Two things this run needs differently from a manual `bbox run`, and neither is written into .env
+# Two things this run needs differently from a manual `dgo run`, and neither is written into .env
 # (DGO-125, the owner: «passwords and all creds should be consistent across all runs»). Both used to be:
 #   - a host whose hard nofile limit is below n8n-postgres's 262144: `ccr_clamp_nofile` (P2, below)
-#     EXPORTS the capped PG_NOFILE_* for this process — `bbox run` does the same (bbox) — where this
+#     EXPORTS the capped PG_NOFILE_* for this process — `dgo run` does the same (bbox) — where this
 #     appended PG_NOFILE_SOFT/HARD to .env and left them there for every later run;
 #   - leaving browser42 out: BASELINE_SERVICES (P0b, below) is the bring-up set without it. This
 #     emptied COMPOSE_PROFILES in .env on every run, which decides nothing since browser42 lost its
@@ -202,12 +202,12 @@ BASELINE_SERVICES="${BASELINE_SERVICES:-$(dcx config --services 2>/dev/null | gr
 # (an office that holds data reaches this line only when the reset was asked for by name — P0 refused it before)
 hr "P1  fresh reset (down -v)"
 if [ "${BASELINE_SKIP_RESET:-0}" = 1 ]; then crit "P1 reset" warn "skipped (BASELINE_SKIP_RESET=1)"
-else "${REPO_ROOT}/bbox" reset --force --remove-orphans || true; crit "P1 reset" pass "docker compose down -v (fresh-machine state)"; fi
+else "${REPO_ROOT}/dgo" reset --force --remove-orphans || true; crit "P1 reset" pass "docker compose down -v (fresh-machine state)"; fi
 
 # A TLS-terminating egress proxy (Claude Code web / cloud sandbox) MITMs HTTPS, so pip/npm inside a
 # docker build fail cert-verify. The fixes — CA-shadowing every base image so `FROM` inherits trust,
 # capping the postgres nofile ulimit, and building serially to dodge the concurrent-npm OOM — now
-# live in scripts/lib.sh (ccr_*), shared with `bbox run` and `bbox ui-map`. Every one is a no-op on a
+# live in scripts/lib.sh (ccr_*), shared with `dgo run` and `dgo ui-map`. Every one is a no-op on a
 # normal host, so the non-proxy path below is byte-for-byte unchanged. BASELINE_PROXY_CA stays as an
 # override alias for the shared PROXY_CA.
 BASELINE_PROXY_CA="${BASELINE_PROXY_CA:-${PROXY_CA}}"; PROXY_CA="${BASELINE_PROXY_CA}"
@@ -219,10 +219,10 @@ if [ "${BASELINE_SKIP_BUILD:-0}" = 1 ]; then crit "P2 build" warn "skipped (BASE
 # [2026-08-23] Two reasons to build serially over the HOST network, not one. The original was a
 # proxied sandbox. The second is a host whose DEFAULT BRIDGE has no egress: `dcx build` in the
 # else-branch below uses docker0 and dies on `Ign http://deb.debian.org` and a failed npm
-# install, which is exactly how P2 failed here. bbox run already takes this path; baseline had
+# install, which is exactly how P2 failed here. dgo run already takes this path; baseline had
 # its own build and did not, so the two disagreed about whether this machine can build.
 # ccr_shadow_bases stays proxy-only — there is no CA to inject when there is no proxy.
-elif ccr_have_proxy_ca || bbox_container_dns_broken; then
+elif ccr_have_proxy_ca || dgo_container_dns_broken; then
   ccr_have_proxy_ca && ccr_shadow_bases                  # inject the proxy CA into base images…
   if ccr_build_serial; then                              # …then build first-party images serially
     docker builder prune -f >/dev/null 2>&1 || true
@@ -242,17 +242,17 @@ else
     crit "P2 build" fail "docker compose build failed (see log; check disk with 'docker system df')"
   fi
 fi
-# P3's `bbox run` re-checks CA-shadow + serial build; the images are fresh now, so tell it to skip.
+# P3's `dgo run` re-checks CA-shadow + serial build; the images are fresh now, so tell it to skip.
 export CCR_BASES_READY=1
 log "disk after build:"; df -h / | tail -1; docker system df 2>/dev/null | sed 's/^/  /'
 
 # ── P3 bring-up ──────────────────────────────────────────────────────────────
-# `bbox run` runs every enabled app's own hooks/prepare AND hooks/onboard on the way in (schema,
+# `dgo run` runs every enabled app's own hooks/prepare AND hooks/onboard on the way in (schema,
 # n8n blueprints, first-run seeding) — so whatever an app has to provision for itself happens
 # without this lane naming it, and by construction before P5/P6 ever run. Logged to a file (not
 # just the terminal) so the onboard-hook check below can grep it the same way P4 greps ci-verify's.
 hr "P3  bring up the stack (--wait)"
-BBOX_WAIT_TIMEOUT="${BBOX_WAIT_TIMEOUT:-600}" "${REPO_ROOT}/bbox" run --wait ${BASELINE_SERVICES} 2>&1 | tee /tmp/baseline-run.log || true
+BBOX_WAIT_TIMEOUT="${BBOX_WAIT_TIMEOUT:-600}" "${REPO_ROOT}/dgo" run --wait ${BASELINE_SERVICES} 2>&1 | tee /tmp/baseline-run.log || true
 onboard_fail="$(sed 's/\x1b\[[0-9;]*m//g' /tmp/baseline-run.log \
               | grep -oE '[A-Za-z0-9_.-]+: onboard hook FAILED' | sed 's/: onboard hook FAILED$//' \
               | sort -u | tr '\n' ' ')"
@@ -279,7 +279,7 @@ _ps_ours_all() { docker ps -a --filter "label=com.docker.compose.project=${PPROJ
 # container of a disabled app is the state file being obeyed, not a failure — and counting it made
 # this stage's "problems" list permanent background noise (measured on hp-laptop, 2026-11-01: the
 # retired identity's four containers, one of them `Exited (137)`, sitting exactly where
-# `bbox apps disable` left them). The reading is lib.sh's `off_services`, the SAME one `bbox status`
+# `dgo apps disable` left them). The reading is lib.sh's `off_services`, the SAME one `dgo status`
 # makes, so the two can never disagree: the compiler's enabled closure says what must run, and a
 # service outside it belongs to an app that is declared off. An app HELD UP by an enabled app's
 # requirement is inside the closure and stays a real container.
@@ -316,7 +316,7 @@ $(printf '%s' "${hcout}" | grep '^MISSING' | sed 's/^/      /')"
 fi
 # Is a container the same container whoever asks compose for it — and is every CPU quota the
 # budget's? A stack brought up by ONE caller always looks whole; it is the next install from the
-# apps screen, or the agent's own `./bbox run`, that re-creates half of it (the edge, the databases,
+# apps screen, or the agent's own `./dgo run`, that re-creates half of it (the edge, the databases,
 # the sign-in — measured 2026-10-06). The check is read-only and asks the engine itself.
 if idout="$(bash "${SELF_DIR}/config-by-caller.sh" 2>&1)"; then
   # question 2 (what a bring-up would re-create) is SAID, not yet a verdict — config-by-caller.sh says why (stage 1 of
@@ -360,10 +360,10 @@ else
 fi
 
 # ── P5 functional tests (INDOX E2E) ──────────────────────────────────────────
-hr "P5  functional suites — bbox indox test all"
+hr "P5  functional suites — dgo indox test all"
 if [ "${BASELINE_NO_INDOX:-0}" = 1 ]; then crit "P5 indox" warn "skipped (BASELINE_NO_INDOX=1)"
 else
-  if "${REPO_ROOT}/bbox" indox test all --junit "${ART}/baseline-indox.junit.xml" >/tmp/baseline-indox.log 2>&1; then
+  if "${REPO_ROOT}/dgo" indox test all --junit "${ART}/baseline-indox.junit.xml" >/tmp/baseline-indox.log 2>&1; then
     crit "P5 indox" pass "all suites green ($(grep -c 'ALL TESTS PASS' /tmp/baseline-indox.log) suite(s))"
   else
     red="$(grep -E 'NO SUMMARY|❌' /tmp/baseline-indox.log | grep -oE '^\[indox-test\] [a-z_]+' | awk '{print $2}' | sort -u | tr '\n' ' ')"
@@ -381,7 +381,7 @@ else
   # sat "busy" with no OCR ever completing; docs froze mid-corpus). Serialising each OCR's internal
   # threading removes the deadlock; doc-level concurrency still uses the cores. The standalone CI
   # gate on a dedicated, uncontended runner leaves this unset and keeps full OpenMP speed.
-  if OMP_THREAD_LIMIT="${OMP_THREAD_LIMIT:-1}" "${REPO_ROOT}/bbox" indox extract-gate >/tmp/baseline-extract.log 2>&1; then
+  if OMP_THREAD_LIMIT="${OMP_THREAD_LIMIT:-1}" "${REPO_ROOT}/dgo" indox extract-gate >/tmp/baseline-extract.log 2>&1; then
     crit "P5c extract-gate" pass "$(grep -oE 'values=[0-9]+/[0-9]+' /tmp/baseline-extract.log | tail -1) exact field values (100% accuracy)"
   else
     crit "P5c extract-gate" fail "$(grep -oE 'values=[0-9]+/[0-9]+' /tmp/baseline-extract.log | tail -1 || echo 'gate did not report'); see /tmp/baseline-extract.log"
@@ -447,7 +447,7 @@ fi
 hr "P8  ui-map — capture the whole platform + coverage"
 if [ "${BASELINE_NO_UIMAP:-0}" = 1 ]; then crit "P8 ui-map" warn "skipped (BASELINE_NO_UIMAP=1)"
 else
-  if "${REPO_ROOT}/bbox" ui-map >/tmp/baseline-uimap.log 2>&1; then :; else warn "ui-map exited non-zero (partial capture still composed)"; fi
+  if "${REPO_ROOT}/dgo" ui-map >/tmp/baseline-uimap.log 2>&1; then :; else warn "ui-map exited non-zero (partial capture still composed)"; fi
   BIG="${ART}/ui-map/ui-map.png"
   # nshot is THIS run's captured views, read from the same results file as nfailed — never
   # `ls *.png`, which counted a PREVIOUS run's screenshots and printed "big image + N views" for a

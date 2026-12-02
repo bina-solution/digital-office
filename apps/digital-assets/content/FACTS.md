@@ -1,7 +1,9 @@
-# DGO facts — the only things an article may say about DGO (as of 2026-11-10)
+# DGO facts — the only things an article may say about DGO (as of 2026-11-28)
 
-Updated 2026-11-10 (DGO-1311).
-- Measured that day: sign-in, the 0.2.0 release, phones, the company's offices and the GitHub stars.
+Updated 2026-11-28 (C15, v040-1015).
+- Measured that day: the public releases (0.3.7 and Android 0.2.164) and the download page, the 0.4.0 plan,
+  dgo-stable's green line, the company's offices and their links, the apps count, vps1 and the GitHub stars.
+- Measured 2026-11-10 (DGO-1311), and dated where they stand: sign-in and the Android app's insides.
 - The founder's words at his briefing (bs101, 2026-11-03), not measurements: the four values and the money
   plan.
 The rest of the text is as of 2026-10-19.
@@ -38,45 +40,51 @@ Say «מופע» for an instance, never "tenancy".
   core and make it an optional add-on.
 - The DGO console does **not yet** show users a link to the running version's source (work item
   DGO-657 is open). Do not claim it does.
-- **The latest release is 0.2.0, 2026-10-31.** It holds three programs, each built for Linux, Windows
-  and macOS on both amd64 and arm64:
-  - `dgo`, the office's core (about 8 MB);
-  - `dgo-install`, the installer (about 4 MB);
-  - `forward-auth`, the sign-in service (about 7.5 MB).
-  These are development builds. They are not signed yet, they are not published for download, and no
-  page on the site offers them.
-- **0.3.0, «the release ready for the market», is in progress.** The goal the founder set on 2026-11-03:
-  within three months, a stable version for iPhone, Android, Mac, Windows and Linux, as a download from
-  the site and in the app stores. That is a goal, not a fact, so never write it as done. The measured
-  state is on the roadmap.
+- **The latest public release is 0.3.7, 2026-11-24** (tag `v0.3.7` of the public repository; measured
+  2026-11-28). It is the desktop app «Digital Office», in five files:
+  - Windows 10/11, 64-bit: `.exe`, 116 MB;
+  - macOS 13 and later, Apple silicon or Intel: `.dmg`, 214 MB;
+  - Linux x86_64: `.deb` (96 MB), `.rpm` (86 MB) and an AppImage (120 MB).
+  The installers are **not commercially signed**: Windows and macOS warn once, on the first open. The site's
+  download page (https://digital-office.co.il/download.html) offers them, each with its SHA-256.
+- **Android 0.2.164, 2026-11-25, is a trial build** (a pre-release on the same releases page): one APK of
+  16.5 MB, installed by hand. It is in no store.
+- **0.4.0 is in progress. It is not released**, so never write it as out. Its plan (`dgo project-pln plan v040
+  --progress`, 2026-11-28): 324 items, 9 of them done or closed (2.8%), 10 moving, 305 open.
+- The release line, measured 2026-11-28: the newest commit of `dgo-stable` whose gates are green is batch 156
+  (06:38 UTC); batch 157 (08:01 UTC) waits for its gates. 374 commits have landed on `dgo-stable` since 0.3.7.
+- The goal the founder set on 2026-11-03: within three months, a stable version for iPhone, Android, Mac,
+  Windows and Linux, as a download from the site and in the app stores. That is a goal, not a fact, so never
+  write it as done. The measured state is on the roadmap.
 
 ## Where it runs
 
-- **One command:** `./bbox run`. On Windows it is `bbox.cmd run`, from CMD or PowerShell, in a plain
+- **One command:** `./dgo run`. On Windows it is `dgo.cmd run`, from CMD or PowerShell, in a plain
   `git clone` anywhere on C:. It hands off to WSL and runs the project's own Docker engine there.
 - **No Docker Desktop, ever** — not on Windows and not on Mac.
-- **Mac:** the same `./bbox run`, from a clone under your home folder.
+- **Mac:** the same `./dgo run`, from a clone under your home folder.
   - DGO creates its own small Linux machine (Lima with Apple's virtualization, Docker CE 28.5.2) under
     `~/.bbox/macos`, with no admin rights.
   - Apps answer at `http://<app>.localhost:8080`.
 - **Linux or a VPS:** runs directly on Docker 28.x. Docker 29 is not supported yet: the edge router
   (Traefik 3.3) starts but finds no routes on it.
 - **First run:** builds the images, about 10–15 minutes on a small machine. Later runs are cached.
-- **It adapts:** `bbox run` sizes the stack to the machine's cores and starts Docker if it is not running.
+- **It adapts:** `dgo run` sizes the stack to the machine's cores and starts Docker if it is not running.
 - **Measured, our own machines:**
   - `vps1` is a Hostinger KVM 2: 2 vCPU, 8 GB RAM, 100 GB disk, Debian 12, Paris. It runs a full
     office and the company's public sites.
   - The MacBook office runs inside a 4-CPU / 5 GiB virtual machine.
-- **Phones (2026-11-10):**
+- **Phones:**
   - **Android:** an app is in development. It opens every office it knows.
-    - The latest build is 0.1.77, 16.8 MB, from 2026-11-03.
-    - The app carries the office's core, built to run on the phone itself, without containers.
-    - Since 2026-11-10 the containers are a separate part («מכולות»). It comes only with an app that
-      needs it.
-    - A whole office running on a phone is not proven yet.
-    - No build is released, and the app is in no store.
-  - **iPhone:** not started.
-  - Until then, a phone reaches its offices through the browser.
+    - The latest build is 0.2.164, 16.5 MB, from 2026-11-25: a trial build on the public releases page and
+      the site's download page, for an arm64 phone with Android 8 or later, installed by hand. It is in no
+      store (measured 2026-11-28).
+    - As of 2026-11-10: the app carries the office's core, built to run on the phone itself, without
+      containers; the containers are a separate part («מכולות»), which comes only with an app that needs it.
+    - As of 2026-11-10, a whole office running on a phone was not proven. Whether it is now:
+      `[[fact: a whole office measured running on a phone]]`.
+  - **iPhone:** no version (the download page, 2026-11-28).
+  - A phone without the app reaches its offices through the browser.
 
 ## What a person sees and gets
 
@@ -90,6 +98,9 @@ Say «מופע» for an instance, never "tenancy".
   its `/webhook/`, `/webhook-waiting/` and `/form/` addresses, which outside services call; behind the sign-in
   n8n keeps its own owner account.
 - **Apps:** installed, enabled, disabled and removed from the screen «ניהול אפליקציות».
+  - On 2026-11-28 the office's catalog held 65 apps and 18 platform services, each declared in its own
+    manifest, and all valid (`dgo apps validate` reads 84 manifests: those 83 and one second instance of an
+    app).
 - **Credentials:** one vault, «חיבורים ומפתחות», holds keys, passwords and OAuth logins. Apps receive
   them from the vault and never store them.
 - **Built-in operations:**
@@ -97,7 +108,7 @@ Say «מופע» for an instance, never "tenancy".
   - machine health (containers, storage, CPU, memory);
   - full backup and restore of all the office's data («ניהול נתונים»);
   - automatic restart of services that report themselves unhealthy («ריפוי עצמי»).
-- **Backups are per app.** Each app declares what its backup holds. Examples from `bbox help`:
+- **Backups are per app.** Each app declares what its backup holds. Examples from `dgo help`:
   - n8n: its database dump plus its `.n8n` volume, which holds only a SECOND copy of n8n's encryption key (the
     `config` file n8n writes on first boot). The key that counts is `N8N_ENCRYPTION_KEY` in the office's `.env`,
     and without it the credentials stay undecryptable after a restore; the export of the whole office carries
@@ -190,16 +201,17 @@ explain how people run them in Docker now.
 
 ## Linking offices — DGO Extend, «המשולש»
 
-- Every office is one `./bbox run` on one machine. Offices link to each other.
+- Every office is one `./dgo run` on one machine. Offices link to each other.
   - The company's own setup is four offices, each linked to the others:
     - the owner's MacBook;
     - an HP laptop (Windows/WSL);
     - a Linux laptop;
     - a small VPS.
-  - On 2026-11-10 the Linux laptop was down and its link with it, so do not write "all four are linked
-    now".
-  - Two customers run offices of their own. A customer's office links to ours one way. Never name a
-    customer without the customer's approval.
+  - Measured from the HP on 2026-11-28 (08:50 UTC): the VPS and the Linux laptop answered over their
+    links; the MacBook's link was connected but its check did not answer. So do not write "all four are
+    linked now".
+  - Customers run offices of their own. On 2026-11-28 one customer's office was up and linked to ours, one
+    way: a customer's office links to ours one way. Never name a customer without the customer's approval.
 - **Ways to link:**
   - **Pairing from the screens:** a QR code, the camera, or an offer pasted as text. Both screens show
     the same six digits.
@@ -253,9 +265,11 @@ belongs to DGO, but not necessarily to the business plan.
 - A certification or approval that was not verified. For example: Israeli Tax Authority–registered
   invoicing software, ISO, or accessibility compliance.
 - User counts, customer names, revenue, or GitHub stars beyond what was measured. The public repo had
-  **2 stars on 2026-11-10** (1 on 2026-10-19).
-- The signed app store with `dgo install` (work item DGO-599, in progress). It is not released yet. What
-  exists is the signed catalog that each office keeps for itself (`bbox catalog build`).
-- A download page, a signed installer, or an app in Google Play or the App Store. None of these exists
-  on 2026-11-10.
+  **4 stars on 2026-11-28** (2 on 2026-11-10, 1 on 2026-10-19).
+- The signed app store with `dgo install` (work item DGO-599, still in progress on 2026-11-28). It is not
+  released yet. What exists is the signed catalog that each office keeps for itself (`dgo catalog build`).
+- 0.4.0 as released: on 2026-11-28 it is a plan in progress (see «Release and license»).
+- A signed installer, or an app in Google Play or the App Store. None of these exists on 2026-11-28. What
+  exists is the download page with installers that are not commercially signed, and an Android trial build
+  installed by hand.
 - An English version of the product site. It is not live yet.

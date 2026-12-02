@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test_link_status.sh — `bbox dgo link status` answers within ten seconds and says what it means (DGO-1784, DGO-1782).
+# test_link_status.sh — `dgo link status` answers within ten seconds and says what it means (DGO-1784, DGO-1782).
 #
 #     bash apps/dgo-extend/tests/test_link_status.sh
 #

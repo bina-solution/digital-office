@@ -1,6 +1,6 @@
 services:
   openhands:
-    image: ghcr.io/openhands/openhands:1.8.0
+    image: ghcr.io/openhands/openhands:1.8.0@sha256:ed08abaef5de580a8c3fe0d3a690d2c2b87d6a8f9a506ce26e8929ae547d6f60
     container_name: openhands-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     depends_on:
@@ -33,7 +33,7 @@ services:
     - INIT_GIT_IN_EMPTY_WORKSPACE=0
     - FILE_STORE=local
     - FILE_STORE_PATH=/.openhands-state
-    - JWT_SECRET=${OPENHANDS_JWT_SECRET:?OPENHANDS_JWT_SECRET must be set in .env - bbox run mints it, scripts/env-secrets.py}
+    - JWT_SECRET=${OPENHANDS_JWT_SECRET:?OPENHANDS_JWT_SECRET must be set in .env - dgo run mints it, scripts/env-secrets.py}
     - MAX_CONCURRENT_CONVERSATIONS=5
     - MAX_BUDGET_PER_TASK=5.0
     - MAX_ITERATIONS=500
@@ -48,7 +48,7 @@ services:
     ports:
     # LOOPBACK ONLY (DGO-409). This service publishes its UI and, one line below, the SAME
     # container port on 127.0.0.1 — which is what makes the 0.0.0.0 form a decision rather than
-    # an oversight. The office's own security session (ai/context/dgo-security-session.md) is
+    # an oversight. The office's own security session (context/private/docs/dgo-security-session.md) is
     # explicit: «If you must publish a port for debugging, bind it to 127.0.0.1:port only», and
     # the front door is the edge, which already routes ${OPENHANDS_BASE_URL} here.
     - 127.0.0.1:3000:3000
@@ -71,7 +71,7 @@ services:
         max-size: 10m
         max-file: '3'
   openhands-init:
-    image: python:3-alpine
+    image: python:3-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd
     container_name: openhands-init-${DEPLOYMENT_NAME:-bina-deployment}
     environment:
     - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
@@ -102,7 +102,7 @@ services:
         max-size: 1m
         max-file: '1'
   llm-gateway-init:
-    image: python:3-alpine
+    image: python:3-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd
     container_name: llm-gateway-init-${DEPLOYMENT_NAME:-bina-deployment}
     environment:
     - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: loaded — the models in memory now, their size and how long they stay (reads):  ./bbox ollama loaded
+#: loaded — the models in memory now, their size and how long they stay (reads):  ./dgo ollama loaded
 # Runs the release's own client inside the container (`ollama ps`, the same answer as GET /api/ps).
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

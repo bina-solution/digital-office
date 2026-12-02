@@ -8,7 +8,7 @@ WHY (DGO-1223). A GCP service-account key sat in apps/chat/trash/users_sheet.js 
 (S2, DGO-852), and the public repo's own history was found holding real data on 2026-11-03 (DGO-1232). The
 public export scrubs what it publishes (scripts/release/public-export.py), but nothing asked the PRIVATE repo,
 where every office's checkout — a client's server included — reads it. This gate asks. Its first run found an
-OpenSSH private key in ai/context/OWNER-MESSAGES-FULL.md, its public half still trusted on the Dell (removed
+OpenSSH private key in context/private/docs/OWNER-MESSAGES-FULL.md, its public half still trusted on the Dell (removed
 that night, 029d4899).
 
 WHAT IS A SECRET here is the export's own definition, loaded from it, never copied: its TOKENS (a provider's
@@ -85,7 +85,7 @@ CHAT_EXPORT = re.compile(r"(?i)(^|/)(whatsapp chat (with|-) [^/]*|צ.אט whatsa
                          r"|chatexport_[^/]*)(/|$)")
 ARCHIVE = re.compile(r"(?i)\.(zip|7z|rar|tar|tgz|txz|tbz2?|tlz|gz|bz2|xz|lz|lzma|zst|lz4|z)$")
 ARCHIVES = {
-    "ai/context/browser42-agentic-browsing-observable-ledger.jsonl.gz":
+    "context/private/docs/browser42-agentic-browsing-observable-ledger.jsonl.gz":
         "browser42's agentic-browsing event ledger, the evidence of browser42-agentic-browsing-lifetime-report.md, "
         "redacted by the session that made it (counts, hashes and redactions in the manifest beside it) — yet the "
         "export's check found a value shaped like a generated secret inside (binaries.txt, 2026-10-22) and this "

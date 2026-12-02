@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-#: ls — what is in a folder of «קבצים», by path:  ./bbox drive [-p <drive>] ls /הקלטות
+#: ls — what is in a folder of «קבצים», by path:  ./dgo drive [-p <drive>] ls /הקלטות
 # The app's one door (hooks/cli → apps/drive/cli.py), on any of the office's drives.
 exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/cli" ls "$@"

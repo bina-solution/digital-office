@@ -1,0 +1,22 @@
+{
+  "policy": "DGO-1407: no outside AI service — voice, image, video — without the owner's approval, and every call named. Each engine below is OFF; it is switched on only by the owner, its key typed in «חיבורים ומפתחות», never in a file.",
+  "free": [
+    {"id": "remotion", "he": "Remotion — אנימציה, כותרות, גרפים, כתוביות ומעברים, מרונדרים על המחשב", "en": "Remotion — motion graphics, titles, charts, captions, transitions, rendered locally"},
+    {"id": "ffmpeg", "he": "ffmpeg — חיתוך, חיבור, קידוד, GIF, קול", "en": "ffmpeg — trim, stitch, encode, GIF, audio"},
+    {"id": "playwright", "he": "Playwright — הקלטת מסך של דפדפן (הקונסולה בפרופיל טלפון או מחשב)", "en": "Playwright — browser screen recording (the console in a phone or desktop profile)"},
+    {"id": "piper", "he": "Piper — קריינות מקומית (אנגלית; עברית לא נתמכת היטב)", "en": "Piper — local narration (English; Hebrew is weak)"}
+  ],
+  "paid": [
+    {"id": "fal", "env": ["FAL_KEY"], "state": "off", "he": "fal.ai — תמונות FLUX ו-Recraft, וידאו Veo, Kling ו-MiniMax: צילומי B-roll ותמונות שנוצרים מטקסט", "en": "fal.ai — FLUX/Recraft images, Veo/Kling/MiniMax video: generated B-roll and stills"},
+    {"id": "elevenlabs", "env": ["ELEVENLABS_API_KEY"], "state": "off", "he": "ElevenLabs — קריינות טבעית בעברית, מוזיקה ואפקטים", "en": "ElevenLabs — natural Hebrew narration, music and sound effects"},
+    {"id": "google", "env": ["GOOGLE_API_KEY"], "state": "off", "he": "Google — Imagen (תמונות), Cloud TTS (קולות בעברית), Veo/Gemini (וידאו)", "en": "Google — Imagen images, Cloud TTS (Hebrew voices), Veo/Gemini video"},
+    {"id": "openai", "env": ["OPENAI_API_KEY"], "state": "off", "he": "OpenAI — Sora 2 (וידאו), GPT Image (תמונות), קריינות", "en": "OpenAI — Sora 2 video, GPT Image, TTS"},
+    {"id": "kling", "env": ["KLING_API_KEY"], "state": "off", "he": "Kling — וידאו, אווטאר מדבר וסנכרון שפתיים", "en": "Kling — video, talking avatar, lip sync"},
+    {"id": "minimax", "env": ["MINIMAX_API_KEY"], "state": "off", "he": "MiniMax — וידאו Hailuo ותמונות", "en": "MiniMax — Hailuo video and images"},
+    {"id": "runway", "env": ["RUNWAY_API_KEY"], "state": "off", "he": "Runway Gen-4 — וידאו קולנועי", "en": "Runway Gen-4 — cinematic video"},
+    {"id": "heygen", "env": ["HEYGEN_API_KEY"], "state": "off", "he": "HeyGen — אווטאר דובר (פנים וקול) וגישה למודלי וידאו רבים במפתח אחד", "en": "HeyGen — spokesperson avatar, many video models behind one key"},
+    {"id": "replicate", "env": ["REPLICATE_API_TOKEN"], "state": "off", "he": "Replicate — Seedance ומודלי וידאו פתוחים בענן", "en": "Replicate — Seedance and open video models in the cloud"},
+    {"id": "suno", "env": ["SUNO_API_KEY"], "state": "off", "he": "Suno — מוזיקת רקע מקורית", "en": "Suno — original background music"},
+    {"id": "stock", "env": ["PEXELS_API_KEY", "PIXABAY_API_KEY", "UNSPLASH_ACCESS_KEY"], "state": "off", "he": "Pexels / Pixabay / Unsplash — וידאו ותמונות מלאי (חינם, אבל שירות חיצוני)", "en": "Pexels / Pixabay / Unsplash — stock footage and stills (free, but an outside service)"}
+  ]
+}

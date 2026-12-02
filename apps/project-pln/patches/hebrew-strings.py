@@ -100,6 +100,40 @@ SNIPPETS: list[tuple[str, str, int]] = [
      "started:{key:`started`,label:`בתהליך`,defaultStateName:`בתהליך`,color:`#f59e0b`},"
      "completed:{key:`completed`,label:`בוצע`,defaultStateName:`בוצע`,color:`#16a34a`},"
      "cancelled:{key:`cancelled`,label:`בוטל`,defaultStateName:`בוטל`,color:`#dc2626`}}", 1),
+    # TEMPLATES — copy built from a template literal (`All ${…}`, `Due date${count}`), which the table cannot
+    # reach: it matches whole literals only. «All work items» over the list was the owner's (group msg 2242,
+    # «תחפש איפה עוד פספסת»); the rest are every template in the app chunks whose copy is English, found by
+    # scanning them for a display prop followed by an English word and `${`. Words as the Hebrew catalogue
+    # says them (common: all_issues, due_date, start_date, state_group, created_by, cycle, module, priority).
+    ("name:`All ${r?`Epics`:`work items`}`", "name:`${r?`כל האפיקים`:`כל פריטי העבודה`}`", 1),
+    ("children:`View ${r?`epic`:`work item`}`", "children:`${r?`הצגת האפיק`:`הצגת פריט העבודה`}`", 1),
+    ("children:`Pending work items - ${i.backlog_issues+i.unstarted_issues+i.started_issues}`",
+     "children:`פריטי עבודה פתוחים - ${i.backlog_issues+i.unstarted_issues+i.started_issues}`", 1),
+    # the filters' headings, with how many are chosen
+    ("title:`Due date${l>0?` (${l})`:``}`", "title:`תאריך יעד${l>0?` (${l})`:``}`", 3),
+    ("title:`Start date${l>0?` (${l})`:``}`", "title:`תאריך התחלה${l>0?` (${l})`:``}`", 3),
+    ("title:`Created date${u>0?` (${u})`:``}`", "title:`תאריך יצירה${u>0?` (${u})`:``}`", 1),
+    ("title:`Created date${l>0?` (${l})`:``}`", "title:`תאריך יצירה${l>0?` (${l})`:``}`", 1),
+    ("title:`Created by${x>0?` (${x})`:``}`", "title:`נוצר על ידי${x>0?` (${x})`:``}`", 1),
+    ("title:`Created by${f>0?` (${f})`:``}`", "title:`נוצר על ידי${f>0?` (${f})`:``}`", 1),
+    ("title:`Cycle ${f>0?` (${f})`:``}`", "title:`מחזור${f>0?` (${f})`:``}`", 1),
+    ("title:`Module ${f>0?` (${f})`:``}`", "title:`מודול${f>0?` (${f})`:``}`", 1),
+    ("title:`Priority ${c>0?` (${c})`:``}`", "title:`עדיפות${c>0?` (${c})`:``}`", 1),
+    ("title:`State group${c>0?` (${c})`:``}`", "title:`קבוצת מצב${c>0?` (${c})`:``}`", 1),
+    # the count over a project, a cycle, a module and the archive: one is «אחד», never «1 פריטי»
+    ("tooltipContent:`There are ${w} ${w>1?`work items`:`work item`} in this project`",
+     "tooltipContent:`${w==1?`יש פריט עבודה אחד`:`יש ${w} פריטי עבודה`} בפרויקט הזה`", 1),
+    ("tooltipContent:`There are ${$} ${$>1?`work items`:`work item`} in this cycle`",
+     "tooltipContent:`${$==1?`יש פריט עבודה אחד`:`יש ${$} פריטי עבודה`} במחזור הזה`", 1),
+    ("tooltipContent:`There are ${Z} ${Z>1?`work items`:`work item`} in this module`",
+     "tooltipContent:`${Z==1?`יש פריט עבודה אחד`:`יש ${Z} פריטי עבודה`} במודול הזה`", 1),
+    ("tooltipContent:`There are ${S} ${S>1?`work items`:`work item`} in project's archived`",
+     "tooltipContent:`${S==1?`יש פריט עבודה אחד`:`יש ${S} פריטי עבודה`} בארכיון של הפרויקט`", 1),
+    # the burndown chart's two lines and its weeks; the plans card's «Everything in <plan> +»
+    ("label:`Current ${i}`", "label:`בפועל (${i})`", 1),
+    ("label:`Ideal ${i}`", "label:`אידיאלי (${i})`", 1),
+    ("title:`Week ${d}`", "title:`שבוע ${d}`", 1),
+    ("children:`Everything in ${u} +`", "children:`כל מה שב-${u}, ועוד`", 1),
 ]
 
 

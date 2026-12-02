@@ -2,7 +2,7 @@
 # prejob.sh — the runner's ACTIONS_RUNNER_HOOK_JOB_STARTED inside ci-runner-agent: a job passes the office's door
 # before it runs, and the screen «מריץ CI» sees it wait and start (DGO-1797).
 #
-# THE SLOT FIRST: one heavy job at a time on this machine, whichever door it came through — a bbox build, a recreate,
+# THE SLOT FIRST: one heavy job at a time on this machine, whichever door it came through — a dgo build, a recreate,
 # the emulator, this runner. It is the office's own (scripts/lib.sh heavy_admit's flock, its directory mounted at
 # /data/locks), and a holder process holds it from here to postjob.sh (scripts/ops/heavy-hold.sh): the hook itself
 # exits before the job begins. The holder ends with the job's Runner.Worker, so a job whose end hook never ran, or

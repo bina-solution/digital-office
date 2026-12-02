@@ -2,7 +2,7 @@
 //
 // It replaces authentik in layers 1–2: 1132 MB and 4 containers become one static binary that does
 // the one job the estate actually uses (forward-auth) and nothing else. DESIGN AND MIGRATION:
-// ai/context/core-go-forward-auth.md, which also states what authentik does here that this does NOT.
+// context/private/docs/core-go-forward-auth.md, which also states what authentik does here that this does NOT.
 //
 // Build (release):  go build -trimpath -ldflags "-s -w" . && go test ./...
 // Cross-compile for every OS from one host: GOOS=windows|darwin|linux GOARCH=amd64|arm64 go build .
@@ -32,7 +32,24 @@ func main() {
 	invitesOnly := flag.Bool("invites", false, "print the live invitations — user, email, display, expiry; never a code (invite.go), then exit")
 	revokeOnly := flag.Bool("revoke-invite", false, "read a user name on stdin and drop its invitation (invite.go), then exit")
 	importOnly := flag.Bool("import-users", false, "read a users file on stdin and keep it as the users file where there is none yet (setup.go), then exit")
+	doorOnly := flag.Bool("door-code", false, "print a one-time link that approves the browser opening it as a device (device.go), then exit")
+	enterOnly := flag.Bool("enter-link", false, "print a one-time link that signs the browser opening it in as the office's agent (enter.go), then exit")
+	enterRd := flag.String("enter-rd", "", "with -enter-link: where the signed-in browser goes (an address of this office)")
+	secondReset := flag.String("second-reset", "", "forget this account's second step (a lost phone); it enrols again at its next sign-in (second.go), then exit")
 	flag.Parse()
+	if *secondReset != "" {
+		os.Exit(resetSecond(env("FORWARD_AUTH_SECOND_FILE", defaultSecondFile), *secondReset))
+	}
+	if *enterOnly {
+		os.Exit(mintEnterLink(&enterCodes{path: env("FORWARD_AUTH_ENTER_FILE", defaultEnterFile)},
+			env("FORWARD_AUTH_USERS_FILE", defaultUsersFile), env("FORWARD_AUTH_INVITES_FILE", defaultInvitesFile),
+			env("FORWARD_AUTH_EXTERNAL_URL", ""), *enterRd, os.Stdout, time.Now()))
+	}
+
+	if *doorOnly {
+		os.Exit(mintDoorCode(&doorCodes{path: env("FORWARD_AUTH_DOOR_FILE", defaultDoorFile)},
+			env("FORWARD_AUTH_EXTERNAL_URL", ""), os.Stdout, time.Now()))
+	}
 
 	if *firstRunOnly {
 		os.Exit(writeFirstRun(env("FORWARD_AUTH_USERS_FILE", defaultUsersFile), env("FORWARD_AUTH_SETUP_FILE", defaultSetupFile),
@@ -109,7 +126,7 @@ func main() {
 		invites:      &invites{path: env("FORWARD_AUTH_INVITES_FILE", defaultInvitesFile), usersFile: cfg.usersFile},
 		handoff:      newHandoff([]byte(cfg.secret)),
 		limit:        newLimiter(),
-		sign:         &signer{key: []byte(cfg.secret), ttl: cfg.sessionTTL},
+		sign:         &signer{key: []byte(cfg.secret), ttl: cfg.sessionTTL, path: env("FORWARD_AUTH_SIGNOUT_FILE", defaultSignoutFile)},
 		external:     cfg.external,
 		secureCookie: strings.HasPrefix(cfg.external, "https://"),
 		cookieDomain: cfg.cookieDomain,
@@ -117,6 +134,25 @@ func main() {
 		legacy:       cfg.legacySessions,
 		legacyKey:    legacySigningKey(cfg.legacySecretKey),
 		edgeToken:    []byte(cfg.edgeToken),
+		// the address gate (access.go, v040-106): the security app's list; unset = no gate
+		access: newAccessGate(env("FORWARD_AUTH_ACCESS_FILE", "")),
+		doors:  &doorCodes{path: env("FORWARD_AUTH_DOOR_FILE", defaultDoorFile)},
+		enters: &enterCodes{path: env("FORWARD_AUTH_ENTER_FILE", defaultEnterFile)},
+		// signing in with a mailed code (code.go): the relay and sender the mail app contributes; empty = off
+		codes: newMailCodes(env("FORWARD_AUTH_CODE_FILE", defaultCodeFile),
+			env("FORWARD_AUTH_CODE_SMTP", ""), env("FORWARD_AUTH_CODE_FROM", "")),
+	}
+	if s.codes.on() {
+		log.Printf("forward-auth: sign-in by a mailed code: on, through %s as %s", s.codes.relay, s.codes.from)
+	} else {
+		log.Printf("forward-auth: sign-in by a mailed code: off (no relay, or a sender the world cannot answer)")
+	}
+	s.sign.loadSignouts(time.Now()) // sign-outs kept from before this start (v040-122)
+	// the trusted intermediaries in front of the edge (limit.go clientIP, v040-113): empty — none — by default
+	if raw := strings.TrimSpace(env("FORWARD_AUTH_TRUSTED_PROXIES", "")); raw != "" {
+		nets, bad := trustedNets(raw)
+		trustedProxies = nets
+		log.Printf("forward-auth: %d trusted intermediaries in front of the edge (%d entries skipped)", len(nets), bad)
 	}
 	legacyNote := "authentik cookies NOT accepted"
 	if s.legacy != nil {
@@ -142,13 +178,21 @@ func main() {
 				bare++
 			}
 		}
-		log.Printf("forward-auth: the users file names no admin (group %s): the %d account(s) whose line has no group "+
+		log.Printf("forward-auth: the users file names no admin (group %s) besides the agent's own line: the %d account(s) whose line has no group "+
 			"count as admins of this office; name the admins in the file to end this", adminGroup, bare)
 	}
 
+	// The second step for the accounts FORWARD_AUTH_SECOND_STEP names (second.go, EXU-46 harvested from Exampleu's
+	// office): in front of the routes, /login's POST for those names and /second; with none named, the sign-in is
+	// exactly as before.
+	secondStep = secondAccounts(env("FORWARD_AUTH_SECOND_STEP", ""))
+	if len(secondStep) > 0 {
+		log.Printf("forward-auth: a second step at sign-in for %d account(s)", len(secondStep))
+	}
+	handler := s.withSecondStep(s.routes(), newSecondBook(env("FORWARD_AUTH_SECOND_FILE", defaultSecondFile)), secondStep)
 	srv := &http.Server{
 		Addr:              cfg.listen,
-		Handler:           s.routes(),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second, // a slow-loris header is the cheapest way to hold a worker
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

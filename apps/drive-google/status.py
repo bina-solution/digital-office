@@ -1,4 +1,4 @@
-"""status — a drive engine's own word on itself, for `./bbox drive-<engine> status` (hooks/status).
+"""status — a drive engine's own word on itself, for `./dgo drive-<engine> status` (hooks/status).
 
 Run INSIDE the engine's container (the hook pipes it in): asks the engine's /ops, the vault for the rows
 of its protocols, and the engine to say what each row is (/v1/accounts). Prints names, kinds and states —

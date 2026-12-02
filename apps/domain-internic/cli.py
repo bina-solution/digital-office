@@ -1,4 +1,4 @@
-"""cli — the InterNIC provider at the office's shell: ./bbox domain-internic <verb> (== dgo domain-internic).
+"""cli — the InterNIC provider at the office's shell: ./dgo domain-internic <verb>.
 
 The hooks pipe THIS file into a container and it talks to the provider's domain-provider.v1 ops: into
 domain-internic's own container (127.0.0.1:8981) on the office that runs it, or — on an office that does
@@ -77,7 +77,9 @@ def main(argv):
         print(f"session    {'signed in' if sess.get('authenticated') else sess.get('state')}  {sess.get('url') or ''}")
         cred = st.get("credential") or {}
         print(f"credential domain-internic-login: {cred.get('status') or ('not declared' if cred.get('known') else 'unknown')}"
-              f"{'' if cred.get('rows') else '  (fill it once in חיבורים ומפתחות)'}")
+              + (f"  — the login is held as {', '.join(cred['rows'])}" if cred.get("rows")
+                 and cred["rows"] != ["domain-internic-login"] else "")
+              + ("" if cred.get("rows") else "  (fill it once in סודות)"))
         print(f"mailbox    {'named' if st.get('mail_connection') else 'not named (DOMAIN_INTERNIC_MAIL_CONNECTION)'}")
         print(f"writes     {'the office may write' if write.get('enabled') else write.get('state')}  {json.dumps(write.get('watched') or {})}")
         return 0 if st.get("ok") else 1

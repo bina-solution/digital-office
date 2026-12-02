@@ -5,7 +5,7 @@ command makes each file the business's, in digital assets.
 
 ```
 content/<type>/<slug>.<lang>.md      ← a piece: YAML front matter + the Markdown body
-        │  ./bbox digital-assets content [--dry-run] [--activate] [<type>/<slug> …]
+        │  ./dgo digital-assets content [--dry-run] [--activate] [<type>/<slug> …]
         ▼
 slot content.<type>.<slug>-<lang>    ← one slot per piece, born under the blueprint content-<type>
   └─ versions                        ← one per changed file (its sha256 kept in meta); drafts until activated

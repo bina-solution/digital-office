@@ -104,7 +104,7 @@ throws("a code with no prefix is refused", () => C.parseOffer("hello world"), /�
   ok("a sentence with nothing marked has no token", !C.ticks("כך הוגדר לה.").includes("<span"));
   // whichever way the server marks it: its own marks win (a command of several words is ONE token)
   ok("a marked sentence keeps a several-word command whole",
-     C.sentence("הרץ `bbox dgo identity mint` על המכונה").includes('<span class="tok">bbox dgo identity mint</span>'));
+     C.sentence("הרץ `dgo link identity mint` על המכונה").includes('<span class="tok">dgo link identity mint</span>'));
   ok("an unmarked sentence is still read for Latin runs",
      C.sentence("אמור להתחיל ב־DGOPAIR1: כאן").includes('<span class="tok">DGOPAIR1:</span>'));
 }

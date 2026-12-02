@@ -12,10 +12,13 @@ The app puts the office in your computer's list of apps: the Start menu, Applica
 
 ## Download
 
+The official way: [the download page](https://digital-office.co.il/download.html) on the website, with the latest release for every system (Android too), and each file's size and SHA-256. The computer's files, the same as on the page:
+
 | Computer | The file |
 |---|---|
 | Windows 10 or 11, 64-bit | [dgo-desktop-win-x64.exe](https://github.com/bina-solution/digital-office/releases/latest/download/dgo-desktop-win-x64.exe) |
-| macOS 13 or later, Apple silicon or Intel | [dgo-desktop-mac-universal.dmg](https://github.com/bina-solution/digital-office/releases/latest/download/dgo-desktop-mac-universal.dmg) |
+| macOS 13 or later, Apple silicon (M1 and later) | [dgo-desktop-mac-arm64.dmg](https://github.com/bina-solution/digital-office/releases/latest/download/dgo-desktop-mac-arm64.dmg) |
+| macOS 13 or later, Intel | [dgo-desktop-mac-x64.dmg](https://github.com/bina-solution/digital-office/releases/latest/download/dgo-desktop-mac-x64.dmg) |
 | Debian or Ubuntu | [dgo-desktop-linux-amd64.deb](https://github.com/bina-solution/digital-office/releases/latest/download/dgo-desktop-linux-amd64.deb) |
 | Fedora or RHEL | [dgo-desktop-linux-x86_64.rpm](https://github.com/bina-solution/digital-office/releases/latest/download/dgo-desktop-linux-x86_64.rpm) |
 | Any other Linux | [dgo-desktop-linux-x86_64.AppImage](https://github.com/bina-solution/digital-office/releases/latest/download/dgo-desktop-linux-x86_64.AppImage) |
@@ -36,7 +39,8 @@ The app is not signed yet, so each system warns once, the first time. After that
 
 ### macOS
 
-1. Open `dgo-desktop-mac-universal.dmg` and drag «Digital Office» to Applications.
+1. Open the DMG for your Mac (Apple menu → About This Mac: «Chip: Apple M…» is `dgo-desktop-mac-arm64.dmg`, «Processor:
+   Intel…» is `dgo-desktop-mac-x64.dmg`) and drag «Digital Office» to Applications.
 2. Open it from Applications. macOS says it cannot check or verify the app. Close the message: «Done», or «Cancel»
    on macOS 13 and 14. Do not move it to the Trash.
 3. Open System Settings → Privacy & Security. Under Security, next to «Digital Office», click «Open Anyway», and confirm with your password.

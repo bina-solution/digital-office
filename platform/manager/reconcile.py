@@ -95,7 +95,7 @@ MAX_BRIEF_BYTES = 6000
 #     -> COMPANY_SLUG          example
 #        -> DEPLOYMENT_NAME    example                        -> n8n-example, mailserver-example, …
 #        -> DEPLOYMENT_DOMAIN  example.digital-office.co.il   -> console.example…, n8n.example…, …
-#        -> MAIL_DOMAIN        = DEPLOYMENT_DOMAIN            -> person96@example.com
+#        -> MAIL_DOMAIN        = DEPLOYMENT_DOMAIN            -> person70@example.com
 #        -> MAIL_DKIM_SELECTOR example
 #        -> GLITCHTIP_ORG_SLUG example
 #
@@ -209,6 +209,19 @@ def _env_assign(line):
 _ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 
 
+def _envfile_assignments():
+    """Every assignment of this machine's .env AS WRITTEN: the last one of a key wins, quotes and CR
+    stripped, its `${…}` references NOT resolved. {} where there is no file."""
+    raw = {}
+    if not ENVFILE.is_file():
+        return raw
+    for ln in ENVFILE.read_text(encoding="utf-8", errors="replace").split("\n"):
+        kv = _env_assign(ln[:-1] if ln.endswith("\r") else ln)
+        if kv:
+            raw[kv[0]] = kv[1].strip().strip('"').strip("'")
+    return raw
+
+
 def _envfile_value(var):
     """This machine's .env value of `var` (last assignment wins, quotes and CR stripped), else None.
 
@@ -223,11 +236,7 @@ def _envfile_value(var):
     """
     if not ENVFILE.is_file():
         return None
-    raw = {}
-    for ln in ENVFILE.read_text(encoding="utf-8", errors="replace").split("\n"):
-        kv = _env_assign(ln[:-1] if ln.endswith("\r") else ln)
-        if kv:
-            raw[kv[0]] = kv[1].strip().strip('"').strip("'")
+    raw = _envfile_assignments()
     val = raw.get(var)
     for _ in range(20):                                  # bounded: a reference to itself ends here
         m = _ENV_REF.search(val or "")
@@ -345,7 +354,7 @@ DISPOSITIONS = ("enabled", "disabled", "archived")
 # but nothing said WHICH of the two to show, so every screen hardcoded Hebrew. This is that variable:
 # declared once, as `language:` at the top of platform.state.yaml, and compiled once into
 # `.generated/registry/locale.json`, the file the console and every app's page read
-# (ai/context/platform-language.md). packaging/dgo's compiler is held to this by its parity tests.
+# (context/dgo/platform-language.md). packaging/dgo's compiler is held to this by its parity tests.
 #
 # A REGISTRY and not two booleans: `dir` is what the browser needs, `label` is what a language menu
 # shows, and a third language is one entry, not a scatter of `if lang == "he"` branches.
@@ -732,7 +741,7 @@ OFFICE_NAME_MAX = 60
 _OFFICE_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 _OFFICE_WORD = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 _OFFICE_HEADER = ("# ── this office's own record: written by the install wizard through the control plane's "
-                  "/api/office; read by the console, the link's catalog and `bbox dgo identity` ──\n")
+                  "/api/office; read by the console, the link's catalog and `dgo link identity` ──\n")
 
 
 def office_block():
@@ -881,7 +890,7 @@ def set_remote(block):
     it used to be written by a script that app carried and ran on "the machine that runs this
     office" over SSH — a second writer of this file, outside the compiler, and no writer at all on
     an office with no such door (measured 2026-10-05: hp-laptop has no sshd by its owner's decision,
-    so every new app of a linked office waited for somebody to run `bbox dgo project` by hand).
+    so every new app of a linked office waited for somebody to run `dgo link project` by hand).
 
     Beside `set_disposition` for the reason that one gives — the compiler owns this file's format —
     and one more: THE BLOCK IS VALIDATED BEFORE IT IS WRITTEN. `render` refuses the whole office on
@@ -1188,6 +1197,71 @@ def _check_ops(aid, a, spec, errs):
             errs.append(f"{aid}: ops[{i}] verb {verb!r} is not a verb's name (a-z, 0-9, -)")
 
 
+PART_ID = re.compile(r"[a-z][a-z0-9-]{1,30}")
+
+
+def _check_parts(aid, a, spec, errs):
+    """An app's `parts` (DGO-2542), what the structural walk cannot say: each part's required keys and no key the
+    schema does not name, an id the state can name, services the app's own compose declares — each in one part
+    only — a capability it `serves` that the app provides, and a name it leaves `when_off` to a capability the app
+    requires. A value of the wrong type the type walk has said; a part that is not an object is skipped here."""
+    parts = a.get("parts")
+    if not isinstance(parts, list):
+        return
+    if parts and not a.get("compose"):
+        errs.append(f"{aid}: parts are services of the app's own compose file, and {aid} declares none")
+        return
+    declared = set(compose_services(a)) if isinstance(a.get("compose"), str) \
+        and (a["_dir"] / a["compose"]).is_file() else set()
+    provides = {c["name"] for c in (a.get("capabilities") or []) if isinstance(c, dict) and isinstance(c.get("name"), str)}
+    requires = {u["capability"] for u in (a.get("use") or []) if isinstance(u, dict)
+                and isinstance(u.get("capability"), str) and u.get("strength", "requires") in HARD}
+    paths = a["data"].get("paths") if isinstance(a.get("data"), dict) else None
+    kept = {x for x in paths if isinstance(x, str)} if isinstance(paths, list) else set()
+    owner = {}
+    for i, p in enumerate(parts):
+        if not isinstance(p, dict):
+            continue
+        for miss in spec["required"]:
+            if miss not in p:
+                errs.append(f"{aid}: parts[{i}] has no '{miss}'")
+        for extra in sorted(set(p) - set(spec["properties"])):
+            errs.append(f"{aid}: parts[{i}] has the key '{extra}', which a part does not have")
+        pid = p.get("id")
+        if isinstance(pid, str):
+            if not PART_ID.fullmatch(pid):
+                errs.append(f"{aid}: parts[{i}] id {pid!r} is not an id the state can name (a-z, 0-9, -)")
+            elif pid in YAML_NON_TEXT_IDS:
+                errs.append(f"{aid}: parts[{i}] id '{pid}' is a word YAML does not read as text — the state could never name it")
+        svcs = p.get("services")
+        if isinstance(svcs, list) and not svcs:
+            errs.append(f"{aid}: parts[{i}] names no service — a part is the services it leaves out")
+        for s in (svcs if isinstance(svcs, list) else []):
+            if not isinstance(s, str):
+                continue
+            if s not in declared:
+                errs.append(f"{aid}: parts[{i}] names the service '{s}', which {aid}'s compose does not declare")
+            elif s in owner:
+                errs.append(f"{aid}: the service '{s}' is in two parts (parts[{owner[s]}] and parts[{i}])")
+            else:
+                owner[s] = i
+        for c in (p.get("serves") if isinstance(p.get("serves"), list) else []):
+            if isinstance(c, str) and c not in provides:
+                errs.append(f"{aid}: parts[{i}] serves '{c}', which {aid} does not provide")
+        for s in (p.get("stores") if isinstance(p.get("stores"), list) else []):
+            if isinstance(s, str) and s not in kept:
+                errs.append(f"{aid}: parts[{i}] stores '{s}', which {aid}'s data.paths does not list — a part's store "
+                            f"is one of its app's own")
+        off = p.get("when_off")
+        alias = off.get("alias") if isinstance(off, dict) else None
+        if isinstance(alias, dict):
+            if not isinstance(alias.get("host"), str) or not alias.get("host"):
+                errs.append(f"{aid}: parts[{i}] when_off.alias has no host — the name another app answers")
+            cap = alias.get("capability")
+            if not (isinstance(cap, str) and cap in requires):
+                errs.append(f"{aid}: parts[{i}] when_off.alias leaves its name to {cap!r}, which {aid} does not require")
+
+
 def validate(cat):
     """Structural validation without a jsonschema dependency (it isn't installed here)."""
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
@@ -1195,6 +1269,7 @@ def validate(cat):
     errs = []
     provided = {}
     claimed_hosts, claimed_modules = {}, {}
+    part_owners = {}                    # part id → the apps declaring it (DGO-2542): the state names a part as it names an app
     for aid, a in cat.items():
         keys = {k for k in a if not k.startswith("_")}
         for miss in required - keys:
@@ -1246,6 +1321,9 @@ def validate(cat):
             if s not in STRENGTHS:
                 errs.append(f"{aid}: use[{u.get('capability')}] bad strength '{s}'")
         _check_ops(aid, a, schema["properties"]["ops"]["items"], errs)
+        _check_parts(aid, a, schema["properties"]["parts"]["items"], errs)
+        for p in app_parts(a):
+            part_owners.setdefault(p["id"], []).append(aid)
         # CONFLICTS. The loader already rejects a duplicate app id (and id != dirname), but two
         # DIFFERENT apps could still claim the same edge route or the same console tile. Whichever
         # compiled last would silently win: one app becomes unreachable, or its tile opens the
@@ -1257,6 +1335,15 @@ def validate(cat):
             mid = (r.get("module") or {}).get("id")
             if mid:
                 claimed_modules.setdefault(mid, []).append(aid)
+            # An app that runs only while it is used needs the routers the COMPILER writes: autoheal reads the
+            # idle label it adds, and the waker copies its routers to answer while the app sleeps. A route that
+            # carries its own labels (`emit_labels: false`) is skipped by the compiler whole, so its `on_demand`
+            # was ignored without a word — and had it been honoured, the sleeping app would answer a bare 404
+            # (supabase-studio, measured 2026-11-28, DGO-2623). Refused, so it is said where it is written.
+            if r.get("on_demand") and not r.get("emit_labels", True):
+                errs.append(f"{aid}: routing '{r.get('host') or r.get('service') or '?'}' declares on_demand with "
+                            "emit_labels: false — the compiler writes no routers for it, so nothing would stop it "
+                            "and nothing could wake it; let the compiler write its labels (emit_labels: true)")
 
         # ── the app's brief for the office agent ────────────────────────────────
         # A pointer to a file that is not there is the worst kind of manifest error: the app installs,
@@ -1296,6 +1383,13 @@ def validate(cat):
         if len(owners) > 1:
             errs.append(f"tile conflict: console module '{mid}' claimed by {', '.join(sorted(owners))} "
                         f"— the shell would route one app's tile to the other")
+    for pid, owners in sorted(part_owners.items()):
+        if pid in cat:
+            errs.append(f"part conflict: '{pid}' is a part of {', '.join(sorted(owners))} and an app's id "
+                        f"— platform.state.yaml names both the same way")
+        elif len(owners) > 1:
+            errs.append(f"part conflict: '{pid}' is a part of {', '.join(sorted(owners))} "
+                        f"— platform.state.yaml could not tell them apart")
     return errs, provided
 
 
@@ -1318,8 +1412,9 @@ def resolve(cat, state, roots=None):
         enabled = set(roots)
     else:
         enabled = enabled_ids(state, cat)
+        parts = {p["id"] for a in cat.values() for p in app_parts(a)}   # named in the state as an app is (DGO-2542)
         for aid in (state.get("apps") or {}):
-            if aid not in cat:
+            if aid not in cat and aid not in parts:
                 diags.append(("info", f"{aid}: in state but not yet migrated to apps/ (legacy lane)"))
 
     provider = {}
@@ -1603,9 +1698,176 @@ def _hand_back(repo, euid):
     return n
 
 
+#: The shared network every service joins. `traefik-network` is its KEY in every compose file and, unless
+#: this office's .env says otherwise, its docker NAME as well.
+SHARED_NETWORK = "traefik-network"
+#: What docker accepts as a network's name…
+_NETWORK_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+#: …but for the three it keeps for itself.
+_NETWORK_RESERVED = ("bridge", "host", "none")
+_SHARED_OVERLAY = "shared-network.override.yml"
+#: A .env line that means to assign BBOX_SHARED_NETWORK, however it is spelled: after a byte-order mark,
+#: after spaces, after `export`, with spaces before the `=`.
+_SHARED_NAME_MEANT = re.compile("^" + chr(0xFEFF) + "?[ \t]*(?:export[ \t]+)?BBOX_SHARED_NETWORK[ \t]*=")
+
+
+def shared_network_name():
+    """The docker NAME this office's .env gives its shared network (`BBOX_SHARED_NETWORK`) — "" when it
+    gives none, or the default written out.
+
+    An office installed BESIDE another stack on the same engine must not join that stack's network:
+    both answer to the same short aliases (redis, n8n, portainer…) and would cross-wire by DNS with no
+    error anywhere. Measured on a client's server, 2026-10-05: a `traefik-network` holding 18 containers
+    of an older stack was already there. So such an office keeps the KEY `traefik-network` in every file
+    and gives the network another NAME.
+
+    THE NAME ITSELF, OR NOTHING. The value is taken as written and refused — the render stops — unless it
+    is a name docker takes: no reference (`${…}`: compose reads .env in its own order and would resolve one
+    differently from this reader, and a name two readers disagree on puts half the office on each
+    network), no comment after it, no space inside quotes, none of docker's own three. A refusal and not
+    a fallback: falling back means joining the very network the office was told to avoid.
+    """
+    # A line that MEANS to name it and is not one this reader takes: `export KEY=…`, a space before the
+    # key or around the `=`, a byte-order mark before the first line. Compose's own reader takes some of
+    # those, so every other key of such a file works — and this one would read as "no name" and bring
+    # the office up on `traefik-network`. Said, not skipped.
+    lines = ENVFILE.read_text(encoding="utf-8", errors="replace").split("\n") if ENVFILE.is_file() else []
+    for ln in lines:
+        ln = ln[:-1] if ln.endswith("\r") else ln
+        if "BBOX_SHARED_NETWORK" in ln:
+            if _SHARED_NAME_MEANT.match(ln) and (_env_assign(ln) or ("",))[0] != "BBOX_SHARED_NETWORK":
+                sys.exit(f"FATAL .env: the line {ln!r} is not read as an assignment — write "
+                         f"`BBOX_SHARED_NETWORK=<name>` from the first column, with no `export` and no "
+                         f"space around the `=`")
+    raw = _envfile_assignments().get("BBOX_SHARED_NETWORK") or ""
+    if not raw or raw == SHARED_NETWORK:
+        return ""
+    if not _NETWORK_NAME.match(raw) or raw in _NETWORK_RESERVED:
+        sys.exit(f"FATAL .env: BBOX_SHARED_NETWORK={raw!r} is not a docker network name written on its own "
+                 f"(letters, digits, `_`, `.`, `-`, a letter or a digit first; no reference, no comment "
+                 f"after it, and not bridge, host or none)")
+    return raw
+
+
+def shared_network_overlay(name, services) -> str:
+    """`.generated/shared-network.override.yml` for an office whose shared network is called `name`:
+    the network's NAME, and for every compiled service the label that tells the edge which of the
+    container's addresses to dial — "" for no name (no file, and a -f list byte-identical to before).
+
+    Pure: a name and service names in, YAML text out.
+
+    ONE top-level overlay, and no line in any app's file. Compose refuses an INCLUDED network whose
+    definition differs from another included file's («networks.traefik-network conflicts with imported
+    resource», measured on Compose 2.38.2, 2026-11-24), so a `name:` written into the app files must be
+    in every one of them — and one file without it, a client's own app among them, would then stop `dc`
+    on every office. A top-level file merged over uniform includes is accepted by that Compose and by
+    5.3.1 alike.
+
+    THE LABEL, FOR EVERY SERVICE. Eighteen services say `traefik.docker.network=traefik-network` in
+    their own files, and a client's app may; on this office that names a network the container is not
+    on, and the edge then takes whichever address it meets first (the 504s of DGO-1592). The overlay is
+    merged after the apps' files, so its label wins for every service, whatever the file says. The edge's
+    own default stays `traefik-network`: nothing of this office consults it any more, and a container of
+    the OTHER stack — which this office's edge may be serving — is dialed on the network it really is on.
+
+    AND THE NAME, IN EVERY CONTAINER. Code inside a container that starts one of its own (a backup's
+    helper, the follow runner, a site) or reads the engine (the computers door) must use the same name.
+    Each service is handed `BBOX_SHARED_NETWORK` here, so no app's compose file gains a line — an office
+    that names nothing gets no such variable, and no container of it changes.
+
+    The name is written here, not a `${…}` for compose to resolve: this file is the one place the
+    office's network is named, and what was validated is what runs.
+    """
+    if not name:
+        return ""
+    out = ["# GENERATED by platform/manager/reconcile.py — DO NOT EDIT.",
+           "# This office's .env names its shared network (BBOX_SHARED_NETWORK): it lives beside another",
+           "# stack on this engine, whose own `traefik-network` it must not join.",
+           "networks:",
+           f"  {SHARED_NETWORK}:",
+           "    external: true",
+           f'    name: "{name}"']
+    if services:
+        out.append("services:")
+        for svc in sorted(services):
+            out.append(f"  {svc}:")
+            out.append("    labels:")
+            out.append(f'      traefik.docker.network: "{name}"')
+            out.append("    environment:")
+            out.append(f'      BBOX_SHARED_NETWORK: "{name}"')
+    return "\n".join(out) + "\n"
+
+
+def render_shared_network():
+    """Write the shared network's overlay for an office that names one; remove it when it names none.
+    The render's own call: what it cannot read stops the render, as render_logging's does."""
+    name = shared_network_name()
+    # the compiled set is read only where there is a name to give it: every other office renders as before
+    text = shared_network_overlay(name, _compiled_services() if name else ())
+    if text:
+        write(GEN / _SHARED_OVERLAY, text)
+        return True
+    (GEN / _SHARED_OVERLAY).unlink(missing_ok=True)
+    return False
+
+
+def _shared_network_listed():
+    """What compose is handed for the shared network, decided NOW: None for an office that names none,
+    else the overlay's path — WRITTEN HERE, from .env's name and the services compiled at this moment.
+
+    Written at every call, like the CPU plan's effective file, because compose reads .env and the apps'
+    files live while an overlay written only at render is a photograph: a .env edited with no render
+    after it, a `bbox rollback` to a generation from before the name, an app whose service was removed
+    by a pull (the overlay would name a service that is not there, and compose then refuses the WHOLE
+    project) or added (no label: the edge takes whichever of its addresses it meets first). Unchanged
+    bytes are not rewritten.
+
+    IT FAILS CLOSED. Where the name cannot be given — the value is no name, or the compiled set cannot
+    be read — the answer is a path that does not exist, named for the reason, and compose stops on it.
+    Never an exit and never "no overlay": scripts/lib.sh compose_args reads this verb's stdout alone, so
+    an exit here is a compose with no -f at all (zero services, exit 0), and no overlay is the office
+    brought up on `traefik-network`, the other stack's, with every container healthy and nothing said.
+    The reason is also said on stderr, for whoever runs the verb by hand."""
+    try:
+        name = shared_network_name()
+    except SystemExit as stop:
+        print(stop, file=sys.stderr)
+        return GEN / "REFUSED-BBOX_SHARED_NETWORK-in-env-is-no-docker-network-name.yml"
+    out = GEN / _SHARED_OVERLAY
+    if not name:
+        # an overlay an earlier name left is not this office's any more: scripts/lib.sh reads the name from
+        # it. One that cannot be removed is left (it is not listed, so compose does not read it).
+        try:
+            out.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None
+    try:
+        services = _compiled_services()
+    except Exception:                              # whatever it is: without the set there is no overlay to hand
+        print(f"FATAL .env names the shared network {name!r} (BBOX_SHARED_NETWORK) but the compiled services "
+              f"cannot be read — run: python3 platform/manager/reconcile.py render", file=sys.stderr)
+        return GEN / "REFUSED-shared-network-services-cannot-be-read-run-reconcile-render.yml"
+    try:
+        write(out, shared_network_overlay(name, services))   # unchanged bytes: only read, never written
+    except OSError:
+        # .generated/ belongs to another user (a render as root, this verb as the office's user) and the
+        # overlay on disk says something else: what it says is not what this office is told now
+        print(f"FATAL .env names the shared network {name!r} (BBOX_SHARED_NETWORK) but .generated/{_SHARED_OVERLAY} "
+              f"cannot be written — render again as the user that owns .generated/", file=sys.stderr)
+        return GEN / "REFUSED-shared-network-overlay-cannot-be-written-render-again.yml"
+    return out
+
+
 def compose_files():
     """Canonical -f order for every consumer (bbox, G1 gate, CI). Overlays come last."""
     files = [(GEN / "compose.yml").relative_to(REPO).as_posix()]
+    # The shared network's name, for an office that is told one (_shared_network_listed). Right after the
+    # compiled file: it is merged over every app's own file, and no generated overlay sets what it sets.
+    # Present only on such an office: every other keeps a byte-identical -f list.
+    shared = _shared_network_listed()
+    if shared is not None:
+        files.append(shared.relative_to(REPO).as_posix())
     if (GEN / "routing.override.yml").exists():
         files.append((GEN / "routing.override.yml").relative_to(REPO).as_posix())
     # The reverse plane's network aliases: one `<alias>.<office>` per remote app on the link proxy's
@@ -1613,6 +1875,10 @@ def compose_files():
     # a byte-identical -f list.
     if (GEN / "remote.override.yml").exists():
         files.append((GEN / "remote.override.yml").relative_to(REPO).as_posix())
+    # The names a part this office does not run leaves to another app (parts_overlay, DGO-2542): network
+    # aliases only, like the reverse plane's above. Present only where such a part is off.
+    if (GEN / PARTS_OVERLAY_NAME).exists():
+        files.append((GEN / PARTS_OVERLAY_NAME).relative_to(REPO).as_posix())
     # Credential-broker cutovers LAST: this overlay blanks env vars the app's own compose sets, and
     # compose merges later files over earlier ones, so its position is load-bearing rather than
     # cosmetic. Emitted only when some app declares `broker` — an estate with none renders no file
@@ -2001,7 +2267,7 @@ def compose_services(app, mounting=None):
             if any(mounting in str(v) for v in ((svc or {}).get("volumes") or []))]
 
 
-def lane_services(cat, order, exclude=()):
+def lane_services(cat, order, exclude=(), off=()):
     """Compose services for a resolved closure, in dependency order, minus an explicit trim.
 
     This exists so a CI lane stops hand-maintaining `SERVICES:`. A hand-written list is a SECOND
@@ -2017,19 +2283,319 @@ def lane_services(cat, order, exclude=()):
     quietly running something the author believed it had excluded. This is not fatal — a stale
     entry is harmless in itself, and failing the build over one would make removing a service a
     two-repo dance — but it must not be silent.
+
+    `off`: the services of the parts this office does not run (parts_off_services, DGO-2542) — left out
+    without a word, since the office's own state said so; they are still services that exist.
     """
     drop, out = set(exclude), []
     known = set()
     for aid in order:
         for s in compose_services(cat[aid]):
             known.add(s)
-            if s not in drop and s not in out:
+            if s not in drop and s not in off and s not in out:
                 out.append(s)
     stale = sorted(drop - known)
     if stale:
         print(f"warning: --exclude names {len(stale)} service(s) that do not exist: "
               f"{', '.join(stale)}", file=sys.stderr)
     return out
+
+
+# ── an app's PARTS (DGO-2542): what a new office does not run, and a running office keeps ─────────────────
+# The owner's decision C (DGO-2520, context/private/notes/dgo-2520-decisions.md): a NEW office runs one n8n worker,
+# not two; n8n on the platform's sql, not on a Postgres of its own; supabase without its Studio; no speech
+# engine until Meet is on. An office that runs them keeps them. The platform's unit of «runs or not» is the
+# app, and the state is the one thing that decides (G22), so each is a PART of its app: a named set of the
+# app's OWN compose services, written in the state the way an app is (`n8n-worker-2: { enabled: false }`)
+# and decided in this order:
+#   1. on, when an app the plan runs uses a capability the part `serves` (Meet's speech brings apitools-asr);
+#   2. on, when a store of the part holds data: its folder has an entry, or cannot be listed (a database's
+#      folder is its server's own), or the app's data-move wait file names a service of the part (the store
+#      still runs from its old volume) — n8n's own Postgres runs while data/n8n/db holds n8n's database,
+#      whatever the state says, so no line and no `bbox apps disable` points n8n at an empty one;
+#   3. off, when the office chose it off — a line with `state:` or `by:`, what `bbox apps disable` writes;
+#   4. on, when the office's previous compile ran it by its own line: the app compiled there (resolved.json's
+#      `migrated`), the part neither in parts.off nor in parts.served. A running office keeps what it runs
+#      against the product default's `{ enabled: false }`, which reaches it when its state is made again from
+#      that file (dgo-extend's converge does so on every run of an office whose state git does not track);
+#   5. else as the state names it;
+#   6. on, when the state does not name it — an office from before the part keeps what it ran.
+# The product's state files name every part off, so a new office starts without them. A part is not an app: no
+# folder, no manifest, no data and no hooks of its own. Its services stay in the app's compose file, where every
+# gate keeps judging them; an app with a part off is compiled from a COPY of that file without the part's
+# services (cut_services, written under .generated/parts/), and an app with every part on is included as it
+# always was — so a running office's compiled files stay byte-identical. `bbox apps enable <part>` takes one
+# back. The Go twin (packaging/dgo/internal/compiler/parts.go) says all of this in the same words.
+#: under GEN, named here and joined at each use (GEN is a test's to move): the copies of the apps compiled without a
+#: part, the names an off part leaves to another app, the parts this office does not run, one id a line — what a
+#: shell asks (scripts/lib.sh and scripts/n8n_db.py: where n8n's database is) — and the parts it runs only because
+#: an app it runs uses what they serve (rule 1), which its next compile does not keep by rule 4
+PARTS_DIR_NAME, PARTS_OVERLAY_NAME, PARTS_OFF_NAME = "parts", "parts.override.yml", "parts.off"
+PARTS_SERVED_NAME = "parts.served"
+_SERVICE_HEAD = re.compile(r"^  ([A-Za-z0-9._-]+):[ \t]*(#.*)?$")
+_SERVICES_KEY = re.compile(r"^services:[ \t]*(#.*)?$")
+_TOP_KEY = re.compile(r"^[^ \t#]")
+
+
+def app_parts(a):
+    """The parts an app declares, each a dict with a text `id` — anything else in the list is validate()'s to say."""
+    parts = a.get("parts")
+    return [p for p in parts if isinstance(p, dict) and isinstance(p.get("id"), str)] \
+        if isinstance(parts, list) else []
+
+
+def part_services(p):
+    """The compose services a part names (its text entries)."""
+    svcs = p.get("services")
+    return [s for s in svcs if isinstance(s, str)] if isinstance(svcs, list) else []
+
+
+def part_stores(p):
+    """The stores a part names (its text entries): folders under the checkout, `data/<app>/<store>`."""
+    stores = p.get("stores")
+    return [s for s in stores if isinstance(s, str)] if isinstance(stores, list) else []
+
+
+def previous_compile():
+    """(apps, off, served): what the office's previous compile left in GEN, read before this one writes there — the
+    apps it compiled with a compose file (resolved.json's `migrated`; None when there is no previous compile, or it
+    cannot be read), the parts it did not run (parts.off) and those it ran only for what they serve (parts.served)."""
+    try:
+        doc = json.loads((GEN / "resolved.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = None
+    mig = doc.get("migrated") if isinstance(doc, dict) else None
+    apps = {a for a in mig if isinstance(a, str)} if isinstance(mig, list) else None
+
+    def ids(name):
+        try:
+            return set((GEN / name).read_text(encoding="utf-8").split())
+        except (OSError, ValueError):
+            return set()
+    return apps, ids(PARTS_OFF_NAME), ids(PARTS_SERVED_NAME)
+
+
+def store_holds_data(rel):
+    """Whether a store — a folder under the checkout — holds data: it has an entry, or it is there and cannot be listed.
+    A database's folder is its server's own (mode 700, owned by the container's user), which a new, empty one is not;
+    a folder that cannot be read for any other reason (an I/O error) is counted as holding data too: the part it
+    keeps on is the safe side."""
+    try:
+        with os.scandir(REPO / rel) as entries:
+            return next(entries, None) is not None
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+
+
+def waits_on_volume(aid, services):
+    """Whether the app's data-move wait file (platform/manager/datahome.py: data/.moves/wait/<app>.yml, a compose
+    overlay) names one of these services — a store of theirs still runs from its old volume, not from its folder. A
+    file that is there and cannot be read counts as naming them."""
+    try:
+        text = (REPO / "data" / ".moves" / "wait" / f"{aid}.yml").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        return True
+    names, in_services = set(), False
+    for line in text.split("\n"):
+        bare = line[:-1] if line.endswith("\r") else line
+        if _TOP_KEY.match(bare):
+            in_services = bool(_SERVICES_KEY.match(bare))
+        elif in_services:
+            m = _SERVICE_HEAD.match(bare)
+            if m:
+                names.add(m.group(1))
+    return bool(names & set(services))
+
+
+def running_parts(cat, state, order):
+    """(running, off, served): the parts of the apps in `order` that this office runs, those it does not, and those of
+    the running ones it runs only because an app the plan runs uses what they serve — in the order of `order` and of
+    each app's `parts`, by the rules in the block above."""
+    named = state.get("apps") or {}
+    used = {u.get("capability") for aid in order for u in uses_of(cat[aid])
+            if u.get("strength", "requires") != "conflicts" and isinstance(u.get("capability"), str)}
+    ran_apps, ran_off, ran_served = previous_compile()
+    running, off, served = [], [], []
+    for aid in order:
+        for p in app_parts(cat[aid]):
+            pid = p["id"]
+            serves = {s for s in (p.get("serves") or []) if isinstance(s, str)}
+            stores = part_stores(p)
+            holds = bool(stores) and (any(store_holds_data(s) for s in stores)
+                                      or waits_on_volume(aid, part_services(p)))
+            entry = named.get(pid) if pid in named else None
+            chosen = pid in named and isinstance(entry, dict) and ("state" in entry or "by" in entry)
+            said = disposition(entry) == "enabled" if pid in named else True
+            ran = (ran_apps is not None and aid in ran_apps and pid not in ran_off and pid not in ran_served)
+            own = said if (chosen or not ran) else True
+            if own or holds:
+                running.append(pid)
+            elif serves & used:
+                running.append(pid)
+                served.append(pid)
+            else:
+                off.append(pid)
+    return running, off, served
+
+
+def parts_off_services(cat, order, off):
+    """{app id: [service, …]}: of each app in `order`, the services of its parts that are off."""
+    off = set(off)
+    out = {}
+    for aid in order:
+        drop = [s for p in app_parts(cat[aid]) if p["id"] in off for s in part_services(p)]
+        if drop:
+            out[aid] = drop
+    return out
+
+
+def cut_services(text, drop):
+    """(text, cut): a compose file's TEXT without the blocks of the services named in `drop`, and the names it cut.
+
+    A cut, not a YAML round trip: what is kept keeps every byte, comments too, and the Go twin cuts the same
+    bytes. A service's block is its header — two spaces, the name, a colon, and nothing after it but a comment —
+    and every line after it up to the next such header or the next top-level key; a comment or a blank line
+    belongs to the block it stands in. A service written any other way is not cut, and the caller refuses."""
+    ends = text.endswith("\n")
+    lines = text.split("\n")
+    if ends:
+        lines = lines[:-1]
+    kept, cut, in_services, skipping = [], [], False, False
+    for line in lines:
+        bare = line[:-1] if line.endswith("\r") else line
+        if _TOP_KEY.match(bare):
+            in_services, skipping = bool(_SERVICES_KEY.match(bare)), False
+        elif in_services:
+            m = _SERVICE_HEAD.match(bare)
+            if m:
+                skipping = m.group(1) in drop
+                if skipping:
+                    cut.append(m.group(1))
+        if not skipping:
+            kept.append(line)
+    return "\n".join(kept) + ("\n" if ends and kept else ""), cut
+
+
+def _service_refs(svc):
+    """The services one compose service needs to exist: its depends_on, and `network_mode: service:<x>`."""
+    if not isinstance(svc, dict):
+        return []
+    deps = svc.get("depends_on") or []
+    names = [d for d in deps if isinstance(d, str)] if isinstance(deps, (list, dict)) else []
+    mode = svc.get("network_mode")
+    if isinstance(mode, str) and mode.startswith("service:"):
+        names.append(mode[len("service:"):])
+    return names
+
+
+def parts_compose(app, drop):
+    """(text, errors): an app's compose file without the services in `drop` — checked: every one of them cut,
+    and nothing kept that needs one of them."""
+    aid, rel = app["id"], (app["_dir"] / app["compose"]).relative_to(REPO).as_posix()
+    text, cut = cut_services((app["_dir"] / app["compose"]).read_text(encoding="utf-8"), set(drop))
+    errs = []
+    missed = [s for s in drop if s not in cut]
+    if missed:
+        errs.append(f"{aid}: a part's service is not a block of its own in {rel} (`  <name>:` on a line of its "
+                    f"own under services:) — cannot leave out: {', '.join(missed)}")
+    try:
+        doc = yaml.safe_load(text) or {}
+    except yaml.YAMLError as e:
+        return text, errs + [f"{aid}: {rel} without {', '.join(drop)} is not YAML: {e}"]
+    svcs = doc.get("services") if isinstance(doc, dict) else None
+    # every service not named is still there: a block written another way after a cut one went with it
+    lost = [s for s in compose_services(app) if s not in drop and not (isinstance(svcs, dict) and s in svcs)]
+    if lost:
+        errs.append(f"{aid}: leaving out {', '.join(drop)} would take {', '.join(lost)} with it — write each service "
+                    f"of {rel} as a block of its own (`  <name>:` on a line of its own)")
+    for name, svc in (svcs.items() if isinstance(svcs, dict) else []):
+        for need in _service_refs(svc):
+            if need in drop:
+                errs.append(f"{aid}: {name} needs {need}, which a part this office does not run — "
+                            f"switch the part on, or let {name} do without it")
+    return text, errs
+
+
+def without_off_parts(cat, offmap):
+    """The catalog a render reads: an app with a part off loses the routes of that part's services, so no
+    router, tile or sign-in names a container this office does not run (supabase's Studio), and carries the
+    services it does not run as `_parts_off`, so no overlay gives one of them a volume or a variable (INDOX's
+    demo documents are mounted into `n8n:n8n-worker-2`): a service an overlay names and no compose file
+    defines stops the whole project ("has neither an image nor a build context")."""
+    if not offmap:
+        return cat
+    view = dict(cat)
+    for aid, drop in offmap.items():
+        routes = cat[aid].get("routing")
+        view[aid] = {**cat[aid], "_parts_off": list(drop)}
+        if isinstance(routes, list):
+            view[aid]["routing"] = [r for r in routes if not (isinstance(r, dict) and r.get("service") in drop)]
+    return view
+
+
+def _endpoint_host(endpoint):
+    """`postgres://supabase-db:5432` → `supabase-db` (any scheme); "" when it names no host."""
+    m = re.match(r"^[a-z][a-z0-9+.-]*://([a-z0-9][a-z0-9.-]*)", str(endpoint or "").strip().lower())
+    return m.group(1) if m else ""
+
+
+def parts_overlay(cat, order, off):
+    """(text, errors): the names an off part leaves to another app — its `when_off.alias`.
+
+    n8n's own Postgres is a part; where it is off, n8n's database is on the office's sql provider, and the name
+    `n8n-postgres` is answered there: n8n itself, its workflows' Postgres credentials, INDOX's pipeline and
+    apitools all reach n8n's database by that name, and keep reaching it. One overlay, written only when such a
+    part is off, so every other office keeps a byte-identical -f list."""
+    off = set(off)
+    svcs, errs = {}, []
+    for aid in order:
+        for p in app_parts(cat[aid]):
+            alias = (p.get("when_off") or {}).get("alias") if isinstance(p.get("when_off"), dict) else None
+            if p["id"] not in off or not isinstance(alias, dict):
+                continue
+            host, cap = alias.get("host"), alias.get("capability")
+            provs = [x for x in order for c in (cat[x].get("capabilities") or [])
+                     if isinstance(c, dict) and c.get("name") == cap]
+            if len(provs) != 1:
+                errs.append(f"{aid}: part {p['id']} is off and its name {host!r} goes to the provider of "
+                            f"'{cap}' — this office runs {len(provs)} ({', '.join(provs) or 'none'})")
+                continue
+            prov = cat[provs[0]]
+            endpoint = next((c.get("endpoint") for c in prov.get("capabilities") or []
+                             if isinstance(c, dict) and c.get("name") == cap), "")
+            want = _endpoint_host(endpoint)
+            doc = {}
+            if prov.get("compose"):
+                doc = yaml.safe_load((prov["_dir"] / prov["compose"]).read_text(encoding="utf-8")) or {}
+            found = None
+            for name, svc in sorted(((doc.get("services") or {}) if isinstance(doc, dict) else {}).items()):
+                svc = svc if isinstance(svc, dict) else {}
+                net = (svc.get("networks") or {}) if isinstance(svc.get("networks"), dict) else {}
+                shared = net.get("traefik-network") if isinstance(net.get("traefik-network"), dict) else {}
+                aliases = shared.get("aliases")
+                have = [x for x in aliases if isinstance(x, str)] if isinstance(aliases, list) else []
+                if want and (name == want or svc.get("hostname") == want or want in have):
+                    found = (name, have)
+                    break
+            if found is None:
+                errs.append(f"{aid}: part {p['id']} is off and its name {host!r} goes to {provs[0]}, whose "
+                            f"compose has no service answering '{want or endpoint}' on traefik-network")
+                continue
+            name, have = found
+            names = svcs.setdefault(name, set(have))
+            names.add(host)
+    if errs or not svcs:
+        return "", errs
+    body = yaml.safe_dump({"services": {n: {"networks": {"traefik-network": {"aliases": sorted(a)}}}
+                                        for n, a in svcs.items()}},
+                          sort_keys=True, allow_unicode=True, default_flow_style=False)
+    return ("# GENERATED by platform/manager/reconcile.py — DO NOT EDIT.\n"
+            "# The names a part this office does not run leaves to another app (app.json parts[].when_off.alias,\n"
+            "# DGO-2542): n8n's own Postgres is off, so the office's sql provider answers its name.\n" + body), []
 
 
 # ── routing -> traefik/homepage labels ────────────────────────────────────────
@@ -2353,6 +2919,32 @@ def former_domains():
             continue
         out.append(d)
     return out
+
+
+_HOST_KEY = re.compile(r"^[A-Z0-9_]+_BASE_URL$")
+
+
+def former_kept_hosts(former):
+    """The hosts this office still DECLARES under a former name (DGO-2013): each `*_BASE_URL` key — the name an app's
+    router is rendered from (base_url_env) — whose value is a host there. That router still serves it at the old
+    name, because the new name's certificate could not be issued yet (Let's Encrypt's 50 a week per registered
+    domain, spent on vps1 on 2026-11-21) or on purpose, so the https fallback must leave it alone: an app's router
+    may sit at priority 1, below the fallback's 2, and on vps1 drive's UI did — its old host was sent on to a name
+    with no certificate. Only `*_BASE_URL`: a `*_URL` or `*_HOST` naming an old host routes nothing by itself, and
+    keeping it out of the fallback would turn that host's 308 into a 404 (the second reader). Sorted, lower case,
+    each once."""
+    if not former or not ENVFILE.is_file():
+        return []
+    out = set()
+    for ln in ENVFILE.read_text(encoding="utf-8", errors="replace").split("\n"):
+        kv = _env_assign(ln[:-1] if ln.endswith("\r") else ln)
+        if not kv or not _HOST_KEY.match(kv[0]):
+            continue
+        host = re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://", "", (_envfile_value(kv[0]) or "").strip())
+        host = host.split("/", 1)[0].split(":", 1)[0].strip().lower().rstrip(".")
+        if _DOMAIN_NAME.match(host) and any(host == d or host.endswith("." + d) for d in former):
+            out.add(host)
+    return sorted(out)
 
 
 def sso_middleware(admins=False):
@@ -2860,6 +3452,8 @@ def render_routing(cat, order):
             base_id, _, svc_name = base.partition(":")
             if base_id not in cat or base_id not in enabled:
                 continue                       # not installed, or installed and switched off
+            if svc_name and svc_name in (cat[base_id].get("_parts_off") or ()):
+                continue                       # a service of a part this office does not run (DGO-2542)
             tgt = svc_name or (cat[base_id].get("routing") or [{}])[0].get("service") or base_id
             svcs.setdefault(tgt, {}).setdefault("volumes", []).extend(vols)
 
@@ -2895,7 +3489,7 @@ def render_routing(cat, order):
 
     # ── the CATALOGUE plane: declared engine profiles ─────────────────────────────────────────────
     # `engine.profiles` in app.json is where an identity on a private engine is DECLARED (see
-    # ai/context/app-engine-pattern.md §5). The app's own bootstrap reconciler is what creates the
+    # context/dgo/app-engine-pattern.md §5). The app's own bootstrap reconciler is what creates the
     # profile and its vault instance, so all the compiler has to do is hand the app the declaration —
     # as JSON on an env var named after the app.
     #
@@ -2978,7 +3572,8 @@ def write_plan(cat, state, order, diags):
         "apps": len(order),
         "start_order": list(order),
         "bindings": bindings,
-        "services": lane_services(cat, order),
+        "services": lane_services(cat, order, off=[s for d in parts_off_services(
+            cat, order, running_parts(cat, state, order)[1]).values() for s in d]),   # the compile just written: rule 4 reads it
         "pulled_in": [m.split(":")[0] for lvl, m in diags
                       if lvl == "info" and "pulled in as provider" in m],
         "notes": [m for lvl, m in diags if lvl == "info"],
@@ -3088,13 +3683,58 @@ def render(cat, order, state):
     # expressions that compose resolves against .env, so the slug has to be correct in .env by
     # the time compose reads it — and this is the last code that runs before that.
     sync_identity()
+    # A shared network's name that is no name stops the render HERE, before a generation is spent on it
+    # and before half the office's files are rewritten around the one that cannot be (DGO-2368).
+    shared_network_name()
+    # The parts this office does not run (DGO-2542), planned before anything is written — the previous compile it
+    # reads (rule 4) is still in GEN — and a part that cannot be left out stops the render here, as a refused
+    # serve plan does.
+    _, off, served = running_parts(cat, state, order)
+    offmap = parts_off_services(cat, order, off)
+    cuts, perrs = {}, []
+    for aid, drop in offmap.items():
+        if cat[aid].get("compose"):
+            cuts[aid], errs = parts_compose(cat[aid], drop)
+            perrs += errs
+    overlay, oerrs = parts_overlay(cat, order, off)
+    if perrs or oerrs:
+        sys.exit("PARTS REFUSED:\n" + "\n".join(f"  - {e}" for e in perrs + oerrs))
+    cat = without_off_parts(cat, offmap)
     archive_generation()
+    parts_dir, parts_overlay_file, parts_off_file = GEN / PARTS_DIR_NAME, GEN / PARTS_OVERLAY_NAME, GEN / PARTS_OFF_NAME
+    parts_served_file = GEN / PARTS_SERVED_NAME
     includes, migrated = [], []
     for aid in order:
         a = cat[aid]
         if a.get("compose"):
             rel = (a["_dir"] / a["compose"]).relative_to(REPO).as_posix()
+            if aid in cuts:
+                # the app without its off parts: a copy whose relative paths resolve from the app's own folder
+                rel = (f"path: {(parts_dir / (aid + '.yml')).relative_to(REPO).as_posix()}\n"
+                       f"  project_directory: {a['_dir'].relative_to(REPO).as_posix()}")
             includes.append(rel); migrated.append(aid)
+    for aid, text in cuts.items():
+        parts_dir.mkdir(exist_ok=True)
+        src = (cat[aid]["_dir"] / cat[aid]["compose"]).relative_to(REPO).as_posix()
+        mine = [p["id"] for p in app_parts(cat[aid]) if p["id"] in off]
+        write(parts_dir / f"{aid}.yml", f"# GENERATED by platform/manager/reconcile.py — DO NOT EDIT: {src} "
+                                        f"without the parts this office does not run ({', '.join(mine)}).\n" + text)
+    if parts_dir.is_dir():
+        for stale in sorted(parts_dir.glob("*.yml")):
+            if stale.stem not in cuts:
+                stale.unlink()
+    if overlay:
+        write(parts_overlay_file, overlay)
+    elif parts_overlay_file.exists():
+        parts_overlay_file.unlink()
+    if off:
+        write(parts_off_file, "".join(f"{p}\n" for p in off))
+    elif parts_off_file.exists():
+        parts_off_file.unlink()
+    if served:
+        write(parts_served_file, "".join(f"{p}\n" for p in served))
+    elif parts_served_file.exists():
+        parts_served_file.unlink()
 
     # include paths resolve against the PROJECT DIRECTORY (always the repo root: reconcile
     # invokes compose with --project-directory <repo>), so they stay repo-root-relative.
@@ -3144,6 +3784,9 @@ def render(cat, order, state):
     # alone, which would read as "declares no logging" for every routed service) and filters its
     # answer by the compiled service set, so the file it writes names only what compose will accept.
     render_logging()
+    # The shared network's own name, for an office beside another stack (DGO-2368). After the overlays
+    # above are written: like the log's overlay it names every compiled service, and may name only those.
+    render_shared_network()
     render_glitchtip(cat, order)
     served, serrs = serve.plan(state, cat)
     if serrs:
@@ -3162,6 +3805,7 @@ def render(cat, order, state):
     render_serve(cat, served, framed_hosts(cat, order), lan=lan_name(order))
     render_published(published)        # its own file, so the remote routes above keep their bytes
     render_https_redirect(cat, order)
+    render_wildcard_cert()
     render_registries(cat, order, served, state)
     # who may read an agent's action token from the vault (DGO-1152): connections mounts registry/ read-only
     write(GEN / "registry" / "agent-token-readers.json",
@@ -3243,11 +3887,13 @@ def render_https_redirect(cat, order):
         http`), never cleartext; the ACME challenge is excluded there too. The move happens on `websecure`. Moving
         on port 80 sent hosts an app still serves at the old name (vps1's n8n, meet, auth: the second reader
         of 0d64d3b23, measured 2026-11-20) to a name nothing serves.
-      * on `websecure`, priority 2: below every router an app writes for a host (traefik's default priority
-        is the rule's length; the priority-1 fallbacks — the console's apex and floor, drive's and esign's UI —
-        name current hosts only), so a machine door an app keeps serving at its old name (the link door, for
-        the offices that have not taken the new herd file yet — a 308 on a websocket is a dropped link) wins
-        over the redirect. A host under a former name that no certificate was ever ordered for gets traefik's
+      * on `websecure`, priority 2, and never on a host the office still declares at its old name
+        (former_kept_hosts: a `*_BASE_URL` key naming it) — that host is its app's router's,
+        whatever its priority: drive's UI router sits at 1, below this one, and on vps1 (2026-11-21) its old
+        host was sent on to a name whose certificate Let's Encrypt had not issued. Priority 2 still puts the
+        fallback below every router an app writes for a host by default (traefik's default is the rule's
+        length), so a machine door served at its old name (the link door — a 308 on a websocket is a dropped
+        link) wins over the redirect. A host under a former name that no certificate was ever ordered for gets traefik's
         default certificate on https, and so does its port-80 upgrade (links out name hosts that were served, so
         theirs are stored). `tls: {}` and no
         resolver: a HostRegexp names no domain to order, and the old names' certificates are the ones already
@@ -3307,6 +3953,9 @@ def render_https_redirect(cat, order):
         ]
     if former:
         names = "|".join(re.escape(d) for d in former)
+        # a host still declared at its old name is its own router's, whatever that router's priority
+        kept = former_kept_hosts(former)
+        keep = (" && !(" + " || ".join(f"Host(`{h}`)" for h in kept) + ")") if kept else ""
         head += [
             "    dgo-former-http:",
             f"      rule: HostRegexp(`^(?:.+\\.)?(?:{names})$`) && PathPrefix(`/`) && !PathPrefix(`/.well-known/acme-challenge/`)",
@@ -3317,7 +3966,7 @@ def render_https_redirect(cat, order):
             "      - port80-https",
             "      service: dgo-port80",
             "    dgo-former:",
-            f"      rule: HostRegexp(`^(?:.+\\.)?(?:{names})$`)",
+            f"      rule: HostRegexp(`^(?:.+\\.)?(?:{names})$`){keep}",
             "      entryPoints:",
             "      - websecure",
             "      priority: 2",
@@ -3337,6 +3986,57 @@ def render_https_redirect(cat, order):
         ]
     write(dest, "\n".join(head) + "\n")        # left alone when it says the same: traefik watches it (DGO-628)
     return 1 if redirect else 0
+
+
+WILDCARD_ENV = "TRAEFIK_WILDCARD_ENDPOINT"
+
+
+def render_wildcard_cert():
+    """Write, or remove, the ONE router that orders this office's wildcard certificate (DGO-2614).
+
+    WHAT WAS WRONG. Every app router names `myresolver`, which orders a certificate for THAT app's address over
+    HTTP-01: Let's Encrypt has to reach port 80 from abroad, and each order draws on the 50-a-week bucket that every
+    office under digital-office.co.il shares (DGO-2013). On Exampleu, closed to abroad by the security app's posture
+    (EXU-51), no order could pass: every app added after 11-23 (azaria-group, meet-zoom, apitools, data-management)
+    served traefik's self-signed default (measured 2026-11-26: «Timeout during connect (likely firewall problem)»),
+    and the 33 stored certificates would fail the same way at their renewal.
+
+    WHAT THIS DOES. Where the office declares the DNS-01 endpoint (`TRAEFIK_WILDCARD_ENDPOINT`, lego's httpreq), a
+    router on the edge's `wild` resolver orders `<domain>` + `*.<domain>` once. DNS-01 needs nothing to reach the
+    office. Once that certificate is stored, `myresolver` orders nothing for a name it covers: traefik checks the
+    store, wildcards included, before an order («No ACME certificate generation required», measured on traefik:v3.3,
+    2026-11-26), and SNI serves the wildcard. So a new app's address is served the moment it appears, with no order.
+    A name two levels down (`n8n.console.<domain>`) is not covered and keeps its own HTTP-01 order, as before.
+
+    The rule names a host under `.invalid`, which no request carries: the router exists for its `tls.domains`,
+    which traefik orders instead of the rule's hosts, and must never answer traffic. Only a server office gets it:
+    a `.localhost` office has no public name to certify. Written or removed on every render, so un-declaring the
+    endpoint leaves `myresolver` alone in charge again.
+    """
+    dest = REPO / "platform-base/traefik/config/zz-wildcard.yaml"
+    domain = (_envfile_value("DEPLOYMENT_DOMAIN") or "").strip().lower().rstrip(".")
+    if not (server_office() and (_envfile_value(WILDCARD_ENV) or "").strip() and domain):
+        dest.unlink(missing_ok=True)
+        return 0
+    write(dest, "\n".join([
+        "# GENERATED by platform/manager/reconcile.py — DO NOT EDIT. Gitignored; see gate G9.",
+        "#",
+        f"# ONE certificate for {domain} and every app under it, by DNS-01 (DGO-2614): nothing has to reach this",
+        "# office for it to be issued or renewed. The rule never matches a request; the router exists for tls.domains.",
+        "http:",
+        "  routers:",
+        "    dgo-wildcard-cert:",
+        "      rule: Host(`dgo-wildcard-cert.invalid`)",
+        "      entryPoints: [websecure]",
+        "      priority: 1",
+        "      service: noop@internal",
+        "      tls:",
+        "        certResolver: wild",
+        "        domains:",
+        f"          - main: \"{domain}\"",
+        f"            sans: [\"*.{domain}\"]",
+    ]) + "\n")
+    return 1
 
 
 def render_published(published):
@@ -3942,7 +4642,7 @@ def main():
         return 0
 
     # remote-get / remote-set: the `remote:` block for callers outside this process — the control
-    # plane (which is how dgo-extend's projection reaches the file) and `bbox dgo project`. The block
+    # plane (which is how dgo-extend's projection reaches the file) and `dgo link project`. The block
     # is JSON on stdout / stdin; a refused block exits 1 with one sentence per reason on stderr.
     # office-get / office-set: the `office:` block for callers outside this process — the control
     # plane's /api/office, which the install wizard writes through. JSON out / JSON in, like the
@@ -4240,7 +4940,18 @@ def main():
         if any(lvl == "error" for lvl, _ in diags):
             print("RESOLVE FAILED", file=sys.stderr)
             return 1
-        print(" ".join(lane_services(cat, order, csv(a.exclude))))
+        # the parts the office does not run are no lane's (DGO-2542): a lane brings up what the office compiles — so a
+        # part that comes on for what it serves is judged by the office's whole plan, where the app that uses it may be
+        # outside these roots. Asked only where a part of the closure serves anything; a whole plan that cannot be had
+        # leaves the closure's own.
+        whole = order
+        if csv(a.roots) and any(p.get("serves") for aid in order for p in app_parts(cat[aid])):
+            try:
+                whole = resolve(cat, state)[0]
+            except Exception:
+                whole = order
+        off = [s for d in parts_off_services(cat, order, running_parts(cat, state, whole)[1]).values() for s in d]
+        print(" ".join(lane_services(cat, order, csv(a.exclude), off)))
         return 0
 
     order, diags = resolve(cat, state)
@@ -4927,16 +5638,28 @@ def agent_token_readers(cat, order):
             cap = use.get("capability") if isinstance(use, dict) else use
             provs = [p for p in order
                      if any(isinstance(c, dict) and c.get("name") == cap for c in (cat[p].get("capabilities") or []))]
-            if len(provs) != 1 or provs[0] == aid or provs[0] not in holders:
+            # copies of ONE app (`app_instances:`, each manifest says `instance_of`) are not an ambiguity here: the
+            # reader asks the vault for one NAMED service's token, and the template app is the one authority naming
+            # its readers. Measured on the HP 2026-11-25 (DGO-2504): bina-claude-2 made `claude-agent` «ambiguous»
+            # and azaria-group's relay got no token for the office's Claude, which the template names it for.
+            bases = {cat[p].get("instance_of") or p for p in provs}
+            if len(bases) == 1 and len(provs) > 1:
+                provs = sorted(provs, key=lambda p: (bool(cat[p].get("instance_of")), p))
+            elif len(provs) != 1:
                 continue
-            # …and only where the PROVIDER names this app for this capability (`token_readers`): a consumer's `use`
-            # never grants itself the token (the second reader of the first draft)
-            named = [c.get("token_readers") for c in (cat[provs[0]].get("capabilities") or [])
-                     if isinstance(c, dict) and c.get("name") == cap]
-            if not any(isinstance(n, list) and aid in n for n in named):
+            if aid in provs:
                 continue
-            for agent in holders[provs[0]]:
-                readers.setdefault(agent, set()).update(s for s in compose_services(cat[aid]) if isinstance(s, str))
+            for prov in provs:
+                if prov not in holders:
+                    continue
+                # …and only where the PROVIDER names this app for this capability (`token_readers`): a consumer's
+                # `use` never grants itself the token (the second reader of the first draft)
+                named = [c.get("token_readers") for c in (cat[prov].get("capabilities") or [])
+                         if isinstance(c, dict) and c.get("name") == cap]
+                if not any(isinstance(n, list) and aid in n for n in named):
+                    continue
+                for agent in holders[prov]:
+                    readers.setdefault(agent, set()).update(s for s in compose_services(cat[aid]) if isinstance(s, str))
     return {agent: sorted(rs) for agent, rs in sorted(readers.items()) if rs}
 
 
@@ -5016,8 +5739,8 @@ def render_registries(cat, order, served=None, state=None):
                     # signed in on it and signs it in (render_serve): the shell asks before framing
                     # a host that cannot show its own sign-in, exactly as for a linked office's app.
                     ext.update(serve.OWN_HOST)
-                if m.get("tab") is True:
-                    ext["tab"] = True
+                if m.get("tab") is True or m.get("tab") == "center":
+                    ext["tab"] = m["tab"]
                 handoffs = handoffs_address(aid, cat[aid], r)
                 if handoffs:
                     ext["handoffs"] = handoffs
@@ -5040,9 +5763,10 @@ def render_registries(cat, order, served=None, state=None):
                 e["service"] = m["service"]
             # `tab: true` = the app asks for a place in the console's bar on a phone. The app declares it,
             # as it declares its name and icon: the console's layer-2 code naming four layer-3 apps
-            # (app.js buildBottomNav) was a base app reaching above itself (DGO-1800, reading 02).
-            if m.get("tab") is True:
-                e["tab"] = True
+            # (app.js buildBottomNav) was a base app reaching above itself (DGO-1800, reading 02). `tab: "center"` is
+            # the bar's raised middle button, the office's main action (DGO-1892) — carried as written, like `true`.
+            if m.get("tab") is True or m.get("tab") == "center":
+                e["tab"] = m["tab"]
             handoffs = handoffs_address(aid, cat[aid], r)
             if handoffs:
                 e["handoffs"] = handoffs
@@ -5057,7 +5781,7 @@ def render_registries(cat, order, served=None, state=None):
     if served:
         # A remote tile is NAMESPACED BY ITS OFFICE (`bina.macbook`) and is never suppressed by a
         # local app that happens to share the alias: the owner's own rule is "an app installed in
-        # both offices appears twice, once with the remote mark" (ai/context/dgo-remote-apps.md).
+        # both offices appears twice, once with the remote mark" (context/private/docs/dgo-remote-apps.md).
         modules += [(m.get("order", 900), m) for m in serve.module_entries(served, cat)]
 
     modules = [e for _, e in sorted(modules, key=lambda t: t[0])]
@@ -5069,7 +5793,7 @@ def render_registries(cat, order, served=None, state=None):
         json.dumps(bases, indent=2, ensure_ascii=False) + "\n")
 
     # ── the language artifact (DGO-971) ───────────────────────────────────────────────────────────
-    # `locale.json` is the ONE file every UI reads its language from (ai/context/platform-language.md).
+    # `locale.json` is the ONE file every UI reads its language from (context/dgo/platform-language.md).
     # Compiled here, beside the tiles, because a language is the same kind of fact as a tile: a property
     # of the office, not of the app that happens to be rendering it.
     write(reg / "locale.json", json.dumps(locale_doc(state), ensure_ascii=False, indent=2) + "\n")

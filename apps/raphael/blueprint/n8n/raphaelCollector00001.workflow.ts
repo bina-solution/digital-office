@@ -11,7 +11,7 @@ import { workflow, node, links } from '@n8n-as-code/transformer';
 // The owner's instruction of 2026-10-09: "כל מקביל כבר מתפקד כמאסף ראשי אז אפשר שהאוטומציות של רפאל
 // ישתמשו במה שאפשר שם" — any-concurrency IS the collector, so Raphael's automations read it instead of
 // re-scanning the world. This workflow is the first one that does, and it is also the dead-man's switch
-// the security reference asks for (ai/context/dgo-security-session.md): a source that stops answering,
+// the security reference asks for (context/private/docs/dgo-security-session.md): a source that stops answering,
 // or a source whose spans go quiet, is the alarm.
 //
 // Measured shapes (2026-10-09):
@@ -60,7 +60,7 @@ export class RaphaelCollectorWatchWorkflow {
     })
     Watch = {
         jsCode: `const COLL = 'http://any-concurrency:8080';
-// A PROOF run may point the alarms somewhere else. Running this node by hand (bbox n8n execute)
+// A PROOF run may point the alarms somewhere else. Running this node by hand (dgo n8n execute)
 // is how its own behaviour is verified — and its side effect is to write REAL alarms: measured
 // 2026-10-10, a proof run aimed at a dead collector wrote a notice and a wake request into the
 // owner's list, with the proof's own port in the text (ECONNREFUSED 172.18.0.30:9). A run whose

@@ -2,7 +2,7 @@
 
 Run INSIDE the computers container (tools/verb does it: `docker exec … python3 -c <this file> <verb> …`),
 against http://127.0.0.1:8977, the routes the screen calls. Nothing here talks ssh or reads the vault:
-the app does that, once, for every face (ai/context/app-cli-api-standard.md).
+the app does that, once, for every face (context/dgo/app-cli-api-standard.md).
 
     list   [--json]                                  the fleet (no SSH round trip)
     status <id|local> [--fresh] [--json]             one computer's live state: reachable or why not

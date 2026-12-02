@@ -265,8 +265,10 @@ def main() -> int:
         "hp-laptop": {"macbook": ["computers", "machine", "bina-ds", "bina-claude", "security", "browser42"],
                       "portable-ubuntu": ["security", "machine", "office-routes", "bina-ds"],
                       "vps1": ["bina-ds", "bina-claude", "browser42"]},
-        "macbook": {"hp-laptop": ["computers", "git", "security", "bina-ds"],
-                    "portable-ubuntu": ["security", "git", "bina-ds"]},
+        # git was measured here too, and left the MacBook for the HP on 2026-11-27 (the owner, DGO-2623; herd.yaml
+        # 96ca45f69): the HP gives it now, so the MacBook's door keeps it open for nobody
+        "macbook": {"hp-laptop": ["computers", "security", "bina-ds"],
+                    "portable-ubuntu": ["security", "bina-ds"]},
         "vps1": {"macbook": ["computers", "machine", "security", "bina-ds"],
                  "hp-laptop": ["computers", "machine", "security", "bina-ds"]},
     }

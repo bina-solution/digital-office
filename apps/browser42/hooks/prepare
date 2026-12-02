@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #: warn when this app cannot build on a proxied sandbox
-# prepare — browser42's own bring-up check. Invoked generically by `bbox run`; bbox does not name
+# prepare — browser42's own bring-up check. Invoked generically by `dgo run`; dgo does not name
 # this app.
 #
 # This was `ccr_warn_browser42` in scripts/lib.sh — an entire named function in the SHARED library

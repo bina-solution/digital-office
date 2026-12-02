@@ -5,10 +5,10 @@
     python3 scripts/refactor/manifest-lint.py --self-test
 
 WHY THIS EXISTS. `platform/manager/reconcile.py validate` is what every render runs first, and a
-refused manifest is a refused render: `bbox run` stops with "reconcile render failed — refusing to
+refused manifest is a refused render: `dgo run` stops with "reconcile render failed — refusing to
 bring up a stale .generated/" on every office that pulled the commit. CI runs it, as a step of its
 own further down ci-verify.yml — so the one list that calls itself "every gate" (scripts/ci/gates.sh,
-which is what `bbox baseline` and a local run before a push execute) did not.
+which is what `dgo baseline` and a local run before a push execute) did not.
 
 2026-10-06: 3248b705 took an agent brief from 5863 to 6791 bytes against a budget of 6000. A
 clean-clone run of gates.sh reported "the same nine red as the base", the commit was pushed, and

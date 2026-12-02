@@ -17,6 +17,8 @@ set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd)"
 TOOLS="${REPO}/apps/bina-ds/plugins/voice/tools"
+# the office's shared network by its docker name — its own where it names one (DGO-2368)
+OFFICE_NET="$(bash "${REPO}/scripts/shared-network" "${REPO}")" || exit 2
 HARNESS="${ACCEPT_HARNESS:-bina-accept}"
 RUNNER="${ACCEPT_RUNNER:-accept-runner}"
 IMAGE="${ACCEPT_IMAGE:-ghcr.io/bina-solution/digital-office/bina-ds:latest}"
@@ -45,7 +47,7 @@ else
   ( cd "${REPO}" && BBOX_HEAVY_MIN_MB="${BBOX_HEAVY_MIN_MB:-700}" ./scripts/dc build bina-ds ) >/tmp/accept-build.log 2>&1 \
     || { echo "accept: build failed — see /tmp/accept-build.log" >&2; tail -5 /tmp/accept-build.log >&2; exit 2; }
   docker rm -f "${HARNESS}" >/dev/null 2>&1 || true
-  docker run -d --name "${HARNESS}" --network traefik-network \
+  docker run -d --name "${HARNESS}" --network "${OFFICE_NET}" \
     -e DSH_HOME=/tmp/dsh-accept -e DSH_PROFILE=bina -e DSH_PORT=3080 \
     -e DSH_OFFICE_ROOT="${REPO}" -e DSH_TRUSTED_HOSTS="bina.localhost console.localhost" \
     -e DSH_PERMISSION_MODE=danger-full-access -e AGENT_TOKEN_FILE=/tmp/dsh-accept/api-token \
@@ -58,7 +60,7 @@ fi
 
 host_ip="${host_ip:-$(getent hosts "$(printf '%s' "${BASE_URL}" | sed -E 's#https?://([^:/]+).*#\1#')" | awk '{print $1}' | head -1)}"
 docker rm -f "${RUNNER}" >/dev/null 2>&1 || true
-docker run -d --name "${RUNNER}" --network traefik-network "${PLAYWRIGHT_IMAGE}" sleep 1800 >/dev/null
+docker run -d --name "${RUNNER}" --network "${OFFICE_NET}" "${PLAYWRIGHT_IMAGE}" sleep 1800 >/dev/null
 docker exec "${RUNNER}" sh -c 'cd /tmp && npm i --silent playwright-core@1.49.1 >/dev/null 2>&1'
 docker cp "${TOOLS}/verify-voice.cjs" "${RUNNER}:/verify.cjs" >/dev/null
 docker cp "${WAV}" "${RUNNER}:/tmp/note16k.wav" >/dev/null

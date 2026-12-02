@@ -25,7 +25,7 @@ description: לתת משימה לסוכן של הלשכה, «בינה», ולע�
 1. **משימה חדשה, ולעקוב עד הסוף:**
 
    ```bash
-   ./bbox agent new -F "מצאי לי את הקובץ doc.pdf בקבצים"
+   ./dgo agent new -F "מצאי לי את הקובץ doc.pdf בקבצים"
    ```
 
    `-F` נשאר מחובר עד שהתור של הסוכן נגמר. Ctrl-C מתנתק, והמשימה ממשיכה.
@@ -33,13 +33,13 @@ description: לתת משימה לסוכן של הלשכה, «בינה», ולע�
 2. **כל השיחות:**
 
    ```bash
-   ./bbox agent list
+   ./dgo agent list
    ```
 
 3. **לעקוב אחרי שיחה:**
 
    ```bash
-   ./bbox agent follow <id>
+   ./dgo agent follow <id>
    ```
 
    `<id>` יכול להיות תחילת המזהה, אם היא ייחודית.
@@ -47,34 +47,34 @@ description: לתת משימה לסוכן של הלשכה, «בינה», ולע�
 4. **להוסיף הודעה לשיחה:**
 
    ```bash
-   ./bbox agent send <id> "גם את הקבצים מהחודש הקודם"
+   ./dgo agent send <id> "גם את הקבצים מהחודש הקודם"
    ```
 
 5. **לעצור:**
 
    ```bash
-   ./bbox agent cancel <id>
+   ./dgo agent cancel <id>
    ```
 
-עוד: `./bbox agent --help`.
+עוד: `./dgo agent --help`.
 
 ## עם קובץ
 
 ```bash
-./bbox agent new -f ./doc.pdf -F "מה כתוב בקובץ הזה?"
+./dgo agent new -f ./doc.pdf -F "מה כתוב בקובץ הזה?"
 ```
 
 ## איך בודקים שזה עבד
 
 ```bash
-./bbox agent doctor
+./dgo agent doctor
 ```
 
-הפקודה עוברת על כל צעד מהמסוף עד הסוכן, עם זמנים. כשהכול תקין, `./bbox agent list` מראה את השיחה שפתחתם.
+הפקודה עוברת על כל צעד מהמסוף עד הסוכן, עם זמנים. כשהכול תקין, `./dgo agent list` מראה את השיחה שפתחתם.
 
 ## כשמשהו לא עובד
 
-הקודים ש-`bbox agent` יוצא איתם:
+הקודים ש-`dgo agent` יוצא איתם:
 
 | קוד | פירוש |
 |---|---|

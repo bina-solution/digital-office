@@ -46,7 +46,8 @@
     busy = false; tries += 1; next = Date.now() + wait(tries); say();
   };
   now.addEventListener("click", () => { if (!busy) ask(); });
-  setInterval(() => { if (!busy && Date.now() >= next) ask(); else if (!busy) say(); }, 1000);
+  // a hidden tab asks nothing (DGO-2229); shown again, its due question goes out within the second
+  setInterval(() => { if (document.hidden) return; if (!busy && Date.now() >= next) ask(); else if (!busy) say(); }, 1000);
   say();
 })();
 </script>

@@ -15,10 +15,12 @@ FAIL=0
 
 echo "verify dependencies — ${DN}"
 echo "[host]"
-command -v docker >/dev/null 2>&1 && ok "docker CLI" || bad "docker not found — bbox install <debian|windows>"
+command -v docker >/dev/null 2>&1 && ok "docker CLI" || bad "docker not found — dgo install <debian|windows>"
 docker info >/dev/null 2>&1 && ok "docker daemon reachable" || bad "docker daemon not reachable"
 docker compose version >/dev/null 2>&1 && ok "compose plugin" || bad "compose plugin missing"
-docker network inspect traefik-network >/dev/null 2>&1 && ok "traefik-network" || bad "traefik-network missing — bbox run creates it"
+net="$(bash "${SCRIPT_DIR}/shared-network" "${SCRIPT_DIR}/..")" || net=""   # its own name where it has one (DGO-2368)
+if [ -z "${net}" ]; then bad "the office's network has no name to read — render again (reconcile.py render)"
+else docker network inspect "${net}" >/dev/null 2>&1 && ok "${net}" || bad "${net} missing — dgo run creates it"; fi
 
 echo "[config]"
 if [ -f "${REPO_ROOT}/.env" ]; then ok ".env present"
@@ -29,22 +31,22 @@ if [ -f "${REPO_ROOT}/.env" ]; then ok ".env present"
     [ -n "${miss// }" ] && warn ".env missing template keys: ${miss}" || ok ".env has all .env.ex keys"
     [ -n "${extra// }" ] && warn ".env keys absent from .env.ex (document in template): ${extra}"
   fi
-else bad ".env missing — bbox install or copy .env.ex"; fi
+else bad ".env missing — dgo install or copy .env.ex"; fi
 
 echo "[stack]"
 if docker info >/dev/null 2>&1; then
   up=$(docker ps --format '{{.Names}}' | grep -c -- "-${DN}$" || true)
   healthy=$(docker ps --format '{{.Names}}\t{{.Status}}' | grep -- "-${DN}" | grep -c 'healthy' || true)
   down=$(docker ps -a --format '{{.Names}}\t{{.Status}}' | grep -- "-${DN}" | grep -viE 'Up |Exited \(0\)' || true)
-  [ "${up:-0}" -gt 0 ] && ok "${up} containers up (${healthy} healthy)" || warn "no containers up — bbox run"
+  [ "${up:-0}" -gt 0 ] && ok "${up} containers up (${healthy} healthy)" || warn "no containers up — dgo run"
   [ -n "${down}" ] && { echo "${down}" | sed "s/^/  ${cr}✗${c0} DOWN: /"; FAIL=1; } || ok "no crashed containers"
 fi
 
 echo "[n8n]"
 if docker ps --format '{{.Names}}' | grep -Fxq "n8n-${DN}"; then
-  bash "${REPO_ROOT}/bbox" app n8n verify | sed 's/^/  /' || true
+  bash "${REPO_ROOT}/dgo" app n8n verify | sed 's/^/  /' || true
 else
-  warn "n8n not running — skipping cred/key checks (bbox run)"
+  warn "n8n not running — skipping cred/key checks (dgo run)"
 fi
 
 echo "[platform services]"
@@ -59,7 +61,7 @@ echo "[platform services]"
 # deploy-time question; this is where it gets asked, once, for real.
 probe_readyz() {  # probe_readyz <label> <container> <url>
   local label="$1" cname="$2" url="$3" body
-  docker ps --format '{{.Names}}' | grep -Fxq "${cname}" || { warn "${label} not running — bbox run"; return; }
+  docker ps --format '{{.Names}}' | grep -Fxq "${cname}" || { warn "${label} not running — dgo run"; return; }
   body="$(docker exec "${cname}" python -c "
 import json,sys,urllib.request
 try:

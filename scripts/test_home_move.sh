@@ -14,7 +14,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ "$(id -u)" != 0 ]; then
   # the follow runner's image: bash, python3, git and GNU tar, as the host the move runs on has
-  exec docker run --rm --network none -v "${HERE}:/src-scripts:ro" -v "${HERE}/../bbox.cmd:/src-bbox.cmd:ro" \
+  exec docker run --rm --network none -v "${HERE}:/src-scripts:ro" -v "${HERE}/../dgo.cmd:/src-bbox.cmd:ro" \
     --entrypoint bash "${DGO_TEST_IMAGE:-mydgo-follow-runner:latest}" /src-scripts/test_home_move.sh
 fi
 SRC_SCRIPTS="${HERE}"
@@ -43,7 +43,7 @@ export DGO_HOME_MOVE_DC="${T}/stub.sh"
 office_tree() {   # a throwaway office: the move's scripts, a git repository with a worktree, .env, data/ of another owner
   local d="$1"; mkdir -p "$d/scripts" "$d/data/app"
   cp "${SRC_SCRIPTS}/home-move.sh" "${SRC_SCRIPTS}/lib.sh" "$d/scripts/"
-  printf '#!/bin/sh\nexit 0\n' > "$d/bbox"; chmod +x "$d/bbox"
+  printf '#!/bin/sh\nexit 0\n' > "$d/dgo"; chmod +x "$d/dgo"
   printf 'DEPLOYMENT_NAME=test\nBUSINESS_NAME=t\n' > "$d/.env"
   echo state > "$d/data/app/db"; chown -R 999:999 "$d/data/app"; chmod 700 "$d/data/app"
   ln -s data/app "$d/link"
@@ -104,7 +104,7 @@ n_run="$(grep -n "^run-in ${T}/new" "${T}/log" | cut -d: -f1)"; n_lnk="$(grep -n
 head -1 "${T}/old/MOVED-TO.txt" | grep -qx "${T}/new" && ok "the old folder says where the office went" \
   || bad "old folder not marked"
 grep -q 'MOVED-TO.txt' "${BBOX_CMD}" && grep -q 'if exist' "${BBOX_CMD}" \
-  && ok "bbox.cmd hands over by reading MOVED-TO.txt, to a folder that is there" || bad "bbox.cmd: no MOVED-TO.txt hand-over in ${BBOX_CMD}"
+  && ok "dgo.cmd hands over by reading MOVED-TO.txt, to a folder that is there" || bad "dgo.cmd: no MOVED-TO.txt hand-over in ${BBOX_CMD}"
 [ -f "${T}/old/data/app/db" ] && ok "the old folder is kept as it was" || bad "old data gone"
 mv_ move --to "${T}/again" && bad "a moved folder moved again" || true
 grep -q "was moved already" "${T}/out" && [ ! -e "${T}/again" ] && ok "a folder already moved is never moved again" \

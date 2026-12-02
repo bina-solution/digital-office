@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 #: «קבצים» from the shell — every drive of the office (a profile of its storage, a Google account), by path:
-#:   ./bbox drive profile list                      every drive, and the default (*)
-#:   ./bbox drive -p person22@example.com files list /עבודה
-#:   ./bbox drive -p admin folders list · tree · file <path> · find <text> · link <path> · storage
-#:   ./bbox drive -p admin get "/הקלטות/x.m4a" [dest]   ·   put ./doc.pdf /מסמכים/ [--replace] [--empty]
-#:   ./bbox drive -p admin mkdir · mv <path> <folder> · rename <path> <name> · rm <path> · restore <name>
-#:   ./bbox drive help                              all of it (apps/drive/cli.py)
+#:   ./dgo drive profile list                      every drive, and the default (*)
+#:   ./dgo drive -p person21@example.com files list /עבודה
+#:   ./dgo drive -p admin folders list · tree · file <path> · find <text> · link <path> · storage
+#:   ./dgo drive -p admin get "/הקלטות/x.m4a" [dest]   ·   put ./doc.pdf /מסמכים/ [--replace] [--empty]
+#:   ./dgo drive -p admin mkdir · mv <path> <folder> · rename <path> <name> · rm <path> · restore <name>
+#:   ./dgo drive help                              all of it (apps/drive/cli.py)
 #
-# The app's one door to the shell (app.json `cli.fallback`): `bbox drive <anything>` and `dgo drive <anything>`
+# The app's one door to the shell (app.json `cli.fallback`): `dgo drive <anything>`
 # that is not a hook of its own lands here, `-p <drive>` first or anywhere. apps/drive/cli.py is run from the
 # checkout (no image rebuild) inside the office network — in the drive's own container when this office runs
 # the drive, else in the credential plane's container (every office has one, on the office network where the
@@ -41,7 +41,7 @@ run() { dcx exec -T -e "DRIVE_API=${API}" "${IN}" python3 -c "$(cat "${CLI}")" "
 # the two verbs that move bytes between THIS machine and the drive: a local file is read or written here
 case "${VERB}" in
   get|download)
-    # bbox drive [-p x] get <remote> [dest]: a destination that is a folder takes the file's own name
+    # dgo drive [-p x] get <remote> [dest]: a destination that is a folder takes the file's own name
     P=(); REST=(); skip=""
     for a in "$@"; do
       if [ -n "${skip}" ]; then P+=("${a}"); skip=""; continue; fi
@@ -55,7 +55,7 @@ case "${VERB}" in
       && echo "[drive] ${src} → ${dest} ($(wc -c < "${dest}" | tr -d ' ') bytes)" >&2
     rc=$?; [ -f "${dest}.part" ] && rm -f "${dest}.part"; exit "${rc}" ;;
   put|upload)
-    # bbox drive [-p x] put <local file> [remote]: a remote ending in / (or none) keeps the file's name
+    # dgo drive [-p x] put <local file> [remote]: a remote ending in / (or none) keeps the file's name
     P=(); REST=(); FLAGS=(); skip=""
     for a in "$@"; do
       if [ -n "${skip}" ]; then P+=("${a}"); skip=""; continue; fi

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #: content-status — the content library against its plan: per type planned/ok/short/long/broken/missing, or the jobs still to write
 #
-#   ./bbox digital-assets content-status             # the table
-#   ./bbox digital-assets content-status --list      # one line per piece
-#   ./bbox digital-assets content-status --jobs [--repo PATH] [--no-import]   # args for content/workflow.js
+#   ./dgo digital-assets content-status             # the table
+#   ./dgo digital-assets content-status --list      # one line per piece
+#   ./dgo digital-assets content-status --jobs [--repo PATH] [--no-import]   # args for content/workflow.js
 #
 # Reads files only (content/assignments.yaml and content/<type>/<slug>.he.md); the app need not run.
 set -uo pipefail

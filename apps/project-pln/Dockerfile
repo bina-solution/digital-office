@@ -23,7 +23,7 @@
 #   4. the frontend bundle — when PLANE_HE_WEB_URL is set (below), the Hebrew build replaces
 #      upstream's static SPA. That build lives in its own repository (the AGPL `plane-he` patch)
 #      because it needs a monorepo-wide Vite build this engine has no room for.
-FROM makeplane/plane-aio-community:v1.4.2
+FROM makeplane/plane-aio-community:v1.4.2@sha256:161732a94fee446f87392422994bb7fbcf0b94b9b515fb622b6ea66b5ed5ccea
 
 COPY supervisor.conf /etc/supervisor/conf.d/supervisor.conf
 # supervisorctl reads /etc/supervisord.conf by default; without this copy the documented
@@ -119,6 +119,14 @@ RUN if [ -n "$PLANE_HE_WEB_URL" ]; then \
 # in front of it proves it is copy a person reads, and the build FAILS if an entry stops matching —
 # a table that quietly stops applying is an office that quietly goes back to English.
 RUN python3 /app/patches/hebrew-strings.py
+
+# ── …and a layout that fits a phone ──────────────────────────────────────────────────────────────
+# The owner opens Plane on his phone through the console; upstream's top bar ran past a 375px screen (msg
+# 2179). patches/mobile.css is appended to the bundle's stylesheet, below Tailwind's `md` only, and the
+# build FAILS if a class it leans on is gone. Before the next step, so the hash covers it.
+RUN python3 /app/patches/mobile-fit.py
+# …and a tap in the side menu's «עוד» panels is not «outside» the menu, which a phone closed on (msgs 2258–2259)
+RUN python3 /app/patches/mobile-taps.py
 
 # ── …and the patched bundle gets an address made of its own bytes ──────────────────────────────
 # A patched chunk keeps the name Vite gave the source it was built from, so a browser that already

@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,7 +30,7 @@ import (
 // THE SHAPE mirrors first-run (setup.go). `forward-auth -invite` reads «user email [display]» on stdin,
 // mints a one-time code, and keeps ONLY its SHA-256 — with the person's name, email, display and an expiry
 // (7 days) — as one JSON line of the invites file beside the users file (0600). It prints the code once;
-// the hook (`bbox forward-auth invite`) prints the link `<external>/invite?code=<code>` to whoever ran it,
+// the hook (`dgo forward-auth invite`) prints the link `<external>/invite?code=<code>` to whoever ran it,
 // and the owner sends it to the person. `/invite?code=` shows THE card with the person's name and two
 // password fields; the POST checks the code (constant time, against hashes; wrong codes limited per
 // address like setup's), adds the person's line to the users file, spends the invitation, and signs the
@@ -397,6 +398,11 @@ func (s *server) inviteHandler(w http.ResponseWriter, r *http.Request) {
 		code := q.Get("code")
 		v, ok := s.invites.find(code, time.Now())
 		if !ok {
+			// a live code passes the address gate (it IS the approval); without one, a stranger's address
+			// meets the gate's card (access.go, v040-106)
+			if !s.accessOK(w, r) {
+				return
+			}
 			renderInvite(w, http.StatusOK, inviteForm{}) // the page without a form: says the link is not valid
 			return
 		}
@@ -467,11 +473,22 @@ func (s *server) doInvite(w http.ResponseWriter, r *http.Request) {
 	if s.live != nil {
 		s.live.reload() // the cookie below names a user the store already knows
 	}
-	s.sign.set(w, v.User, s.secureCookie, s.cookieDomain)
+	s.setDevice(w, time.Now()) // the invited person's browser is an approved device (device.go, v040-107)
 	if rd == "" {
 		rd = s.external + "/"
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if secondStep[strings.ToLower(v.User)] {
+		// An account with a second step (second.go, EXU-46 harvested from Exampleu's office) is never signed in by
+		// a link: it signs in, and enrols. The browser may still be signed in as SOMEONE ELSE here — Exampleu,
+		// 26.11 15:05: the owner accepted his own invitation in a browser signed in as the shared account, /login
+		// saw that session and sent him on as it, and the new account's second step never began (EXU-148). That
+		// session ends here, in this browser only (no revoke: the other account stays signed in everywhere else).
+		s.sign.clear(w, s.secureCookie, s.cookieDomain)
+		http.Redirect(w, r, s.external+"/login?rd="+url.QueryEscape(rd), http.StatusSeeOther)
+		return
+	}
+	s.sign.set(w, v.User, s.secureCookie, s.cookieDomain)
 	http.Redirect(w, r, rd, http.StatusSeeOther)
 }
 

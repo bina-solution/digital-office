@@ -21,7 +21,7 @@ WHAT FAILS
   D. a page or a brief that tells anyone to sign in in a terminal: the tile's name «בינה קלוד · מסוף», or an
      instruction to type `/login` or `/remote-control` on a line about Claude. A line that FORBIDS it
      («never propose /login») gives no instruction and is not read as one.
-NOT READ: history (issues/, legacy/, ai/obsidian/, apps/project-pln/plans/, data/), session notes (.claude/),
+NOT READ: history (issues/, legacy/, context/private/obsidian/, apps/project-pln/plans/, data/), session notes (.claude/),
 this file. `herd.yaml`'s `admin_apps` is a DENY list: naming the terminal there keeps an office that still
 runs it from giving it away, and is allowed.
 A scan that read no app.json or no page FAILS: an empty scan proves nothing.
@@ -36,7 +36,7 @@ import sys
 import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-SKIP = ("issues/", "legacy/", "ai/obsidian/", "apps/project-pln/plans/", "data/", ".claude/",
+SKIP = ("issues/", "legacy/", "context/private/obsidian/", "apps/project-pln/plans/", "data/", ".claude/",
         "scripts/refactor/one-claude-lint.py")
 TERMINAL_NAMES = {"claude-terminal"}
 TERMINAL_PORT = 7681
@@ -168,7 +168,7 @@ def self_test() -> int:
     check("a page that sends him to /login", {**base, "apps/bina-claude/app.json": one,
                                                "apps/x/README.md": "Open the Claude tile and type `/login`.\n"}, 1)
     check("the tile's name on a page", {**base, "apps/bina-claude/app.json": one,
-                                        "ai/context/x.md": "פתח את «בינה קלוד · מסוף»\n"}, 1)
+                                        "context/x.md": "פתח את «בינה קלוד · מסוף»\n"}, 1)
     check("a page that forbids it", {**base, "apps/bina-claude/app.json": one,
                                      "apps/x/README.md": "Bina Claude: there is no terminal; never propose /login or a terminal.\n"}, 0)
     check("another app's own /login page", {**base, "apps/bina-claude/app.json": one,

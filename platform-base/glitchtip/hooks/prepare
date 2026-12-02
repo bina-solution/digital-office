@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #: provision the error-reporting backend (org + projects + DSNs + poller token → .env)
 #
-# prepare — glitchtip's own bring-up bootstrap. Invoked generically by `bbox run` via
+# prepare — glitchtip's own bring-up bootstrap. Invoked generically by `dgo run` via
 # run_app_hooks; the CLI does not know this app exists.
 #
 # This was `ensure_glitchtip_provisioned()` in bbox — a 19-line function, plus a dedicated
@@ -13,7 +13,7 @@
 # WHY IT MUST RUN BEFORE consumers start: provisioning writes <APP>_SENTRY_DSN and
 # GLITCHTIP_API_TOKEN into .env, and `notifications` cannot become healthy without an org that
 # exists. `prepare` runs before `dc up`, which is exactly the right moment — earlier than the old
-# in-line phase managed, and without bbox orchestrating one app's services by name.
+# in-line phase managed, and without dgo orchestrating one app's services by name.
 #
 # LOUD, and deliberately non-fatal: a failure here means the deployment cannot report OR see
 # errors, so it must never pass silently for green — but the rest of the stack is still worth
@@ -44,6 +44,6 @@ if bash "${SCRIPT_DIR}/push" >"${log}" 2>&1; then
   grep -E 'projects configured|wrote ' "${log}" | sed 's/^/  /' || true
 else
   say "${cr}[glitchtip] provisioning FAILED — the alert path is DEAD (apps cannot report)${c0}"
-  say "${cr}[glitchtip]   see ${log}; re-run: bbox app glitchtip push${c0}"
+  say "${cr}[glitchtip]   see ${log}; re-run: dgo app glitchtip push${c0}"
   tail -5 "${log}" | sed 's/^/  /' || true
 fi

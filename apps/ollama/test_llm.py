@@ -1,4 +1,4 @@
-"""test_llm.py — `./bbox ollama generate|chat|embed|show|unload` (llm.py, DGO-1254) against a faked transport.
+"""test_llm.py — `./dgo ollama generate|chat|embed|show|unload` (llm.py, DGO-1254) against a faked transport.
 
     python3 apps/ollama/test_llm.py
 

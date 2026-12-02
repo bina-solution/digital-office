@@ -1,10 +1,10 @@
-"""move — `./bbox meet move <room> --from <office> --to <office> [--remove] [--dry-run]` (DGO-1861).
+"""move — `./dgo meet move <room> --from <office> --to <office> [--remove] [--dry-run]` (DGO-1861).
 
 A recorded meeting, from one office's meet into another's, byte for byte, through this office's computers app: the
 door it already has to every machine of the herd (its own machines by SSH, a linked office's through the link). Runs
 INSIDE the computers container (hooks/move: `docker exec -w /app … python3 -c <this file>`), where the app answers on
 127.0.0.1:8977 and holds the office key. An office is `local`, a linked office's name (its machine,
-`computer_local-local.<office>`), or a computer id of `./bbox computers list`.
+`computer_local-local.<office>`), or a computer id of `./dgo computers list`.
 
 What a meeting is on disk (apps/meet/start/server.py): one folder of the recordings volume per recording,
 recordings/<uuid>/ — the video, its sound, the recorder's notes (metadata.json, capture/holes/silence json) and flow/,
@@ -67,7 +67,7 @@ LINK_LIMIT = 300                                        # the link's door gives 
 MARGIN = 512 << 20
 ROOM_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,62}$")
 STAMP_RE = re.compile(r"^[^/]+/(?P<stem>[^/]+_\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d)\.mp4$")
-USAGE = ("usage: bbox meet move <room> --from <office|computer> --to <office|computer> [--remove] [--dry-run] "
+USAGE = ("usage: dgo meet move <room> --from <office|computer> --to <office|computer> [--remove] [--dry-run] "
          "[--resume <run>]")
 
 

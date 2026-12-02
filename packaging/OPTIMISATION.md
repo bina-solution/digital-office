@@ -195,7 +195,7 @@ cannot be reproduced at all.
 
 G15 pins every third-party `image:` reference and states its own exemption:
 
-> This gate does NOT apply to first-party images. Those are built from this repo by `bbox run`, so
+> This gate does NOT apply to first-party images. Those are built from this repo by `dgo run`, so
 > their content is pinned by the commit, not by a tag.
 
 **That reasoning has a hole, and the hole is load-bearing** because the artifact gets signed. A

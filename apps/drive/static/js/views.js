@@ -248,9 +248,17 @@
     const sel = F.useStore((s) => s.sel.includes(it.id));
     const ctx = F.useStore((s) => !!(s.menu && s.menu.for === it.id));
     const h = useItem(it);
+    // EXU-158: the folders in it count too — «פגישות» holds only meeting folders and read «ריקה». They are counted from
+    // the tree the screen holds, and only where the account counts its files (a number): a Google tree arrives in pages
+    const subs = F.useStore((s) => typeof it.count === "number" ? s.folders.filter((f) => f.parent === it.id).length : 0);
+    const what = [subs && F.count(subs, ["תיקייה אחת", "1 folder"], ["תיקיות", "folders"]),
+      it.count && F.count(it.count, ["קובץ אחד", "1 file"], ["קבצים", "files"])].filter(Boolean).join(" · ");
     return html`<div class=${"fcard" + (sel ? " sel" : "") + (ctx ? " ctx" : "")} ...${h}>
       <div class="th folder">${ic(it.system ? "folder-input" : "folder", "sm")}</div>
-      <div class="t"><b><bdi>${it.name}</bdi></b><span>${it.count ? F.count(it.count, ["קובץ אחד", "1 file"], ["קבצים", "files"]) : L("ריקה", "Empty")}</span></div>
+      <div class="t"><b><bdi>${it.name}</bdi></b><span>${what
+        // «ריקה» only where it is KNOWN to hold nothing — an account that does not count its folders' files (Google:
+        // count null, drive-google) said «ריקה» under a drive that holds thousands (EXU-77)
+        || (it.count === 0 ? L("ריקה", "Empty") : it.drive ? L("אחסון משותף", "Shared drive") : "")}</span></div>
       <button class="rowact show" data-act="menu" title=${L("פעולות", "Actions")} onClick=${(e) => { e.stopPropagation(); itemMenu(it, e, it.name); }}>${ic("more", "sm")}</button>
     </div>`;
   }

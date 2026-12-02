@@ -54,6 +54,13 @@ apps:
   machine:          { enabled: false }
   data-management:  { enabled: false }
   n8n:              { enabled: false }
+  # n8n's and supabase's and apitools' PARTS (DGO-2542): when an app brings them in, a core office runs them
+  # as a new office does — n8n on the platform's sql with one worker, supabase without its Studio, apitools
+  # without its speech engine until Meet asks for it (platform.state.default.yaml says why).
+  n8n-postgres:     { enabled: false }
+  n8n-worker-2:     { enabled: false }
+  supabase-studio:  { enabled: false }
+  apitools-asr:     { enabled: false }
   any-concurrency:  { enabled: false }
   apitools:         { enabled: false }
   indox:            { enabled: false }

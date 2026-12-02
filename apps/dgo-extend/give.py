@@ -4,7 +4,7 @@ THE INCIDENT. `serve:` (home.json, this app's volume) is one list that every wri
 pairing's `give`, pairing's automatic `*`, and anything inside the office that calls `POST /api/link/serve`. On
 2026-11-06 at 12:56 UTC the HP's group answerer «declared» a list of seven apps, and bina, bina-claude and
 browser42 left every office — vps1's console, where the owner works from his phone, and the MacBook's, whose
-`bbox agent --office hp-laptop` reaches the HP through bina. Links he had been handed pointed at them. Nothing
+`dgo agent --office hp-laptop` reaches the HP through bina. Links he had been handed pointed at them. Nothing
 outside the HP can write its list (no sshd, by its owner's ruling), so a list an agent got wrong stays wrong.
 
 THE RULE. The herd file (`apps/computers/herd.yaml`, mounted read-only at /herd) is the herd's own declaration,

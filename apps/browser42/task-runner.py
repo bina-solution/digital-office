@@ -242,7 +242,7 @@ def build_response(request: object) -> tuple[int, dict]:
 # a caller must present this runner's own token: `Authorization: Bearer <token>`. It is the agent.v1 model
 # bina-ds uses. The token is minted once into AGENT_TOKEN_FILE (on the app's data volume), the vault reads
 # it from there (connections `agent_token`), dgo-extend hands it to the offices that are given this app
-# (7cd6e82f), and `bbox remote` presents it. The local `bbox b42 task` reads the file itself (task-client.py).
+# (7cd6e82f), and `dgo remote` presents it. The local `dgo b42 task` reads the file itself (task-client.py).
 # Rule 8, two stages: BROWSER42_TASK_AUTH=warn (the default now) serves a caller without the token and logs
 # who it was; =refuse answers 401. `/healthz` stays open: it says nothing but the runner's state.
 AGENT_TOKEN_FILE = os.environ.get("AGENT_TOKEN_FILE", "")

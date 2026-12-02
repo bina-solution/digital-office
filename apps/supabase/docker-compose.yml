@@ -11,7 +11,7 @@
 services:
   rest:
     container_name: supabase-rest-${DEPLOYMENT_NAME:-bina-deployment}
-    image: postgrest/postgrest:v14.8
+    image: postgrest/postgrest:v14.8@sha256:4173b72e0be29cf15349dc827798c3e464c5f2cc7f9c1697022f9cd1874b4c36
     restart: unless-stopped
     deploy:
       resources:
@@ -36,7 +36,7 @@ services:
     # OOM kill, and an OOM-killed container is indistinguishable from the daemon-restart orphaning
     # this pass is meant to stop.
     container_name: supabase-storage-${DEPLOYMENT_NAME:-bina-deployment}
-    image: supabase/storage-api:v1.48.26
+    image: supabase/storage-api:v1.48.26@sha256:86487b496499561225c1f79c546645421890125539a8d9e00da45dee0a834314
     restart: unless-stopped
     deploy:
       resources:
@@ -68,7 +68,7 @@ services:
       ENABLE_IMAGE_TRANSFORMATION: 'false'
     volumes:
     # Drive's bytes — every file the office's drive holds, by the object ids storage.objects indexes: in the DGO
-    # folder's data/supabase/storage (DGO-2019; it was the volume supabase_storage_data, moved once by `bbox run`)
+    # folder's data/supabase/storage (DGO-2019; it was the volume supabase_storage_data, moved once by `dgo run`)
     - ../../data/supabase/storage:/var/lib/storage:z
     # traefik-network: n8n's 'drive api - local' backend stores/serves bytes here, and traefik
     # routes drive.localhost file links to the public bucket (see compose.override.yml labels).
@@ -88,7 +88,7 @@ services:
     # document path. Raising the limit again would have bought one more core's worth. Two workers
     # are more than half a CPU can use, and make the footprint the same on every machine.
     container_name: supabase-kong-${DEPLOYMENT_NAME:-bina-deployment}
-    image: kong/kong:3.9.1
+    image: kong/kong:3.9.1@sha256:6addf50e6bd8d578314cb9ce4f2d2d1e3781d2edecef59f707e00c6e05d384f5
     restart: unless-stopped
     deploy:
       resources:
@@ -136,8 +136,16 @@ services:
     # fixed system says 101MiB, so 256M is ~2.5x. UI-only (Studio's backend), not on the document
     # path — cut with `studio` to bring the declared sum under 2.5x and revert the overcommit raise.
     container_name: supabase-meta-${DEPLOYMENT_NAME:-bina-deployment}
-    image: supabase/postgres-meta:v0.96.3
+    image: supabase/postgres-meta:v0.96.3@sha256:f0f98965679534a62897b6c007b1daaad5a3a81ba97a8c418d4477684e847f0e
     restart: unless-stopped
+    # The image's own probe (a node process asking its API) runs every 5 s: measured 2026-11-24 (DGO-2226), the one
+    # 5 s healthcheck on the HP and the source of supabase-meta's constant 0.025–0.074 of a core on every office (HP,
+    # vps1, Exampleu). Its test is kept (no `test:` here = the image's) at the office's cadence.
+    healthcheck:
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 30s
     deploy:
       resources:
         limits: { cpus: '0.5', memory: 256M }
@@ -156,7 +164,7 @@ services:
     # bring the declared sum back under a 2.5x budget, so the earlier overcommit raise to 3.0 could
     # be reverted rather than left standing as a moved goalpost.
     container_name: supabase-studio-${DEPLOYMENT_NAME:-bina-deployment}
-    image: supabase/studio:2026.04.08-sha-205cbe7
+    image: supabase/studio:2026.04.08-sha-205cbe7@sha256:6df01717260781224d6e5fc24532511a184d43b705be39ba592b4958ccf4109d
     restart: unless-stopped
     deploy:
       resources:

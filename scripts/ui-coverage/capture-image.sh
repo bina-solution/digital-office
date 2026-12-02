@@ -10,7 +10,7 @@
 #
 #   * the ui-map's shards            — run_capture.sh
 #   * scripts/remote-ui-capture.py   — the remote-tile QA driver
-#   * the flow suite                 — flow-qa.sh (`bbox flow-qa`), against the sim or a live office
+#   * the flow suite                 — flow-qa.sh (`dgo flow-qa`), against the sim or a live office
 #
 # The build lives here, once, because a second copy of it is how the two callers drift — and the
 # flags below are not decoration: they are the proxy/no-egress accommodations a sandboxed host
@@ -46,7 +46,7 @@ ensure_capture_image() {
   # hit. Bounded by `timeout`: a wedged apt/pip download must fail fast, never wedge the whole run
   # for the job's 60-min ceiling the way an un-timed build did.
   local bargs=(${UI_CAPTURE_BUILD_ARGS:-})
-  # MITM-proxy sandbox: `bbox run` CA-shadows python:3.12-slim so pip trusts the proxy CA; if a
+  # MITM-proxy sandbox: `dgo run` CA-shadows python:3.12-slim so pip trusts the proxy CA; if a
   # driver is run standalone (base not shadowed), trust pypi directly so `pip install playwright`
   # still succeeds. Also share the host network + pass the proxy build-args so the image's apt-get
   # (chromium + fonts) reaches a strict egress proxy. Empty/absent on a normal host → same as before.
@@ -61,7 +61,7 @@ ensure_capture_image() {
   #     Err:3 http://deb.debian.org/debian-security trixie-security InRelease
   #       Temporary failure resolving 'deb.debian.org'
   #     ::error::ui-capture image build failed or timed out (600s)
-  # which is why `bbox ui-map` produced no capture results. The function is a no-op on a healthy
+  # which is why `dgo ui-map` produced no capture results. The function is a no-op on a healthy
   # host (empty output, same command as before), so calling it unconditionally costs nothing.
   # Third site with this shape — ccr_build_serial and baseline.sh P2 had the same gate.
   if command -v ccr_proxy_build_flags >/dev/null 2>&1; then

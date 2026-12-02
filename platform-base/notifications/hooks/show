@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: show <id> — one notice, whole:  ./bbox notifications show 42
+#: show <id> — one notice, whole:  ./dgo notifications show 42
 # Pipes the app's own CLI (platform-base/notifications/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

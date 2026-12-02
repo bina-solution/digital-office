@@ -1,12 +1,13 @@
 {
-  "about": "The job door's NAMED jobs (DGO-1797, package 9): what a linked office may ask this office to run. A job is an argv template — every argument is a fixed word or a {placeholder} whose value must match its pattern — never a shell string. v1 holds read-only bbox verbs only (class light: they take no heavy-job slot). JSON, not YAML: the server and the worker are standard library only.",
+  "about": "The job door's NAMED jobs (DGO-1797, package 9): what a linked office may ask this office to run. A job is an argv template — every argument is a fixed word or a {placeholder} whose value must match its pattern — never a shell string. v1 holds read-only dgo verbs only (class light: they take no heavy-job slot). JSON, not YAML: the server and the worker are standard library only.",
   "jobs": {
     "bbox": {
       "class": "light",
       "timeout_s": 300,
-      "what": "a read-only bbox verb, in this office's own checkout",
+      "what": "a read-only dgo verb, in this office's own checkout",
       "verbs": [
         ["status"],
+        ["link", "status"],
         ["dgo", "link", "status"],
         ["computers", "herd"],
         ["ci-runner", "status"],

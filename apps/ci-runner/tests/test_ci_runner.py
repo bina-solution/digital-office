@@ -154,7 +154,7 @@ with tempfile.TemporaryDirectory() as d:
             sent.update(code=code, obj=obj)
     server.Handler.do_POST(Fake())
     check("a write from anywhere but loopback is refused, and says how", sent.get("code") == 403 and
-          "bbox ci-runner pause" in sent["obj"]["error"] and not (state / "paused").exists(), sent)
+          "dgo ci-runner pause" in sent["obj"]["error"] and not (state / "paused").exists(), sent)
 
 # the follower's corners, on a volume of their own
 record.KEEP, record.TRIM_AT = 2000, 4000
@@ -276,14 +276,14 @@ else:
                   len(lines[-1].split("\t")) == 3 and "next" in lines[-1], (lines[-2:], got.stdout[-200:]))
             subprocess.run([*hook, str(APP / "postjob.sh")], env=slot, capture_output=True, text=True, timeout=30)
             other = dict(mine, HEAVY_HOLD_PIDFILE=str(Path(d) / "other.pid"))
-            subprocess.run(["bash", str(hh), "start", "bbox run apitools", "5"], env=other, capture_output=True,
+            subprocess.run(["bash", str(hh), "start", "dgo run apitools", "5"], env=other, capture_output=True,
                            timeout=30)
             got = subprocess.run([*hook, str(APP / "prejob.sh")], env=dict(slot, CI_WAITFREE_TIMEOUT="2"),
                                  capture_output=True, text=True, timeout=60)
             refused = json.loads((Path(d) / "jobs.jsonl").read_text(encoding="utf-8").splitlines()[-1])
             check("a slot another job holds refuses the job at the door — under `bash -e` too — and names the holder",
                   got.returncode == 1 and "heavy-job slot never freed" in got.stderr
-                  and "bbox run apitools" in got.stderr and refused["kind"] == "refused", (got.stdout + got.stderr,
+                  and "dgo run apitools" in got.stderr and refused["kind"] == "refused", (got.stdout + got.stderr,
                                                                                           refused))
             subprocess.run(["bash", str(hh), "stop"], env=other, capture_output=True, timeout=30)
             check("…and the door that refused holds nothing", status() == "free", status())

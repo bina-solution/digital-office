@@ -102,6 +102,7 @@ const BINA_ICONS = {
   // "there is more behind this" — the desktop dock's overflow door (Feather's more-horizontal)
   more:      '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   x:         '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  search:    '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   tick:      '<polyline points="20 6 9 17 4 12"/>',
   palette:   '<circle cx="13.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="10.5" r="2.5"/><circle cx="8.5" cy="7.5" r="2.5"/><circle cx="6.5" cy="12.5" r="2.5"/><path d="M12 2a10 10 0 1 0 0 20 2 2 0 0 0 2-2 2 2 0 0 1 2-2h1a4 4 0 0 0 4-4 10 10 0 0 0-9-10z"/>',
   // bina-ds (the office agent) — three candidates so the tile can be re-pointed from app.json alone.
@@ -155,6 +156,11 @@ const BINA_ICONS = {
   // design. Keyed to app.json icon:"browser".
   browser:   '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 8h20"/><path d="M6 4v4"/><path d="M10 4v4"/>',
   settings:  '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  // `video` and `phone` — the approved demo's (digital-office/website/site/demo/pixel.html; msg 2388, DGO-1883): the
+  // office's meetings are a camera, its Android device a phone. Each had the computer's `monitor`, so five tiles of
+  // the drawer were one screen. Keyed to app.json icon:"video" (meet) and icon:"phone" (android-emulator).
+  video:     '<path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+  phone:     '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
 };
 /* @bina-icons:end */
 /* @bina-said:start */
@@ -480,7 +486,7 @@ function bucketize() {
 }
 
 /* ── remote apps: the apps of a LINKED office, shown in this list ─────────────────────────────────
-   ai/context/dgo-remote-apps.md §5. A remote app is `(office, alias)`: it runs THERE, it is never
+   context/private/docs/dgo-remote-apps.md §5. A remote app is `(office, alias)`: it runs THERE, it is never
    installed, enabled, archived or removed from this screen, and the only verb this screen has for it
    is OPEN (plus the office's own show/hide, which is about this console's rail and not about the
    app). Two halves, each read from its owner and neither restated here:
@@ -1582,7 +1588,7 @@ async function loadCatalogMeta() {
     const d = await (await fetch("api/catalog")).json();
     if (d.error) {
       $("#instsub").textContent = "אין קטלוג חתום מקומי — ניתן להתקין מכתובת או מקובץ. " +
-        "(ליצירת קטלוג: bbox catalog build)";
+        "(ליצירת קטלוג: ./dgo catalog build)";
       return;
     }
     const ids = (d.entries || []).map((e) => e.id);
@@ -1698,5 +1704,18 @@ loadRemote().then(render).catch(() => {});
 // The business cases, beside them: the menu needs their count, and the section is one click away.
 loadTemplates().then(render).catch(() => {});
 load();
-setInterval(oneAtATime(async () => { if (!STATE.jobs.size && !$("#drawer").classList.contains("on")) await load(); }), 5000);
-setInterval(() => { loadRemote().then(render).catch(() => {}); }, 20000);
+// Asked again only while somebody can see the screen (DGO-2224): each read lists every container of the office, and a
+// hidden tab, or a console window minimised or covered by another, asked every 5 s for nobody. The first read above is
+// never gated (a covered Windows window reports hidden); becoming visible again reads at once.
+function shownNow() {
+  if (document.hidden) return false;
+  try {
+    const f = window.frameElement;
+    if (f && f.checkVisibility && !f.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true })) return false;
+  } catch (e) { /* a parent this page may not read */ }
+  return true;
+}
+const again = oneAtATime(async () => { if (shownNow() && !STATE.jobs.size && !$("#drawer").classList.contains("on")) await load(); });
+setInterval(again, 5000);
+setInterval(() => { if (shownNow()) loadRemote().then(render).catch(() => {}); }, 20000);
+document.addEventListener("visibilitychange", () => { if (shownNow()) { again(); loadRemote().then(render).catch(() => {}); } });

@@ -29,7 +29,7 @@ services:
       - DOMAINS_STATE_DIR=/data
       # A provider whose only door is its website is its OWN app (domain-<provider>, e.g. domain-internic,
       # which drives the office browser): this app finds it in the compiled registry mounted below
-      # (provider_client.py) and holds no browser and no provider code (ai/context/provider-apps.md).
+      # (provider_client.py) and holds no browser and no provider code (context/dgo/provider-apps.md).
       # DOMAIN_PROVIDER_<ID>_OFFICE picks the office when two linked offices give the same provider.
       - DOMAINS_REGISTRY_DIR=/registry
       - DOMAIN_PROVIDER_INTERNIC_OFFICE=${DOMAIN_PROVIDER_INTERNIC_OFFICE:-}
@@ -38,7 +38,7 @@ services:
       - DOMAINS_EXPIRY_WARN_DAYS=${DOMAINS_EXPIRY_WARN_DAYS:-60}
       - DOMAINS_EXPIRY_URGENT_DAYS=${DOMAINS_EXPIRY_URGENT_DAYS:-14}
     volumes:
-      # in the DGO folder's data/domains/state (DGO-2019); it was the volume domains_state, moved once by `bbox run`
+      # in the DGO folder's data/domains/state (DGO-2019); it was the volume domains_state, moved once by `dgo run`
       - ../../data/domains/state:/data
       - ../../.generated/registry:/registry:ro   # compiled registries: which domain-* provider apps exist (G9)
     networks:

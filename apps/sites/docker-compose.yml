@@ -65,7 +65,7 @@ services:
       # the sites registry, the uptime samples, the visits and the findings. Losing it loses the
       # history, not the sites: everything it says about a machine can be re-read from the machine.
       # And public/ (SITES_PUBLIC_DIR), the cached copy of every site it serves.
-      # in the DGO folder's data/sites/state (DGO-2019); it was the volume sites_state, moved once by `bbox run`
+      # in the DGO folder's data/sites/state (DGO-2019); it was the volume sites_state, moved once by `dgo run`
       - ../../data/sites/state:/data
       # the rendered screenshots, shared read-only with the renderer that writes them
       - ../../data/sites/renders:/renders:ro

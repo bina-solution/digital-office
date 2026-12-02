@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: categories — the taxonomy and how many items each holds:  ./bbox newsflow categories
+#: categories — the taxonomy and how many items each holds:  ./dgo newsflow categories
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 out="$("${SCRIPT_DIR}/_call" GET /api/categories)" || exit $?

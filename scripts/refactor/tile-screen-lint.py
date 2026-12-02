@@ -15,7 +15,7 @@ console frames, from its `/api/modules`), asking for HTML. A tile that answers 2
 a page (text/plain, JSON, …) FAILS — that is an API where a screen should be. A 3xx/4xx/5xx is not this
 gate's business (a sign-in, a missing route, a dead app have their own checks) and is listed, not failed.
 Measured on Exampleu, 2026-11-09: of 21 tiles, `ollama` alone answered 200 text/plain.
-WHERE IT RUNS. On an office (`bbox baseline`, scripts/ci/gates.sh): the measure. Where no console runs (CI, a
+WHERE IT RUNS. On an office (`dgo baseline`, scripts/ci/gates.sh): the measure. Where no console runs (CI, a
 fresh clone) there is nothing to measure and it says so and passes — `--self-test` is what proves there that
 it can fail.
 """

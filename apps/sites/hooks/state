@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: state — what this app holds, one `<name> <value>` per line:  ./bbox sites state
+#: state — what this app holds, one `<name> <value>` per line:  ./dgo sites state
 #: The sites it manages and the checks it ran (sites.db), and the files of public/, its cached copy of every site it
 #: serves; told the renderer's container (data/sites/renders), the screenshots the beauty check kept. The data move
 #: (platform/manager/datahome.py, DGO-2019) reads it before it moves a store and again after, and sends the store back

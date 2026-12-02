@@ -332,3 +332,23 @@ test("an unreadable line file is an empty line, never a crash", () => {
   fs.writeFileSync(file, JSON.stringify({ v: 1, items: [{ qid: "1", kind: "new", target: "pending-f", text: "ok" }, { bad: 1 }] }));
   assert.equal(createTurnQueue({ file, cap: 4, active: () => 0, start: async () => "x", log: quiet }).length(), 1);
 });
+
+test("held: refused only by another drive of the same adapter — not backed off, not counted, tried at the next look (msg 2243)", async () => {
+  const file = tmpFile();
+  const sent = [];
+  let hand = true;                                   // another drive of this adapter holds the hand
+  const q = createTurnQueue({ file, cap: 8, active: () => 0, log: quiet, now: () => 1000,
+                              retryable: (e) => e.code === "locked", held: (e) => !!e.held,
+                              start: async (it) => {
+                                if (hand) { const e = new Error("locked"); e.code = "locked"; e.held = true; throw e; }
+                                sent.push(it.text);
+                              } });
+  q.enqueue("send", "local_s", "היי");
+  for (let i = 0; i < 5; i++) await q.tick();        // five looks while that drive runs
+  const [w] = onDisk(file);
+  assert.deepEqual([w.tries, w.after, w.sent], [undefined, undefined, undefined], "no back-off, no count, not «being started»");
+  assert.equal(q.allows(), false, "still first: a newcomer does not pass it");
+  hand = false;                                      // the drive ends: the next look sends it (the clock never moved)
+  await q.tick();
+  assert.deepEqual([sent, q.length()], [["היי"], 0]);
+});

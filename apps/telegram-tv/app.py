@@ -566,14 +566,14 @@ def _placeholder_svg(title: str, sub: str = "") -> Response:
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600" viewBox="0 0 400 600">'
         '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">'
-        '<stop offset="0" stop-color="#384629"/><stop offset="1" stop-color="#141b0f"/>'
+        '<stop offset="0" stop-color="#384629"/><stop offset="1" stop-color="#0f1915"/>'
         "</linearGradient></defs>"
         '<rect width="400" height="600" fill="url(#g)"/>'
         '<text x="200" y="300" text-anchor="middle" dominant-baseline="middle" '
         'font-family="system-ui,sans-serif" font-size="140" font-weight="700" fill="#a9b84c">'
         f"{initial}</text>"
         f'<text x="200" y="420" text-anchor="middle" font-family="system-ui,sans-serif" '
-        f'font-size="26" fill="#a2a8a2">{label}</text></svg>')
+        f'font-size="26" fill="#a9b6af">{label}</text></svg>')
     return Response(svg, media_type="image/svg+xml",
                     headers={"Cache-Control": "no-store", "X-TV-Poster": "pending"})
 

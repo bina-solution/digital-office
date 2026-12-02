@@ -264,11 +264,26 @@ Still to capture when the engine is free: the two screens at 390px, and the forg
 The short version:
 
 ```bash
-./bbox app git prepare                       # bootstrap the forge credential (idempotent)
+./dgo app git prepare                       # bootstrap the forge credential (idempotent)
 curl -s http://git:8978/api/overview         # forge, local repos, accounts, mirrors
 ./scripts/dc logs --tail 50 git
 ./scripts/dc logs --tail 50 forge
 ```
+
+## Ops that change a repository's settings
+
+These three change the repository ITSELF on the provider, not its content, so each is a write: a read-only account
+refuses it with 403 (`READONLY_OPS`), and each is GitHub-only for now — Forgejo and GitLab answer 501, nothing sent.
+Each refuses a bad input with 400 before any call, and `repo` is exactly `owner/name`.
+
+| op | body | what it does |
+|---|---|---|
+| `updateRepo` | `{repo, has_discussions\|has_issues\|has_wiki\|has_projects: bool, description\|homepage: text}` | `PATCH /repos/{repo}` with only the fields given; a field GitHub did not take is a 502 naming it (DGO-2591) |
+| `setRepoSecret` | `{repo, name, value}` | sets one Actions secret: `GET …/actions/secrets/public-key`, seals `value` to that key with libsodium's sealed box (PyNaCl), `PUT …/actions/secrets/{name}` `{encrypted_value, key_id}`. `name` is `^[A-Z_][A-Z0-9_]{0,99}$` and not `GITHUB_…`; `value` is non-empty text up to 48 KB, sent as given. The value is never logged, never answered and never kept: the answer is `{repo, name, result: created\|updated}` (C12, DGO-2623) |
+| `setRepoTopics` | `{repo, topics: [...]}` | `PUT /repos/{repo}/topics` `{names}`: GitHub REPLACES the list, so `[]` clears it. Each topic is `^[a-z0-9][a-z0-9-]{0,49}$`, at most 20; the answer is the topics as GitHub now has them, and a list that did not take is a 502 (DGO-2592) |
+
+The token needs the right to do it: a classic PAT `repo`, a fine-grained token or an App «Administration: write» for
+topics and «Secrets: write» for secrets. `tests/test_repo_settings.py` proves both new ops against a stand-in GitHub.
 
 ## The one trap that cost a clone
 

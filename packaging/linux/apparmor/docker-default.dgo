@@ -55,8 +55,8 @@
 # engine applies anyway, and names ABI 3.0 (which keeps `network unix`, as Docker documents). A
 # container that needs AF_ALG or AF_VSOCK is a finding to name, not a rule to widen.
 #
-# Loading it is a HOST policy change and the owner's act: `sudo ./bbox apparmor install`.
-# Checking it needs no privilege at all: `./bbox apparmor validate`.
+# Loading it is a HOST policy change and the owner's act: `sudo ./dgo apparmor install`.
+# Checking it needs no privilege at all: `./dgo apparmor validate`.
 
 abi <abi/3.0>,
 

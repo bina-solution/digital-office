@@ -354,12 +354,16 @@ def live_trigger_schemas() -> dict[str, set[str]] | None:
     try:
         ps = subprocess.run(["docker", "ps", "--format", "{{.Names}}"],
                             capture_output=True, text=True, timeout=30, env=env)
-        pg = next((n for n in ps.stdout.split() if n.startswith("n8n-postgres-")), None)
+        # n8n's database: its own Postgres, or on a new office the platform's sql (scripts/n8n_db.py, DGO-2542)
+        sys.path.insert(0, str(REPO / "scripts"))
+        import n8n_db
+        prefix = ("supabase-db" if n8n_db.own_postgres_off(REPO) else "n8n-postgres") + "-"
+        pg = next((n for n in ps.stdout.split() if n.startswith(prefix)), None)
         if not pg:
-            print("  live check SKIPPED: no n8n-postgres-* container running.")
+            print(f"  live check SKIPPED: no {prefix}* container running.")
             return None
         out = subprocess.run(
-            ["docker", "exec", pg, "psql", "-U", "example", "-d", "n8n", "-tAc",
+            ["docker", "exec", pg, "psql", *n8n_db.HOST, "-U", "example", "-d", "n8n", "-tAc",
              'select id || E\'\\t\' || nodes::text from workflow_entity'],
             capture_output=True, text=True, timeout=120, env=env)
         if out.returncode != 0:
@@ -474,7 +478,7 @@ def main() -> int:
                           f"{only_repo}")
                 if only_live:
                     print(f"      live but not in the blueprint (a push would REMOVE it): {only_live}")
-            print("    Fix: push the blueprint (`bbox n8n push`). Until then production silently\n"
+            print("    Fix: push the blueprint (`dgo n8n push`). Until then production silently\n"
                   "    discards every value sent for the fields listed as 'NOT LIVE'.\n")
 
     if not findings and not drops:

@@ -11,5 +11,5 @@ reaches_people: false
 acts: true
 check: the line shows the item with the state בתהליך
 ---
-1. `./bbox project-pln tasks start <ref> --as azaria`
+1. `./dgo project-pln tasks start <ref> --as azaria`
 2. Say the item is in progress, with its ref.

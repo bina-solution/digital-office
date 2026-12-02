@@ -39,14 +39,14 @@ description: "כל מי שהעסק עובד איתו — אנשים וארגונ
 המפתח של היישום.
 
 ```bash
-./bbox apps enable entities
-./bbox run
-./bbox entities list customer
-./bbox entities show ent_…
-./bbox entities party ent_…
+./dgo apps enable entities
+./dgo run
+./dgo entities list customer
+./dgo entities show ent_…
+./dgo entities party ent_…
 ```
 
 ## איפה זה כתוב
 
-- חלוקת הדומיינים (זהות · ישויות · מסמכים): `ai/context/business-domains.md`
+- חלוקת הדומיינים (זהות · ישויות · מסמכים): `context/private/docs/business-domains.md`
 - התדריך לסוכנים: `apps/entities/AGENT.md`

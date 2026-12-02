@@ -28,7 +28,7 @@ import pathlib, re, sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
-TARGETS = ["bbox"]
+TARGETS = ["dgo"]   # the command's file (bbox is its one-line alias since cli-102)
 TARGET_DIRS = ["scripts", ".github/workflows"]
 
 EXEMPT = {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """herd_map — what runs on each office of the herd, against where it should run (DGO-915).
 
-`./bbox computers herd` gathers one bundle and runs this on it (the path is argv[1]):
+`./dgo computers herd` gathers one bundle and runs this on it (the path is argv[1]):
 
     {"self": "macbook", "read_at": "2026-10-21T15:00:00Z",
      "offices": {"macbook":   {"local": true, "inspect": [<docker inspect>…], "df": <docker system df -v>,
@@ -26,7 +26,7 @@ For each office it prints:
 Then it prints the apps that run on more than one office. Exit 0 when nothing differs, 1 when
 something does, 2 when the bundle or the target cannot be read. `--json` prints the same as data.
 
-`--map` (`./bbox computers map`, DGO-1960) answers instead with the network as it IS — every office the reads or the
+`--map` (`./dgo computers map`, DGO-1960) answers instead with the network as it IS — every office the reads or the
 links name, its link (as dgo-extend measures it, `bundle["links"]`), its engine, what runs and what is stopped, its
 follow — with no target: from the declaration it takes only how to name a container, and does without it. Exit 0.
 """
@@ -188,6 +188,12 @@ class Target:
             self.alias[key] = key
             for a in (o or {}).get("aliases") or []:
                 self.alias[a] = key
+        # a client's office is a herd of its own (herd.yaml `clients`, DGO-1840): what it runs is the client's, never a
+        # place of ours — it was read as one, and the page told us to move Exampleu's apps, its drive and n8n among them,
+        # onto our HP, and counted them as runs-twice and missing on vps1 (msg 947). Matched whatever the case, as
+        # clients.py matches them; a key that is also an office of ours (or its alias) stays ours
+        self.clients = {str(k).casefold(): v or {} for k, v in (doc.get("clients") or {}).items()
+                        if str(k) not in self.alias}
 
     def office(self, oid: str) -> str:
         return self.alias.get(oid, oid)
@@ -350,9 +356,13 @@ def compare(bundle: dict, target: Target, namer: Namer) -> dict:
             continue
         offices[key] = read_office(oid, o, namer)
         offices[key]["follow"] = follow_of(o, now, str((target.offices.get(key) or {}).get("follow") or ""))
+        if key.casefold() in target.clients and key not in target.offices:
+            offices[key]["client"] = str(target.clients[key.casefold()].get("herd") or key)
     runs_on: dict = defaultdict(list)                  # app → offices where it runs
     present_on: dict = defaultdict(list)               # app → offices where anything of it is
     for key, r in offices.items():
+        if r.get("client"):                            # the client's apps are its own: nothing of ours runs there
+            continue
         for app, a in (r.get("apps") or {}).items():
             if a["running"]:
                 runs_on[app].append(key)
@@ -363,6 +373,9 @@ def compare(bundle: dict, target: Target, namer: Namer) -> dict:
         if r.get("error"):
             continue
         rep = {"in_place": [], "move": [], "left_over": [], "stopped_here": [], "missing": [], "base_stopped": [], "unplaced": []}
+        if r.get("client"):                            # compared with nothing here, and no difference of ours
+            r["report"] = rep
+            continue
         for app, a in sorted(r["apps"].items()):
             where = target.place(app, key)
             if where == "":
@@ -414,9 +427,15 @@ def render(res: dict, target: Target, bundle: dict) -> str:
             lines.append(f"   not read: {r['error']}")
             continue
         rep = r["report"]
+        if r.get("client"):
+            lines[-1] = f"== {title} — a client's own herd ({r['client']}): its apps are its own, compared with nothing here"
         lines.append(f"   {r['running']} running / {r['containers']} containers · {r['volumes']} volumes {gb(r['data'])}"
                      + (f" · the office is compose project '{r['own']}'" if r["own"] else ""))
         lines.append("   " + r["follow"]["line"])
+        if r.get("client"):
+            runs = sorted(app for app, a in (r.get("apps") or {}).items() if a["running"])
+            lines.append("   runs           " + (", ".join(runs) or "nothing"))
+            continue
         if rep["in_place"]:
             lines.append("   in place       " + ", ".join(rep["in_place"]))
         if rep["base_stopped"]:
@@ -451,7 +470,7 @@ def render(res: dict, target: Target, bundle: dict) -> str:
     return "\n".join(lines)
 
 
-# ── the live map (`./bbox computers map`, DGO-1960): what IS, with no target ──────────────────────────────────────
+# ── the live map (`./dgo computers map`, DGO-1960): what IS, with no target ──────────────────────────────────────
 # The same reads as the comparison, plus the links as dgo-extend measures them (`bundle["links"]`, its GET /api/link),
 # answered as they are: an office the link names but no machine answered for is still on the map, as «not read».
 def live_map(bundle: dict, namer: Namer) -> dict:
@@ -490,7 +509,7 @@ def render_map(m: dict) -> str:
     lines = [f"network map — read live from {m.get('read_from') or 'this office'} at {m.get('read_at', '')}: this office's "
              "engine, each linked office's machine, and the links as dgo-extend measures them"]
     if not m.get("links_read"):
-        lines.append("   links: NOT READ — dgo-extend did not answer here, so no link state is shown (`./bbox dgo link status`)")
+        lines.append("   links: NOT READ — dgo-extend did not answer here, so no link state is shown (`./dgo link status`)")
     for oid, r in sorted(m["offices"].items(), key=lambda kv: (not kv[1]["this_office"], kv[0])):
         lines.append("")
         lines.append(f"== {r['label']} ({oid})" + (" — this office" if r["this_office"] else ""))

@@ -74,7 +74,7 @@ APP = os.environ.get("COVERAGE_APP", "indox")
 #: Unset, the fence is 0: everything this instance still holds. That is a real window and not an
 #: ever-sticky union, because the tool reads at most the newest 2000 executions per workflow. A lane
 #: that wants "only what this battery just executed" passes the ids it saw, both of them real:
-#:   COVERAGE_SINCE_ID=1684000 COVERAGE_UNTIL_ID=1684897 bbox baseline
+#:   COVERAGE_SINCE_ID=1684000 COVERAGE_UNTIL_ID=1684897 dgo baseline
 SINCE_ID = int(os.environ.get("COVERAGE_SINCE_ID") or 0)
 UNTIL_ID = os.environ.get("COVERAGE_UNTIL_ID") or None
 SINCE_FROM_ENV = "COVERAGE_SINCE_ID" in os.environ

@@ -67,10 +67,16 @@ rc() { docker exec "${C}" redis-cli ${PW:+-a "${PW}"} --no-auth-warning "$@" 2>/
 #                               names this one's outposts. Measured 2026-11-10 on vps1 (DGO-1512): one
 #                               such list, no TTL, left behind in db1 with no authentik running — it
 #                               never drains, so this check counted it on every export there.
+#   dgo:telegram:relay:status   (the exact key) the group relay's live status JSON (apps/azaria-group/relay/
+#                               relay_group.py Status): rewritten at least once a minute while the relay runs and
+#                               never read back by it; its readers (`dgo telegram channel status`, grade.py) judge
+#                               it by its `at` and take a missing key as «no status». Measured 2026-11-27 on Exampleu:
+#                               the one key there without a TTL, and that night's nightly failed on it (DGO-2623).
 #
 # The last three were found BY THIS CHECK on its first real run (13 keys), which is the argument for
 # measuring rather than asserting: the prefix list written from a manual scan an hour earlier had
-# already missed a subsystem. `authentik` was found the same way, by its second office.
+# already missed a subsystem. `authentik` was found the same way, by its second office, and the relay's status by
+# the first office that runs the group relay with a nightly.
 LUA='local n=0 local s={} local c="0"
 repeat
   local r = redis.call("SCAN", c, "COUNT", 1000)
@@ -80,7 +86,7 @@ repeat
             or k:find("^n8n%.process_lock%.") or k:find("^incoming_docs_actions:")
             or k:find("^authentik_proxy_session_") or k:find("^_kombu%.binding%.")
             or k == "unacked" or k == "unacked_index" or k:find("^public:authentik_cache:")
-            or k == "authentik") then
+            or k == "authentik" or k == "dgo:telegram:relay:status") then
       if redis.call("TTL", k) == -1 then
         n = n + 1
         if #s < 8 then s[#s+1] = k end

@@ -127,7 +127,7 @@ def test_connections_verdict():
 
 
 BBOX_RENAME = re.search(r"^    # every enabled app's hook, twice.*?^    exit \"\$\{rc\}\" ;;\n",
-                        (ROOT / "bbox").read_text(), re.S | re.M).group(0).replace('exit "${rc}" ;;', 'echo "EXIT=${rc}"')
+                        (ROOT / "dgo").read_text(), re.S | re.M).group(0).replace('exit "${rc}" ;;', 'echo "EXIT=${rc}"')
 STRICT = "set -euo pipefail\n"
 
 

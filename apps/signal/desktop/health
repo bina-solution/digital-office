@@ -1,6 +1,6 @@
 #!/bin/sh
 # /usr/local/bin/signal-health [--json] — is this desktop's Signal usable (DGO-1264). It is the container's own
-# healthcheck (docker-compose.yml), which is what the console's «ready» reads, and what `./bbox signal status`
+# healthcheck (docker-compose.yml), which is what the console's «ready» reads, and what `./dgo signal status`
 # asks. Exit 0 well, 1 not. POSIX sh.
 #   door     the front door answers on :3000 (asked from inside, where it admits the loopback; from outside
 #            it admits only the edge and the console, so a probe by URL would read its 403 as «down»)

@@ -34,41 +34,41 @@ description: להעלות לשכה על Mac — git clone ו-./bbox run. הלש�
 2. העלו את הלשכה:
 
    ```bash
-   ./bbox run
+   ./dgo run
    ```
 
    בהרצה הראשונה `bbox` מוריד גרסה נעולה ובדוקה של Lima, מקים את המכונה, ומעביר אליה את הפקודה.
-   `./bbox install macos` ו-`./bbox engine start` מקימים רק את המנוע. `./bbox run` מקים את המנוע ומעלה את הלשכה.
+   `./dgo install macos` ו-`./dgo engine start` מקימים רק את המנוע. `./dgo run` מקים את המנוע ומעלה את הלשכה.
 
 3. אין קובץ `.env`? ההרצה הראשונה יוצרת אחד: סודות אקראיים, `DEPLOYMENT_NAME=local`, והקצה על פורט 8080.
    אחר כך כתבו בו את שם העסק, `BUSINESS_NAME`.
 
 הכתובות של הלשכה הן `http://<app>.localhost:8080`. ב-macOS תהליך בלי הרשאות לא יכול לפתוח את פורט 80.
 
-**אם כתבתם `.env` ביד:** כל כתובת שהדפדפן פותח (`*_BASE_URL`, `AUTH_EXTERNAL_URL`) חייבת לכלול `:8080`. בלי זה כל אפליקציה שמאחורי הכניסה תחזיר 404, ו-`bbox status` עדיין יראה הכול ירוק.
+**אם כתבתם `.env` ביד:** כל כתובת שהדפדפן פותח (`*_BASE_URL`, `AUTH_EXTERNAL_URL`) חייבת לכלול `:8080`. בלי זה כל אפליקציה שמאחורי הכניסה תחזיר 404, ו-`dgo status` עדיין יראה הכול ירוק.
 
 ## איך בודקים שזה עבד
 
 ```bash
-./bbox engine status
-./bbox status
+./dgo engine status
+./dgo status
 ```
 
 נמדד על Mac עם 8 GB: ההרצה הראשונה החמה לקחה כחמש דקות, ו-33 מתוך 33 שירותים היו תקינים.
 
-![הפלט של ./bbox engine status במסוף של Mac](/shots/macos-engine-status.light.he.png)
+![הפלט של ./dgo engine status במסוף של Mac](/shots/macos-engine-status.light.he.png)
 
 ## המנוע
 
 | פקודה | מה היא עושה |
 |---|---|
-| `./bbox engine start` | מפעיל את המנוע |
-| `./bbox engine stop` | עוצר את המנוע |
-| `./bbox engine status` | מצב המנוע |
-| `./bbox engine shell` | מסוף בתוך המכונה |
-| `./bbox engine doctor` | בדיקת המנוע |
+| `./dgo engine start` | מפעיל את המנוע |
+| `./dgo engine stop` | עוצר את המנוע |
+| `./dgo engine status` | מצב המנוע |
+| `./dgo engine shell` | מסוף בתוך המכונה |
+| `./dgo engine doctor` | בדיקת המנוע |
 
-שימו לב: `./bbox engine shell` מפעיל מנוע שעצור. בדקו קודם `./bbox engine status`.
+שימו לב: `./dgo engine shell` מפעיל מנוע שעצור. בדקו קודם `./dgo engine status`.
 
 ## שינה ומכסה
 

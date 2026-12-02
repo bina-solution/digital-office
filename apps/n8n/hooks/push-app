@@ -2,8 +2,8 @@
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 
-# push-app — the RAPID per-app deploy verb behind `bbox n8n push <app>` (and `--wf <id>` for one
-# workflow). Plan: ai/context/n8n-as-code-migration.md. This is the successor to
+# push-app — the RAPID per-app deploy verb behind `dgo n8n push <app>` (and `--wf <id>` for one
+# workflow). Plan: context/dgo/n8n-as-code-migration.md. This is the successor to
 # scripts/ops/deploy-workflow.sh, with the two failure classes it existed for solved at the root:
 #
 #   * updates go through the n8n REST API (PUT /workflows/:id), so nothing is ever imported
@@ -14,7 +14,7 @@ export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 #     forced "restart main" rituals after SQL activation.
 #
 # NO instance-global steps run here (owner/credentials/schema/gates/restart — that is
-# `bbox n8n push all`). Compile is wrap.mjs (the lossless graft); only workflows whose COMPILED
+# `dgo n8n push all`). Compile is wrap.mjs (the lossless graft); only workflows whose COMPILED
 # sha changed since the last push-app are sent (cache under .push-cache/<app>.tsv).
 #
 # Brand-NEW workflows (id absent live) cannot be API-created without n8n minting a fresh id —
@@ -33,7 +33,7 @@ log() { echo "[push-app] $*"; }
 # routinely left root-owned by a container-side `reconcile.py render` (see lib.sh). Repair before
 # touching either, or the push dies mid-compile with a raw Node EACCES — and the .push-cache case
 # is worse: it fails AFTER a successful push, so the sha cache silently goes stale and the next
-# `bbox n8n status` reports drift that is not real.
+# `dgo n8n status` reports drift that is not real.
 ensure_generated_writable || die "cannot write .generated — see the message above"
 ensure_generated_writable "${N8N_DIR}/.push-cache" || true
 
@@ -59,10 +59,10 @@ done
 [ -n "${APP}" ] || { echo "usage: push-app <app> [wfId ...] [--all|--dry-run|--force|--prime]" >&2; exit 2; }
 
 # AN APP THIS OFFICE HAS SWITCHED OFF IS NOT PUSHED — refused here, before anything is compiled or
-# sent. Measured 2026-10-11 on the HP office: `bbox n8n push indox` created SIXTY-NINE workflows in
+# sent. Measured 2026-10-11 on the HP office: `dgo n8n push indox` created SIXTY-NINE workflows in
 # the live instance and activated sixty-one of them (the INDOX scheduler, every extractor, the sync
 # engines) for an app whose own state is `disabled` — and whose n8n is disabled too — so the office
-# was handed automations its declaration says are not part of it. `bbox n8n push all` never had this
+# was handed automations its declaration says are not part of it. `dgo n8n push all` never had this
 # hole: the compiler filters by enablement. The scoped verb asks "where are this app's blueprints",
 # which is a different question from "should they run here". An app ABSENT from the state file is not
 # declared off and pushes as before; platform.state.yaml is the one writer of enablement, and this
@@ -95,7 +95,7 @@ elif not w and isinstance(e, dict) and (str(e.get("state") or "").strip().lower(
   if [ "${_declared_off}" = "1" ]; then
     echo "Error: '${APP}' is disabled in platform.state.yaml — its workflows are not part of this office," >&2
     echo "       and pushing them would create and activate them in the live n8n. Enable it first" >&2
-    echo "       (./bbox apps enable ${APP}), or declare 'workflows: here' on its entry when it runs in a" >&2
+    echo "       (./dgo apps enable ${APP}), or declare 'workflows: here' on its entry when it runs in a" >&2
     echo "       linked office and this office's n8n is to run its workflows." >&2
     exit 1
   fi
@@ -122,7 +122,7 @@ case "${_gc}" in
             exit 1; } ;;
 esac
 
-docker ps --format '{{.Names}}' | grep -Fxq "${N8N_CONTAINER}" || { echo "Error: '${N8N_CONTAINER}' not running — per-app push needs the live API. For instance birth use 'bbox n8n push all'." >&2; exit 1; }
+docker ps --format '{{.Names}}' | grep -Fxq "${N8N_CONTAINER}" || { echo "Error: '${N8N_CONTAINER}' not running — per-app push needs the live API. For instance birth use 'dgo n8n push all'." >&2; exit 1; }
 
 # Resolve the app's blueprint dir from its manifest (same resolver push uses).
 _rel="$( cd "${REPO_ROOT}" && python3 platform/manager/reconcile.py blueprints --for "${APP}" | tr -d '\r' | cut -f2 )" \
@@ -130,7 +130,7 @@ _rel="$( cd "${REPO_ROOT}" && python3 platform/manager/reconcile.py blueprints -
 [ -n "${_rel}" ] || { echo "Error: app '${APP}' declares no n8n blueprint." >&2; exit 1; }
 DIR="${REPO_ROOT}/${_rel}"
 
-# ── API key ensure — runs FIRST (before any early exit): every bbox n8n live verb (push,
+# ── API key ensure — runs FIRST (before any early exit): every dgo n8n live verb (push,
 # test, plan, exec) leans on the .env key, and "0 pushed" must still leave the machine ready.
 # Keys are PER-INSTANCE (minted in n8n, not configured), so a fresh machine — or a key from
 # another deployment (the VPS's key in a laptop .env, measured 2026-08-16 as HTTP 401) — must
@@ -155,8 +155,8 @@ ensure_api_key() {
         const lg=await req("/rest/login","POST",{emailOrLdapLoginId:process.env.OE,password:process.env.OP});
         if(!lg.sc){console.error("login failed HTTP "+lg.st);process.exit(1)}
         const cookie=lg.sc.map(c=>c.split(";")[0]).join("; ");
-        // The bbox verbs span workflows AND executions (test/exec diagnosis) — a
-        // workflow-only-scoped key 403s bbox n8n exec (measured), and the scopes field is
+        // The dgo verbs span workflows AND executions (test/exec diagnosis) — a
+        // workflow-only-scoped key 403s dgo n8n exec (measured), and the scopes field is
         // MANDATORY (measured: plain create is 400). So: DISCOVER the scope enum this build
         // actually offers this role (GET /rest/api-keys/scopes) and request all of it; fall
         // back through known-good sets. Self-adapting, no name guessing.
@@ -218,7 +218,7 @@ _cache_write() {  # $1 = space-list of ids JUST SYNCED with live ("all" = every 
   # bumps on every save, ours included (which is exactly right: base = the moment we synced).
   _synced="${1:-all}"
   _vids="$(docker exec -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG_CONTAINER}" \
-    psql -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc \
+    psql -h 127.0.0.1 -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc \
     'select id||chr(9)||coalesce(((extract(epoch from "updatedAt")*1000)::bigint)::text,'"'"''"'"') from workflow_entity;' 2>/dev/null | tr -d '\r')"
   touch "${CACHE}"
   { for _f in "${GEN}"/*.json; do
@@ -257,7 +257,7 @@ else
   done
 fi
 if [ -z "${CHANGED}" ]; then
-  log "${APP}: nothing changed since last push — 0 pushed. (Name workflows to force: bbox n8n push ${APP} <wfId>)"
+  log "${APP}: nothing changed since last push — 0 pushed. (Name workflows to force: dgo n8n push ${APP} <wfId>)"
   exit 0
 fi
 if [ "${DRY}" = "1" ]; then
@@ -296,7 +296,7 @@ fi
 # case and is still safe: the human's version remains in n8n's own workflow version chain.
 if [ "${FORCE}" != "1" ]; then
   _live_now="$(docker exec -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG_CONTAINER}" \
-    psql -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc \
+    psql -h 127.0.0.1 -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -tAc \
     'select id||chr(9)||coalesce(((extract(epoch from "updatedAt")*1000)::bigint)::text,'"'"''"'"')||chr(9)||to_char("updatedAt",'"'"'HH24:MI'"'"') from workflow_entity;' 2>/dev/null | tr -d '\r')"
   CONFLICTS=""
   for _id in ${CHANGED}; do
@@ -306,7 +306,7 @@ if [ "${FORCE}" != "1" ]; then
     if [ -n "${_now}" ] && [ -n "${_base}" ] && [ "${_now}" != "${_base}" ]; then
       CONFLICTS="${CONFLICTS} ${_id}"
       echo "[push-app] CONFLICT ${_id} — changed LIVE (${_when}, likely a human in the editor) after your last sync." >&2
-      echo "           Nothing was overwritten. Fix: bbox n8n pull ${APP} ${_id}  → re-apply your edit (see git diff) → bbox n8n push ${APP} ${_id}" >&2
+      echo "           Nothing was overwritten. Fix: dgo n8n pull ${APP} ${_id}  → re-apply your edit (see git diff) → dgo n8n push ${APP} ${_id}" >&2
     fi
   done
   if [ -n "${CONFLICTS}" ]; then
@@ -377,7 +377,7 @@ function req(method,p,body){return new Promise((res,rej)=>{const d=body?JSON.str
       if(up.st<200||up.st>=300){
         // A WEAK dependency being absent is not a deploy failure. n8n refuses to publish a
         // workflow whose executeWorkflow target is not imported, and a scoped
-        // `bbox n8n push <app>` imports only that app. indox declares chat as
+        // `dgo n8n push <app>` imports only that app. indox declares chat as
         //   {capability: chat, strength: wants, dependency: weak, ops: [sendDocument]}
         // so INDOX genuinely works without WhatsApp — and indoxGmailActionProcessor01
         // referencing whatsappSendDoc01 made the whole push exit non-zero anyway. The app
@@ -386,7 +386,7 @@ function req(method,p,body){return new Promise((res,rej)=>{const d=body?JSON.str
         // Reported as SKIP, naming the workflow it wanted, so it can never be mistaken for
         // "published". Anything else still FAILs.
         const m=/references workflow ([A-Za-z0-9_-]+)/.exec(up.body||"");
-        if(up.st===400&&m){out.push("SKIP  update "+id+" — needs "+m[1]+", which belongs to an app outside this push scope (weak dependency; run `bbox n8n push all` to include it)");continue;}
+        if(up.st===400&&m){out.push("SKIP  update "+id+" — needs "+m[1]+", which belongs to an app outside this push scope (weak dependency; run `dgo n8n push all` to include it)");continue;}
         out.push("FAIL update "+id+" HTTP "+up.st+" "+up.body.slice(0,120));continue;
       }
       // [retirement 2026-08-31] The blueprint is the source of truth in BOTH directions:
@@ -417,7 +417,7 @@ for _id in ${NEW_IDS}; do
   _act="$(node -e "process.stdout.write(require('${GEN}/${_id}.json').active?'1':'0')" 2>/dev/null || echo 0)"
   if [ "${_act}" = "1" ]; then
     docker exec -e PGPASSWORD="$(read_env POSTGRES_PASSWORD)" "${PG_CONTAINER}" \
-      psql -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -q -tAc \
+      psql -h 127.0.0.1 -U "$(read_env POSTGRES_USER)" -d "$(read_env POSTGRES_DB)" -q -tAc \
       "UPDATE workflow_entity SET active=true, \"activeVersionId\"=\"versionId\" WHERE id='${_id}';" >/dev/null
     log "created ${_id} (import + publish; schedule triggers of NEW workflows register on next main restart)"
   else

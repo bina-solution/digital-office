@@ -2,7 +2,7 @@
 # refactor; merged here so this app owns its complete definition.
 services:
   glitchtip:
-    image: glitchtip/glitchtip:6.2.2
+    image: glitchtip/glitchtip:6.2.2@sha256:ef28cc4b92c8c9e427b8ddd55682d6aa155129ddf1c5db5f6bbbd09155fd3b6e
     container_name: glitchtip-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     deploy:
@@ -82,7 +82,7 @@ services:
     - traefik.http.services.glitchtip.loadbalancer.healthcheck.interval=${HEALTHCHECK_INTERVAL:-30s}
     - traefik.http.services.glitchtip.loadbalancer.healthcheck.timeout=${HEALTHCHECK_TIMEOUT:-10s}
   glitchtip-worker:
-    image: glitchtip/glitchtip:6.2.2
+    image: glitchtip/glitchtip:6.2.2@sha256:ef28cc4b92c8c9e427b8ddd55682d6aa155129ddf1c5db5f6bbbd09155fd3b6e
     container_name: glitchtip-worker-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     command: ./bin/run-celery-with-beat.sh
@@ -126,7 +126,7 @@ services:
         max-size: 10m
         max-file: '3'
   glitchtip-migrate:
-    image: glitchtip/glitchtip:6.2.2
+    image: glitchtip/glitchtip:6.2.2@sha256:ef28cc4b92c8c9e427b8ddd55682d6aa155129ddf1c5db5f6bbbd09155fd3b6e
     container_name: glitchtip-migrate-${DEPLOYMENT_NAME:-bina-deployment}
     command: ./bin/run-migrate.sh
     deploy:
@@ -149,7 +149,7 @@ services:
         max-size: 10m
         max-file: '3'
   glitchtip-postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     container_name: glitchtip-postgres-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     deploy:
@@ -171,7 +171,7 @@ services:
     - POSTGRES_PASSWORD=${GLITCHTIP_DB_PASSWORD:?set in .env}
     volumes:
     # the database, in the DGO folder's data/glitchtip/db (DGO-2019; it was the volume glitchtip_postgres_data, moved
-    # once by `bbox run` with the database stopped). Backed up by hooks/backup's pg_dump in full mode (config mode carries
+    # once by `dgo run` with the database stopped). Backed up by hooks/backup's pg_dump in full mode (config mode carries
     # none, by its own decision), never as files (SKIPVOL)
     - ../../data/glitchtip/db:/var/lib/postgresql/data
     networks:
@@ -195,7 +195,7 @@ services:
     # redis:7-alpine anyway, so this reuses an image already on disk instead of adding a second one.
     # It stays a SEPARATE instance on glitchtip-internal on purpose: the shared cache runs
     # maxmemory 256mb + noeviction, and a celery backlog there would take the platform down.
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: glitchtip-valkey-${DEPLOYMENT_NAME:-bina-deployment}
     restart: unless-stopped
     deploy:

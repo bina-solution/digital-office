@@ -1,5 +1,5 @@
 {
-  "_comment": "FIXTURE — a compiled registry (.generated/registry/office.apps.json) as layer 0 renders it, for the catalog contract in ai/context/dgo-remote-apps.md. Not a second source: the shape is asserted against the real compiler by apps/dgo-extend/tests/phase3.py.",
+  "_comment": "FIXTURE — a compiled registry (.generated/registry/office.apps.json) as layer 0 renders it, for the catalog contract in context/private/docs/dgo-remote-apps.md. Not a second source: the shape is asserted against the real compiler by apps/dgo-extend/tests/phase3.py.",
   "generated_by": "platform/manager/reconcile.py",
   "apps": [
     {

@@ -110,7 +110,7 @@ def _from_dc_config():
 
 def data_home_stores():
     """The stores every app declares in the DGO folder — `data.paths` under data/ of apps/*/app.json and
-    platform-base/*/app.json (DGO-2019). `bbox run`'s data move makes each before `up` (seeded, or moved into from its
+    platform-base/*/app.json (DGO-2019). `dgo run`'s data move makes each before `up` (seeded, or moved into from its
     old volume or folder), so a fresh checkout's render binds them before they exist and that is no miss: a bind to
     data/ that NO app declares still is."""
     import json
@@ -176,7 +176,7 @@ def host_paths(cfg):
             yield name, "env_file", e if isinstance(e, str) else e.get("path", "")
 
 
-# "${SCRIPT_DIR}/n8n-push", "${SCRIPTS}/x", "${REPO_ROOT}/bbox" — a script reaching for another
+# "${SCRIPT_DIR}/n8n-push", "${SCRIPTS}/x", "${REPO_ROOT}/dgo" — a script reaching for another
 # file in the tree by variable-rooted path.
 SCRIPT_REF = re.compile(r'"\$\{(SCRIPT_DIR|SCRIPTS|REPO_ROOT|UM_DIR|SELF_DIR)\}/([\w./-]+)"')
 # SCRIPT_DIR/SELF_DIR/UM_DIR are each script's OWN directory — resolving them to a fixed
@@ -356,7 +356,7 @@ def main():
         print(f"G0 FAIL - {len(dead_fails)} script(s) invoke a sibling that does not exist:")
         for src, ref, resolved in dead_fails:
             print(f"  {src}: {ref}   ->   {resolved}")
-        print("  -> the file moved; call it through ./bbox so the path cannot rot again")
+        print("  -> the file moved; call it through ./dgo so the path cannot rot again")
     for s in dead_stale:
         print(f"G0 FAIL - {s}")
 
@@ -380,7 +380,7 @@ def main():
         for f, ref, n in dead_waived:
             print(f"  {f}: {ref}   x{n}")
     if made:
-        print(f"G0 note — {len(made)} declared store(s) in data/ not made yet: `bbox run`'s data move makes each before "
+        print(f"G0 note — {len(made)} declared store(s) in data/ not made yet: `dgo run`'s data move makes each before "
               f"`up` (DGO-2019): {', '.join(sorted({r for _, _, r in made}))}")
     print(f"G0 PASS — all {checked - len(waived) - len(made)} enforced host paths exist (from {how})")
     return 0

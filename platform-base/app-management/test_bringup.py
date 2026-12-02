@@ -668,11 +668,11 @@ def test_a_compiler_that_hangs_never_strands_the_apps_own_bring_up(monkeypatch):
     assert app._closure_services("notes") == []
 
 
-# ── a provider the app needs and that has NO container is brought up, by `bbox update`'s own bring-up ──
+# ── a provider the app needs and that has NO container is brought up, by `dgo update`'s own bring-up ──
 # DGO-1496: the wizard enabled drive on Exampleu's core office, supabase had never been created, and the enable could
-# only NAME it. `bbox update` (43ed7457) learned to bring a provider up as a bring-up does: its prepare, its images,
+# only NAME it. `dgo update` (43ed7457) learned to bring a provider up as a bring-up does: its prepare, its images,
 # its containers alone, a wait as long as its first start may take, its onboard — scripts/provider-up.sh. The enable
-# brings up an absent provider through that same file, before the app's own prepare, as `bbox run` orders them.
+# brings up an absent provider through that same file, before the app's own prepare, as `dgo run` orders them.
 SUPABASE = ("platform-base", "supabase", 600, ["db", "storage", "kong"])
 
 
@@ -708,7 +708,7 @@ def test_an_enable_brings_up_a_provider_that_has_no_container_before_the_apps_ow
 
 def test_the_lock_is_not_held_while_a_provider_comes_up_and_is_for_the_apps_own_containers(plane, monkeypatch):
     """A provider's bring-up is as long as its first start: held under the lock, every other change waited (a
-    switch-off answered 409, `bbox run`'s converge timed out). The app's own prepare and containers keep it."""
+    switch-off answered 409, `dgo run`'s converge timed out). The app's own prepare and containers keep it."""
     _needs_supabase(plane, monkeypatch)
     seen = {}
     locks = lambda aid: (app._LIFECYCLE.locked(), app._app_lock(aid).locked())   # noqa: E731
@@ -743,7 +743,7 @@ def test_a_provider_another_enable_brought_up_meanwhile_is_not_brought_up_again(
 
 
 def test_a_provider_with_an_empty_key_of_its_own_is_refused_and_named(plane, monkeypatch):
-    """`bbox run` and `bbox update` make an empty key (scripts/env-secrets.py) before a bring-up. This plane runs
+    """`dgo run` and `dgo update` make an empty key (scripts/env-secrets.py) before a bring-up. This plane runs
     as root and does not write the owner's .env: a provider whose compose reads a key .env has no value for is
     refused, its keys named, and what makes them said."""
     _needs_supabase(plane, monkeypatch)
@@ -753,7 +753,7 @@ def test_a_provider_with_an_empty_key_of_its_own_is_refused_and_named(plane, mon
     assert code == 500 and not any(c.startswith(("provider-up", "hook:prepare", "create")) for c in plane)
     assert payload["create_errors"] == [
         "supabase, which notes needs, has no value yet in this office's .env for SUPABASE_DB_PASSWORD, "
-        "SUPABASE_JWT_SECRET — `bbox run` makes them (scripts/env-secrets.py, which names any it cannot); "
+        "SUPABASE_JWT_SECRET — `dgo run` makes them (scripts/env-secrets.py, which names any it cannot); "
         "switch notes on again after it"]
     assert payload["providers_down"] == ["db", "storage"]
 
@@ -780,7 +780,7 @@ def test_the_empty_keys_are_the_office_secrets_its_compose_reads_that_env_lacks(
 
 
 def test_the_converge_leaves_an_app_that_is_being_brought_up_to_its_bring_up(plane, monkeypatch):
-    """`bbox run`'s converge between an enable's two locks would create the app before its prepare."""
+    """`dgo run`'s converge between an enable's two locks would create the app before its prepare."""
     made = []
     monkeypatch.setattr(app, "_load_state", lambda: {"notes": {"state": "enabled"}})
     monkeypatch.setattr(app, "_load_manifests", lambda: [dict(APP)])
@@ -825,7 +825,7 @@ def test_a_sign_in_refresh_that_failed_for_a_provider_is_asked_again_for_the_app
 
 
 def test_a_provider_brought_up_gets_its_automations(plane, monkeypatch):
-    """`reconcile_once` imports what is missing only when `bbox run` asks: a provider brought up by the enable gets
+    """`reconcile_once` imports what is missing only when `dgo run` asks: a provider brought up by the enable gets
     its workflows with it, as the app gets its own."""
     _needs_supabase(plane, monkeypatch)
     monkeypatch.setattr(app, "_blueprint_apply",
@@ -947,7 +947,7 @@ def test_absent_services_no_plan_row_claims_are_named_and_nothing_is_brought_up(
 
 
 def test_a_provider_this_office_does_not_compile_is_not_brought_up(plane, monkeypatch):
-    """It runs on a linked office, or not at all: compose here has no such service (the question `bbox update` asks
+    """It runs on a linked office, or not at all: compose here has no such service (the question `dgo update` asks
     too). Named, never brought up; and when compose cannot say what it runs, nothing is."""
     for compiled in ({"kong", "notes"}, None):
         plane.clear()

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#: accounts [platform] — every social account: its network and kind (API or browser):  ./bbox social-list accounts
+#: accounts [platform] — every social account: its network and kind (API or browser):  ./dgo social-list accounts
 # Pipes the app's own CLI (apps/social-list/cli.py) into its container: no address, no key, no rebuild.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

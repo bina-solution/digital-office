@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-#: mkdir — get-or-create a folder path in «קבצים»:  ./bbox drive [-p <drive>] mkdir "/פגישות/2026-10-28"
+#: mkdir — get-or-create a folder path in «קבצים»:  ./dgo drive [-p <drive>] mkdir "/פגישות/2026-10-28"
 # The app's one door (hooks/cli → apps/drive/cli.py), on any of the office's drives.
 exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/cli" mkdir "$@"

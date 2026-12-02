@@ -13,7 +13,7 @@ name: ui-map
 on:
   push:
     branches: [main, release-v2-lockin, platform-os-refactor]
-    paths-ignore: ['.ci-cd/**']
+    paths-ignore: ['apps/ci/ui-map/**']
   workflow_dispatch:
     inputs:
       gate:
@@ -42,7 +42,7 @@ jobs:
     outputs:
       matrix: ${{ steps.pick.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - id: pick
         shell: bash
         run: |
@@ -69,10 +69,10 @@ jobs:
     # reach container IPs) — the exact environment where the capture is proven to work locally. Set
     # the UI_MAP_RUNNER repo variable to a self-hosted/larger label to override.
     runs-on: ${{ vars.UI_MAP_RUNNER != '' && vars.UI_MAP_RUNNER || fromJSON('["self-hosted", "portable", "ssd"]') }}
-    timeout-minutes: 105   # 60 for the job + up to 45 that ops/prejob_waitfree.sh may hold it (memory, heat, a fresh boot)
+    timeout-minutes: 105   # 60 for the job + up to 45 that apps/ci-runner/prejob.sh may hold it (memory, heat, a fresh boot)
     env:
       # the UI stack: everything that serves a screen. Capture spins up its own Chromium
-      # containers (bbox ui-map), so no browser is in this list.
+      # containers (dgo ui-map), so no browser is in this list.
       # apitools = my-docs' BFF backend, but apitools PERSISTS to supabase Postgres — so
       # my-docs renders empty until `db` is up. The supabase stack (db/meta/rest/storage/
       # studio/kong) also backs the console drive view (storage:5000, via drive on
@@ -80,7 +80,7 @@ jobs:
       # sync/tests webhooks. WITHOUT these the map is a wall of "hostname not found" / empty
       # tables — they are the single biggest source of the error banners on the map.
       # mailserver+inbox back mailview and let the mail seed inject messages.
-      # Capture no longer uses browser42 — `bbox ui-map` builds a tiny single-purpose Chromium
+      # Capture no longer uses browser42 — `dgo ui-map` builds a tiny single-purpose Chromium
       # image and runs N of them on the stack network, reaching the console directly. So the heavy
       # browser42 trio (browser + mcp + caddy) is out of the bring-up entirely.
       # SERVICES is DERIVED (see the "Derive SERVICES" step). No roots = every app enabled in
@@ -98,11 +98,11 @@ jobs:
         n8n-task-runners,n8n-worker-1,n8n-worker-1-runners,n8n-worker-2,n8n-worker-2-runners
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {fetch-depth: 0}
 
       - name: Reset docker state (fresh-machine semantics)
-        run: ./bbox reset --force --remove-orphans || true
+        run: ./dgo reset --force --remove-orphans || true
 
       - name: Cap CPU limits to the runner
         run: |
@@ -128,8 +128,8 @@ jobs:
 
       - name: Rebuild app images from source (no stale UI)
         run: |
-          # ROOT CAUSE of "the screenshots are an old version": bbox run == `docker compose
-          # up -d` with NO --build, and bbox reset == `down -v` which KEEPS images. On the
+          # ROOT CAUSE of "the screenshots are an old version": dgo run == `docker compose
+          # up -d` with NO --build, and dgo reset == `down -v` which KEEPS images. On the
           # persistent self-hosted runner the app images are cached from earlier builds, and
           # compose never rebuilds on source changes — so capture photographs stale UI even
           # though checkout pulled current source. Force a rebuild of the first-party app
@@ -149,13 +149,13 @@ jobs:
       - name: Bring up the UI stack
         run: |
           . ./scripts/lib.sh && ensure_network   # one implementation (scripts/lib.sh)
-          BBOX_WAIT_TIMEOUT=600 ./bbox run --wait $SERVICES || \
+          BBOX_WAIT_TIMEOUT=600 ./dgo run --wait $SERVICES || \
             ./scripts/dc up -d $SERVICES
 
       - name: "TIMED: capture UI map + coverage"
         env:
           # sharded, containerized capture (no browser42). Push stays modest; a dispatch can raise
-          # shards to saturate the 32-core runner. bbox ui-map installs its own host deps + seeds.
+          # shards to saturate the 32-core runner. dgo ui-map installs its own host deps + seeds.
           UI_MAP_SHARDS: ${{ github.event_name == 'workflow_dispatch' && inputs.shards || '4' }}
           UI_MAP_GATE: ${{ inputs.gate && '1' || '0' }}
         run: |
@@ -179,8 +179,8 @@ jobs:
           # HARD-BOUND the whole capture with SIGKILL so the step ALWAYS finishes and the JOB
           # completes (a hung inner docker build/run ignores SIGTERM, so bound the top of the tree
           # with --signal=KILL). `|| true` keeps the step green (non-gating) so publish/upload run.
-          timeout --signal=KILL "${UI_MAP_STEP_TIMEOUT:-1500}" ./bbox ui-map --profile "${{ matrix.profile }}" 2>&1 | tee -a "$PROG" || \
-            echo "::warning::bbox ui-map (${{ matrix.profile }}) exited non-zero or was killed at ${UI_MAP_STEP_TIMEOUT:-1500}s" | tee -a "$PROG"
+          timeout --signal=KILL "${UI_MAP_STEP_TIMEOUT:-1500}" ./dgo ui-map --profile "${{ matrix.profile }}" 2>&1 | tee -a "$PROG" || \
+            echo "::warning::dgo ui-map (${{ matrix.profile }}) exited non-zero or was killed at ${UI_MAP_STEP_TIMEOUT:-1500}s" | tee -a "$PROG"
           kill "$HB" 2>/dev/null || true
           { echo "=== post-capture ==="; echo "UI_MAP_SECONDS=$(( $(date +%s) - t0 ))";
             echo "screenshots: $(ls -1 data/ui-map/output/ui/*.png 2>/dev/null | wc -l)";
@@ -191,7 +191,7 @@ jobs:
 
       - name: Publish UI-coverage report
         if: always() && hashFiles('ci-artifacts/ui-coverage.junit.xml') != ''
-        uses: mikepenz/action-junit-report@v5
+        uses: mikepenz/action-junit-report@3585e9575db828022551b4231f165eb59a0e74e3 # v5
         with:
           report_paths: ci-artifacts/ui-coverage.junit.xml
           check_name: ui-coverage
@@ -199,7 +199,7 @@ jobs:
           include_passed: true
           fail_on_failure: false
 
-      # G4 compares against .ci-cd/ui-map/screenshots/ — explicitly the PRE-REFACTOR baseline. The
+      # G4 compares against apps/ci/ui-map/screenshots/ — explicitly the PRE-REFACTOR baseline. The
       # refactor changed the UI on purpose (the apps screen moved from a console view to the
       # app-management app; localdrive became drive; feature-validation moved to apps/apitools/,
       # where its dashboard is now embedded from), and this
@@ -224,7 +224,7 @@ jobs:
 
       - name: Upload artifacts (full-res shots + map)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ui-map-${{ matrix.profile }}-${{ github.run_number }}
           path: |
@@ -234,44 +234,9 @@ jobs:
             ci-artifacts/ui-coverage.*
           retention-days: 14
 
-      # Publish the composite + report AND the individual per-view screenshots to .ci-cd/ui-map/
-      # so every captured screen is browsable in the repo, not only in the 14-day artifact.
-      - name: Publish map to .ci-cd/
-        if: always() && github.event_name != 'pull_request'
-        run: |
-          # Only the desktop profile refreshes the committed publish — it is the gated reference.
-          # tablet/mobile ship as run artifacts so a matrix leg can never rewrite the baseline.
-          if [ "${{ matrix.profile }}" != "desktop" ]; then
-            echo "profile ${{ matrix.profile }} — artifact only, not publishing to .ci-cd"; exit 0
-          fi
-          mkdir -p .ci-cd/ui-map/screenshots
-          # GUARD: a failed/hung capture produces zero fresh screenshots. Do NOT let that wipe the
-          # last good published map (run #25 did exactly this — the 8-shard hang left screenshots-ui
-          # empty, so the old rm -rf deleted all 76 good per-view images). Only refresh when this run
-          # actually captured something; otherwise leave the previous publish untouched.
-          fresh="$(ls -1 ci-artifacts/screenshots-ui/*.png 2>/dev/null | wc -l)"
-          if [ "$fresh" -gt 0 ]; then
-            cp ci-artifacts/ui-map/ui-map.png   .ci-cd/ui-map/ 2>/dev/null || true
-            cp ci-artifacts/ui-map/index.html   .ci-cd/ui-map/ 2>/dev/null || true
-            cp ci-artifacts/ui-coverage.md      .ci-cd/ui-map/ 2>/dev/null || true
-            cp ci-artifacts/ui-code-coverage.json .ci-cd/ui-map/ 2>/dev/null || true
-            # individual full-res screenshots (one PNG per captured view) — refresh the folder
-            # each run so removed/renamed views don't leave stale images behind.
-            rm -rf .ci-cd/ui-map/screenshots && mkdir -p .ci-cd/ui-map/screenshots
-            cp ci-artifacts/screenshots-ui/*.png .ci-cd/ui-map/screenshots/ 2>/dev/null || true
-            echo "published ${fresh} per-view screenshots (refreshed map + coverage)"
-          else
-            echo "::warning::capture produced 0 screenshots — keeping the previous published map untouched"
-          fi
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f .ci-cd/ui-map
-          git diff --cached --quiet || \
-            git commit -m "ci(ui-map): publish platform UI map + coverage (run #${{ github.run_number }}) [skip ci]"
-          for i in 1 2 3; do
-            git push origin "HEAD:${GITHUB_REF_NAME}" && break
-            git pull --rebase origin "${GITHUB_REF_NAME}" || true
-          done
+      # The map, the coverage report and every captured screen are this run's artifact (above, 14 days),
+      # never committed back: a run's output is not source, and the reference G4 compares against changes
+      # only when someone accepts the UI with `--rebaseline` (app-folders apf-204, decision 10).
 
       - name: Diagnostics on failure
         if: failure()
@@ -281,4 +246,4 @@ jobs:
 
       - name: Teardown
         if: always()
-        run: ./bbox reset --force --remove-orphans || true
+        run: ./dgo reset --force --remove-orphans || true

@@ -69,6 +69,14 @@ install_git() {
 DOCKER_MAJOR=28
 DOCKER_VER=5:28.5.2
 COMPOSE_VER=2.40.3
+# The two packages docker-ce pulls in, pinned and held beside it (DGO-2540): unpinned, a fresh machine took
+# whatever containerd and buildx the repository carried that day. These are what the MacBook's engine runs
+# (2026-11-25), published for Debian bookworm/trixie and Ubuntu jammy/noble, amd64 and arm64 alike.
+CONTAINERD_VER=2.3.5
+BUILDX_VER=0.37.1
+# Docker's apt signing key — the fingerprint docs.docker.com publishes. The key file is refused unless it holds
+# that one primary key and no other, so the repository it signs for cannot be signed by anyone else's key.
+DOCKER_KEY_FPR=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 
 # /etc/docker/daemon.json — the engine settings this platform needs on EVERY host, written once,
 # only when absent (an operator's own daemon.json is never overwritten).
@@ -110,8 +118,8 @@ install_docker() {
 
   log "Installing Docker ${DOCKER_VER#5:} and Docker Compose ${COMPOSE_VER} (pinned)"
 
-  # Install prerequisites
-  $SUDO apt-get install -y ca-certificates curl
+  # Install prerequisites (gnupg reads the signing key's fingerprint before apt is told to trust it)
+  $SUDO apt-get install -y ca-certificates curl gnupg
 
   # The distro decides the repository path AND the package suffix (debian vs ubuntu).
   local distro codename
@@ -119,9 +127,22 @@ install_docker() {
   codename="${BBOX_DOCKER_CODENAME:-$(. /etc/os-release && echo "$VERSION_CODENAME")}"
   case "$distro" in debian|ubuntu) ;; *) echo "Error: unsupported distro '$distro' (debian or ubuntu)" >&2; exit 1 ;; esac
 
+  # The key apt will trust for this repository, read before it is trusted: exactly one primary key, Docker's
+  # (DOCKER_KEY_FPR). `signed-by` trusts every key in the file, so a second key in it would sign for Docker too.
+  local key fprs
+  key="$(mktemp)"
+  curl -fsSL "https://download.docker.com/linux/${distro}/gpg" -o "${key}"
+  fprs="$(gpg --show-keys --with-colons "${key}" 2>/dev/null \
+            | awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }' || true)"
+  if [ "${fprs}" != "${DOCKER_KEY_FPR}" ]; then
+    rm -f "${key}"
+    echo "Error: the key at download.docker.com/linux/${distro}/gpg is not Docker's published signing key" >&2
+    echo "       (its primary key(s): ${fprs:-none read}; expected ${DOCKER_KEY_FPR}) — refusing to trust it." >&2
+    exit 1
+  fi
   $SUDO install -m 0755 -d /etc/apt/keyrings
-  $SUDO curl -fsSL "https://download.docker.com/linux/${distro}/gpg" -o /etc/apt/keyrings/docker.asc
-  $SUDO chmod a+r /etc/apt/keyrings/docker.asc
+  $SUDO install -m 0644 "${key}" /etc/apt/keyrings/docker.asc
+  rm -f "${key}"
 
   # Docker only starts publishing to a new Ubuntu/Debian release from whatever version is current at
   # that time. Ubuntu 26.04 (resolute) therefore carries 29.x ONLY — and 29 is exactly the engine
@@ -131,7 +152,7 @@ install_docker() {
   # (same arch, same libc family). BBOX_DOCKER_CODENAME overrides the choice outright.
   local fallback=""
   case "$distro" in ubuntu) fallback=noble ;; debian) fallback=bookworm ;; esac
-  local v c try
+  local v c d x try
   for try in "${codename}" "${fallback}"; do
     [ -n "${try}" ] || continue
     echo \
@@ -141,7 +162,7 @@ install_docker() {
     # A codename Docker has not published at ALL has no Release file: `apt-get update` exits 100,
     # and under `set -e` that killed the script before the fallback channel was ever tried.
     if ! $SUDO apt-get update; then
-      v=; c=
+      v=; c=; d=; x=
       [ "${try}" = "${fallback}" ] && break
       echo "the docker ${try} channel is unavailable — trying the ${fallback} channel"
       continue
@@ -154,26 +175,32 @@ install_docker() {
     # could ever print (observed on Ubuntu 26.04, where the pin is genuinely absent).
     v="$(apt-cache madison docker-ce | awk '{print $3}' | grep -F "${DOCKER_VER}-" | head -1 || true)"
     c="$(apt-cache madison docker-compose-plugin | awk '{print $3}' | grep -F "${COMPOSE_VER}-" | head -1 || true)"
-    if [ -n "$v" ] && [ -n "$c" ]; then
-      [ "${try}" = "${codename}" ] || echo "Note: docker-ce ${DOCKER_VER#5:} is not published for ${distro} ${codename}; using the ${try} channel instead."
+    d="$(apt-cache madison containerd.io | awk '{print $3}' | grep -F "${CONTAINERD_VER}-" | head -1 || true)"
+    x="$(apt-cache madison docker-buildx-plugin | awk '{print $3}' | grep -F "${BUILDX_VER}-" | head -1 || true)"
+    if [ -n "$v" ] && [ -n "$c" ] && [ -n "$d" ] && [ -n "$x" ]; then
+      [ "${try}" = "${codename}" ] || echo "Note: the pinned Docker packages are not all published for ${distro} ${codename}; using the ${try} channel instead."
       break
     fi
     [ "${try}" = "${fallback}" ] && break
-    echo "docker-ce ${DOCKER_VER#5:} not published for ${distro} ${codename} — trying the ${fallback} channel"
+    echo "the pinned Docker packages are not all published for ${distro} ${codename} — trying the ${fallback} channel"
   done
   [ -n "$v" ] || { echo "Error: docker-ce ${DOCKER_VER} is not published for ${distro} ${codename} (nor ${fallback})" >&2; exit 1; }
   [ -n "$c" ] || { echo "Error: docker-compose-plugin ${COMPOSE_VER} is not published for ${distro} ${codename} (nor ${fallback})" >&2; exit 1; }
+  [ -n "$d" ] || { echo "Error: containerd.io ${CONTAINERD_VER} is not published for ${distro} ${codename} (nor ${fallback})" >&2; exit 1; }
+  [ -n "$x" ] || { echo "Error: docker-buildx-plugin ${BUILDX_VER} is not published for ${distro} ${codename} (nor ${fallback})" >&2; exit 1; }
 
   # Before the install, not after: docker-ce's postinst STARTS dockerd, `enable --now` does not restart
   # it, and log-opts are not reloadable — written afterwards, neither setting would apply until the
   # next daemon restart. The package ships no daemon.json, so there is nothing to overwrite.
   configure_docker_daemon
-  $SUDO apt-mark unhold docker-ce docker-ce-cli docker-compose-plugin >/dev/null 2>&1 || true
-  $SUDO apt-get install -y --allow-downgrades "docker-ce=${v}" "docker-ce-cli=${v}" containerd.io \
-    docker-buildx-plugin "docker-compose-plugin=${c}"
-  $SUDO apt-mark hold docker-ce docker-ce-cli docker-compose-plugin
+  $SUDO apt-mark unhold docker-ce docker-ce-cli docker-compose-plugin containerd.io docker-buildx-plugin >/dev/null 2>&1 || true
+  $SUDO apt-get install -y --allow-downgrades "docker-ce=${v}" "docker-ce-cli=${v}" "containerd.io=${d}" \
+    "docker-buildx-plugin=${x}" "docker-compose-plugin=${c}"
+  # containerd.io too: an `apt upgrade` that moves it restarts every container the engine runs (on the HP, 2026-11-27,
+  # 2.2.6 → 2.4.2 was one command away while the office readied a night of unattended work, DGO-2623)
+  $SUDO apt-mark hold docker-ce docker-ce-cli docker-compose-plugin containerd.io docker-buildx-plugin
   $SUDO systemctl enable --now docker >/dev/null 2>&1 || true
-  echo "Docker ${v} and Compose ${c} installed and held."
+  echo "Docker ${v}, containerd ${d}, buildx ${x} and Compose ${c} installed and held."
 
   # --- Post-installation steps for Docker ---
   # Add the current user to the docker group to avoid using sudo
@@ -189,7 +216,23 @@ install_docker() {
   fi
 }
 
-# --- Step 4: Install Gemini CLI ---
+# --- Step 4: Install Gemini CLI (opt-in: BBOX_WITH_GEMINI=1) ---
+# Nothing here runs a script fetched at install time, and every file it fetches is checked (DGO-2540). Node.js is
+# the official release tarball of one pinned version, checked against the SHA-256 the Node.js release team signs
+# (v22.23.5's SHASUMS256.txt, its signature verified 2026-11-25) and unpacked into /usr/local as the official
+# node image does — no longer deb.nodesource.com's setup script piped into a root shell, which also added an apt
+# source of its own. A distro's own nodejs is too old for the CLI (18 on Ubuntu 24.04 and Debian 12; it needs 20).
+# The Gemini CLI is one pinned version: its registry tarball, checked against the SHA-512 the registry publishes
+# for it, installed from that file. 0.71.1 declares no dependency of its own (it ships bundled) — held below: a
+# version that declares one is refused, since npm would fetch it unpinned — only optional native extras (node-pty,
+# keytar) whose versions nothing pins: --omit=optional leaves them out, so npm downloads no code beyond this file
+# (it still reads their registry entries), and --ignore-scripts runs no lifecycle script at all.
+NODE_VER=22.23.5
+NODE_SHA256_X64=cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8
+NODE_SHA256_ARM64=2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09
+GEMINI_CLI_VER=0.71.1
+GEMINI_CLI_SHA512=1580d38d4fbd0453d82817054b7bc28c9a25f2917257488756281436bdb066a938bd834581a706079b9bcabc921463398d6c422bed4415d7032621108cda266b
+
 install_gemini_cli() {
   log "Checking for Gemini CLI"
   if command -v gemini &> /dev/null; then
@@ -197,26 +240,41 @@ install_gemini_cli() {
     return
   fi
 
-  log "Installing Gemini CLI"
+  log "Installing Gemini CLI ${GEMINI_CLI_VER}"
+  local tmp; tmp="$(mktemp -d)"
 
-  # Check for Node.js and npm first
+  # Node.js first, when this machine has none
   if ! command -v node &> /dev/null || ! command -v npm &> /dev/null; then
-    log "Node.js/npm not found. Installing Node.js v22.x..."
-    # The nodesource script needs to be piped to bash, using sudo if available.
-    if [ -n "$SUDO" ]; then
-      curl -fsSL https://deb.nodesource.com/setup_22.x | $SUDO -E bash -
-    else
-      # Running as root, no need for sudo
-      curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
-    fi
-    $SUDO apt-get install -y nodejs
-    echo "Node.js and npm installed successfully."
+    local arch sum
+    case "$(dpkg --print-architecture)" in
+      amd64) arch=x64;   sum="${NODE_SHA256_X64}" ;;
+      arm64) arch=arm64; sum="${NODE_SHA256_ARM64}" ;;
+      *) rm -rf "${tmp}"; echo "Error: no pinned Node.js ${NODE_VER} for $(dpkg --print-architecture)" >&2; exit 1 ;;
+    esac
+    log "Node.js/npm not found. Installing Node.js ${NODE_VER} from its release tarball (checked)..."
+    $SUDO apt-get install -y xz-utils
+    curl -fsSL "https://nodejs.org/dist/v${NODE_VER}/node-v${NODE_VER}-linux-${arch}.tar.xz" -o "${tmp}/node.tar.xz"
+    echo "${sum}  ${tmp}/node.tar.xz" | sha256sum -c - >/dev/null \
+      || { rm -rf "${tmp}"; echo "Error: node-v${NODE_VER}-linux-${arch}.tar.xz is not the release's (SHA-256 mismatch) — refusing it" >&2; exit 1; }
+    $SUDO tar -xJf "${tmp}/node.tar.xz" -C /usr/local --strip-components=1 --no-same-owner
+    echo "Node.js $(node --version) and npm $(npm --version) installed in /usr/local."
   else
     echo "Node.js and npm are already installed."
   fi
 
-  log "Installing @google/gemini-cli via npm..."
-  $SUDO npm install -g @google/gemini-cli
+  log "Installing @google/gemini-cli ${GEMINI_CLI_VER} via npm (its tarball checked, no install scripts)..."
+  local tgz="${tmp}/gemini-cli-${GEMINI_CLI_VER}.tgz"
+  curl -fsSL "https://registry.npmjs.org/@google/gemini-cli/-/gemini-cli-${GEMINI_CLI_VER}.tgz" -o "${tgz}"
+  echo "${GEMINI_CLI_SHA512}  ${tgz}" | sha512sum -c - >/dev/null \
+    || { rm -rf "${tmp}"; echo "Error: gemini-cli-${GEMINI_CLI_VER}.tgz is not the registry's (SHA-512 mismatch) — refusing it" >&2; exit 1; }
+  if ! tar -xzOf "${tgz}" package/package.json \
+      | node -e 'const p = JSON.parse(require("fs").readFileSync(0, "utf8")); process.exit(Object.keys(p.dependencies || {}).length ? 1 : 0)'; then
+    rm -rf "${tmp}"
+    echo "Error: gemini-cli-${GEMINI_CLI_VER} declares dependencies of its own, which npm would fetch unpinned — refusing it" >&2
+    exit 1
+  fi
+  $SUDO npm install -g --ignore-scripts --omit=optional "${tgz}"
+  rm -rf "${tmp}"
   echo "Gemini CLI installed successfully."
 }
 
@@ -224,21 +282,20 @@ install_gemini_cli() {
 setup_docker_network() {
   log "Setting up Docker network"
   # A machine with no systemd (a container, a cloud sandbox, WSL without systemd) has no daemon yet:
-  # `systemctl enable --now docker` above fails quietly there, on purpose, and `bbox run` is what starts
+  # `systemctl enable --now docker` above fails quietly there, on purpose, and `dgo run` is what starts
   # the engine (need_docker) and creates this network (ensure_network). Measured 2026-10-30 (DGO-1040,
   # a fresh Ubuntu 24.04 without systemd): this step was the one that failed the whole install, rc=1.
   # $SUDO as the other docker calls: a non-root run is not in the docker group until its next login.
+  #
+  # And `dgo run` is ALSO what makes the office's network where the daemon does answer (DGO-2368): an office installed
+  # beside another stack on the same engine names its own network (.env BBOX_SHARED_NETWORK), and an installer that ran
+  # before the office was configured cannot know that name — making the default one here would make the very network
+  # such an office must not join. So this step only says where the network comes from.
   if ! $SUDO docker info >/dev/null 2>&1; then
-    log "No Docker daemon answers yet — 'bbox run' starts it where systemd does not, and creates traefik-network."
+    log "No Docker daemon answers yet — 'dgo run' starts it where systemd does not, and creates the office's network."
     return 0
   fi
-  if ! $SUDO docker network inspect traefik-network &>/dev/null; then
-    log "Creating 'traefik-network' Docker network..."
-    $SUDO docker network create traefik-network
-    log "'traefik-network' created successfully."
-  else
-    log "'traefik-network' already exists. Skipping creation."
-  fi
+  log "The office's shared network is made by 'dgo run' (scripts/lib.sh ensure_network), under the office's own name."
 }
 
 # --- Step 6: Setup Portainer Password ---
@@ -265,10 +322,10 @@ setup_env_variables() {
 
   ENV_FILE=".env"
   ENV_EX_FILE=".env.ex"
-  # DGO_LOCAL=1: an office with no domain (a laptop, a try-out). No .env is copied, and `./bbox run` then makes a
+  # DGO_LOCAL=1: an office with no domain (a laptop, a try-out). No .env is copied, and `./dgo run` then makes a
   # local one by itself — every app at <name>.localhost (bbox, `run`, DGO-1782)
   if [ -n "${DGO_LOCAL:-}" ] && [ ! -f "$ENV_FILE" ]; then
-    log "DGO_LOCAL: no .env copied — ./bbox run makes a local office (http://console.localhost)"
+    log "DGO_LOCAL: no .env copied — ./dgo run makes a local office (http://console.localhost)"
     return 0
   fi
   if [ ! -f "$ENV_FILE" ] && [ -f "$ENV_EX_FILE" ]; then
@@ -326,10 +383,10 @@ main() {
   echo "2. Docker: To run Docker commands without 'sudo', add your user to the 'docker' group with '$SUDO usermod -aG \$USER'. You will need to log out and log back in for this to take effect."
   echo "3. Gemini CLI: Run 'gemini' to start the tool. It may prompt you to log in with your Google account."
   if [ -n "${DGO_LOCAL:-}" ] && [ ! -f "$ENV_FILE" ]; then
-    echo "4. The office itself: './bbox run' — with no .env it makes a LOCAL office (every app at <name>.localhost;"
+    echo "4. The office itself: './dgo run' — with no .env it makes a LOCAL office (every app at <name>.localhost;"
     echo "   the console: http://console.localhost). An office with a domain brings its own .env first."
   else
-    echo "4. The office itself: write your business's name in .env (BUSINESS_NAME=\"…\"), then './bbox onboarding'."
+    echo "4. The office itself: write your business's name in .env (BUSINESS_NAME=\"…\"), then './dgo onboarding'."
     echo "   On a machine with a PUBLIC address it also declares the security app and applies"
     echo "   scripts/ops/host-baseline.sh (DGO-1556); a laptop or a VM with only private addresses keeps the light"
     echo "   core and skips both, by itself."

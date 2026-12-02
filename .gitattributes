@@ -23,13 +23,14 @@
 *.zip   binary
 *.gz    binary
 
+dgo             text eol=lf
 bbox            text eol=lf
 *.sh            text eol=lf
 *.py            text eol=lf
 scripts/*       text eol=lf
 debian-install.sh text eol=lf
 
-# n8n blueprint artifacts (managed by bbox n8n pull/push)
+# n8n blueprint artifacts (managed by dgo n8n pull/push)
 production/n8n/blueprint.yml          text eol=lf
 production/n8n/workflows/*.json       text eol=lf
 production/n8n/credentials/*.json     text eol=lf

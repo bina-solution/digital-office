@@ -7,7 +7,7 @@
 WHY THIS EXISTS
 
 The office is bilingual through one runtime (`platform-base/bina-ui/bina-lang.js`, see
-`ai/context/platform-language.md`): a static element carries `data-lang-he` / `data-lang-en`, and a
+`context/dgo/platform-language.md`): a static element carries `data-lang-he` / `data-lang-en`, and a
 string built in JS goes through `L(he, en)`. Everything else stays Hebrew in an English office, and
 NOTHING reports that — the screen simply reads as unfinished, which is the kind of silent failure
 this repo writes gates for.

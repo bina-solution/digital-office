@@ -7,7 +7,7 @@ no curl in that image, so every probe died with
     OCI runtime exec failed: exec: "curl": executable file not found in $PATH
 
 and the container reported **unhealthy forever** while the admin panel served 200s perfectly well.
-Nothing failed loudly. `bbox run` waited out its whole 300s health window, dependents that wait on
+Nothing failed loudly. `dgo run` waited out its whole 300s health window, dependents that wait on
 it were held back, and the app-management card showed a red dot for a healthy app — the probe was
 reporting on the probe.
 

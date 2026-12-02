@@ -171,6 +171,9 @@ func renderRouting(repo string, cat *Catalog, order []string, env *dotenv) (stri
 			if _, known := cat.Apps[baseID]; !known || !enabled[baseID] {
 				continue
 			}
+			if svcName != "" && contains(cat.Apps[baseID].partsOff, svcName) {
+				continue // a service of a part this office does not run (DGO-2542)
+			}
 			var tgt any = svcName
 			if svcName == "" {
 				bdoc := cat.Apps[baseID].doc

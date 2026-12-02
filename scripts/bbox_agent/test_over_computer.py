@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""test_over_computer — `bbox agent --office <office>` reaches an office that is NOT linked through this office's
+"""test_over_computer — `dgo agent --office <office>` reaches an office that is NOT linked through this office's
 Computers app (DGO-1684): the right computer, the command as typed minus the local flags, and nothing of ours
 crossing to the other office.
 
     python3 scripts/bbox_agent/test_over_computer.py
 
-Python 3.9, standard library only; no engine, no network: `bbox computers ssh` is played by a fake runner, and
+Python 3.9, standard library only; no engine, no network: `dgo computers ssh` is played by a fake runner, and
 the remote script is checked by running it in a local `sh` against a fake `docker` and a fake checkout.
 """
 from __future__ import annotations
@@ -27,13 +27,13 @@ from bbox_agent.client import AgentError  # noqa: E402
 
 LIST = (
     f"{'computer_local-local':28} {'המחשב הזה':24} root@172.18.0.1\n"
-    f"{'computer_ssh-b154fa0c':28} {'שרת פיתוח בינה סלושנס':24} root@93.184.216.5\n"
-    f"{'computer_ssh-0259c905':28} {'שרת דוגמה':24} root@93.184.216.10\n"
+    f"{'computer_ssh-b154fa0c':28} {'שרת פיתוח בינה סלושנס':24} root@93.184.216.1\n"
+    f"{'computer_ssh-0259c905':28} {'שרת דוגמה':24} root@93.184.216.4\n"
 )
 
 
 class FakeBbox:
-    """`bbox computers ssh list` and the office probe, per computer; records every call."""
+    """`dgo computers ssh list` and the office probe, per computer; records every call."""
 
     def __init__(self, offices: dict):
         self.offices = offices            # computer id → the console container's name there ("" = no office)
@@ -64,9 +64,9 @@ class Flags(unittest.TestCase):
                 oc.strip_local_flags(typed)
 
     def test_a_long_label_does_not_shift_the_host(self):
-        line = f"{'computer_ssh-0259c905':28} {'שרת דוגמה, הראשי של הלקוח הגדול':24} root@93.184.216.10  (shared)"
+        line = f"{'computer_ssh-0259c905':28} {'שרת דוגמה, הראשי של הלקוח הגדול':24} root@93.184.216.4  (shared)"
         self.assertEqual(oc.parse_list(line), [{"id": "computer_ssh-0259c905", "label": "שרת דוגמה, הראשי של הלקוח הגדול",
-                                                "host": "93.184.216.10"}])
+                                                "host": "93.184.216.4"}])
 
 
 class FindTheComputer(unittest.TestCase):
@@ -85,7 +85,7 @@ class FindTheComputer(unittest.TestCase):
 
     def test_by_id_label_or_host_without_asking_any_computer(self):
         fake = FakeBbox({})
-        for name in ("computer_ssh-0259c905", "שרת דוגמה", "93.184.216.10"):
+        for name in ("computer_ssh-0259c905", "שרת דוגמה", "93.184.216.4"):
             self.assertEqual(oc.Finder(run=fake).find(name), "computer_ssh-0259c905")
         self.assertTrue(all(c[:3] == ["computers", "ssh", "list"] for c in fake.calls))
 
@@ -127,7 +127,7 @@ class TheRemoteScript(unittest.TestCase):
 
     def test_runs_bbox_agent_in_the_offices_checkout_with_the_words_intact(self):
         co = Path(tempfile.mkdtemp())
-        (co / "bbox").write_text("#!/bin/sh\nprintf '%s|' \"$PWD\" \"$@\"\n")
+        (co / "bbox").write_text("#!/bin/sh\nprintf '%s|' \"$PWD\" \"$@\"\n")   # the far office's name for it, until cli-108
         (co / "bbox").chmod(0o755)
         args = ["--app", "bina-claude", "new", "-F", "תבדוק את הדיסק, ואת ה-$HOME שלך \"עכשיו\"; rm -rf /"]
         p = self.run_far(oc.agent_script(args, "exampleu"), co)
@@ -136,7 +136,7 @@ class TheRemoteScript(unittest.TestCase):
 
     def test_the_office_by_its_name_when_the_computer_runs_two(self):
         co = Path(tempfile.mkdtemp())
-        (co / "bbox").write_text("#!/bin/sh\nprintf '%s' \"$PWD\"\n")
+        (co / "bbox").write_text("#!/bin/sh\nprintf '%s' \"$PWD\"\n")   # the far office's name for it, until cli-108
         (co / "bbox").chmod(0o755)
         p = self.run_far(oc.agent_script(["list"], "exampleu"), co, also="console-exampleu-ci\\t/root/ci\\n")
         self.assertEqual((p.returncode, p.stdout), (0, str(co)), p.stderr)

@@ -1,0 +1,107 @@
+# azaria-group — «עזריה בקבוצה»: the office's group (Telegram; WhatsApp behind the same interface later), Azaria kept
+# in it, who may speak, and scheduled reports — one app, the same in every office (DGO-2504, plan azaria-group.yaml).
+#
+# This first service is the screen, the API, the CLI's door and the settings: it READS the group's relay state (the
+# relay writes `dgo:telegram:relay:status` in redis, DGO-2501) and the desk, and keeps the office's choices in its own
+# store (data/azaria-group/state/settings.json). The relay is this app's second service (azg-301, below).
+services:
+  azaria-group:
+    build:
+      context: .
+    image: ghcr.io/bina-solution/digital-office/azaria-group:${IMAGE_TAG:-latest}
+    pull_policy: missing
+    container_name: azaria-group-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: azaria-group
+    restart: unless-stopped
+    read_only: true
+    working_dir: /app/server
+    command: ["python", "-u", "server.py"]
+    environment:
+      # the office's redis: the relay's status, the desk's records, and this app's event stream `dgo:flow:azaria-group`
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_HOST: ${AZARIA_GROUP_REDIS_HOST:-redis}
+      # the group's provider (the telegram app's API: its account, its chats)
+      TELEGRAM_URL: ${AZARIA_GROUP_TELEGRAM_URL:-http://telegram:8984}
+      HOME: /tmp
+      TZ: ${TZ:-Asia/Jerusalem}
+    tmpfs:
+      - /tmp
+    volumes:
+      # DIRECTORIES, never single files (a file bind keeps the inode it started with): the code and the screen
+      - .:/app:ro
+      - ../../data/azaria-group/state:/data
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+    networks:
+      - traefik-network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "5", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits: { cpus: "0.2", memory: 96M }
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+
+  # the group's relay (relay/run.py → relay/relay_group.py): every message of the office's group handed to Azaria's
+  # session, the session renewed when it dies, the desk swept — started from the office's choices (settings.json; a
+  # change of the group, the door or a switch ends the run and this restart starts it with the new one). Idle, saying
+  # why, while Azaria is off or no group is chosen. The door's token comes from the vault («חיבורים ומפתחות»), by
+  # declaration (`token_readers` on bina-ds and bina-claude), never from another app's volume (azg-204).
+  azaria-group-relay:
+    image: ghcr.io/bina-solution/digital-office/azaria-group:${IMAGE_TAG:-latest}
+    pull_policy: missing
+    build:
+      context: .
+    container_name: azaria-group-relay-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: azaria-group-relay
+    restart: unless-stopped
+    read_only: true
+    working_dir: /app/relay
+    command: ["python", "-u", "run.py"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_HOST: ${AZARIA_GROUP_REDIS_HOST:-redis}
+      CONNECTIONS_URL: ${CONNECTIONS_URL:-http://connections:8990}
+      TELEGRAM_URL: ${AZARIA_GROUP_TELEGRAM_URL:-http://telegram:8984}
+      # «the next beat is due by» — every pass of the loop, a long door call announced, the idle minute (relay_group.beat);
+      # run.py hands it on to the relay, so a run by hand in this container never beats for the service
+      AZG_RELAY_HEARTBEAT: /tmp/relay-alive
+      # where a voice note is transcribed (relay/voice.py): empty is this office's own apitools-asr; an office that
+      # transcribes on another names its door — the HP, the Dell's (`http://speech.portable-ubuntu:9004`, C24: the
+      # owner's «transcription on the Dell, always»; a voice note loaded the model on the HP and ran it out of memory)
+      AZG_ASR_URL: ${AZG_ASR_URL:-}
+      # the group's bot when the vault has none: an office that declares it in .env (relay_group.bot_token, msg 2252)
+      AZARIA_GROUP_BOT_TOKEN: ${AZARIA_GROUP_BOT_TOKEN:-}
+      HOME: /tmp
+      TZ: ${TZ:-Asia/Jerusalem}
+    tmpfs:
+      - /tmp
+    volumes:
+      - .:/app:ro
+      - ../../data/azaria-group/state:/data
+      - ../../platform-base/redis/flowpub.py:/opt/dgo/flowpub.py:ro
+      # the office's Shabbat clock: the scheduled reports wait through Shabbat (relay/reports.py, shabbat-protocol.md)
+      - ../../scripts/shabbat.py:/opt/dgo/shabbat.py:ro
+    networks:
+      - traefik-network
+    # healthy while the loop passes (or waits as it said it would, or idles with its reason) — azg-101
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,time; sys.exit(0 if time.time() < float(open('/tmp/relay-alive').read() or 0) else 1)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits: { cpus: "0.1", memory: 64M }
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+
+networks:
+  traefik-network:
+    external: true

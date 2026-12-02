@@ -6,7 +6,7 @@
 WHY THIS GATE EXISTS
 
 `apps/indox/blueprint/fixtures/settings.json` is read by `scripts/ui-coverage/seed.sh` (`bbox
-ui-map` / `bbox seed`) to make a bare stack's UI render real-looking content for screenshots.
+ui-map` / `dgo seed`) to make a bare stack's UI render real-looking content for screenshots.
 `ui-map.sh` runs it by DEFAULT, before every capture, unless `UI_MAP_SKIP_SEED=1` — seeding is
 opt-OUT, not opt-in.
 

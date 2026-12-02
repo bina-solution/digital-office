@@ -3,7 +3,7 @@
 
     python3 scripts/refactor/embed-coverage-lint.py [--self-test]
 
-WHY THIS EXISTS. `bbox ui-map` measures what `scripts/ui-coverage/inventory.py` derives from
+WHY THIS EXISTS. `dgo ui-map` measures what `scripts/ui-coverage/inventory.py` derives from
 source, and the console embeds whatever `.generated/registry/console.modules.yaml` lists. Those
 two are built by different code paths, and nothing compared them — so an app could be installed,
 enabled and sitting in the rail while the map had never heard of it.
@@ -17,7 +17,7 @@ looked at — the same class of false positive as a blank screenshot that report
 WHAT IT ENFORCES. Two things, both asked of the inventory itself:
 
   1. IT BUILDS. The inventory refuses to produce a denominator when an app's view model stops
-     matching what it reads — which is its job — and then `bbox ui-map` cannot run at all. On
+     matching what it reads — which is its job — and then `dgo ui-map` cannot run at all. On
      2026-10-06 the apps screen gave its tabs an `icon:` key, the tab-table reader counted 0 rows,
      and the map could not be built on any office for a day. Nobody knew, because —
   2. EVERY APP THE SHELL FRAMES HAS A VIEW. The inventory's `framed` list is the tiles the
@@ -61,7 +61,7 @@ def main() -> int:
         r = subprocess.run([sys.executable, str(ROOT / "scripts/ui-coverage/inventory.py"), "--out", str(out)],
                            capture_output=True, text=True, cwd=str(ROOT), encoding="utf-8", errors="replace")
         if r.returncode != 0 or not out.exists():
-            print("FAIL  the inventory does not build, so `bbox ui-map` cannot run — what it said:")
+            print("FAIL  the inventory does not build, so `dgo ui-map` cannot run — what it said:")
             print((r.stdout + r.stderr).strip()[-900:])
             return 1
         inv = json.loads(out.read_text(encoding="utf-8"))

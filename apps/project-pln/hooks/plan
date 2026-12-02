@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 #: project-pln — apply a declared project plan (project, states, labels, modules, work items) to the office's Plane, idempotently
 #
-# plan — `./bbox project-pln plan <name|file.yaml> [--dry-run] [--only <key>[,<key>…]]`
+# plan — `./dgo project-pln plan <name|file.yaml> [--dry-run] [--only <key>[,<key>…]] | [--progress [--json]]`
+#
+# `--progress` applies nothing: it READS how much of the plan is done, per module — done, closed, moving, open, the
+# owner's items still open, and keys Plane does not have — one read per module (v04c-101, DGO-2484). `--json` gives
+# the rows alone on stdout.
 #
 # `--only cyc-001,cyc-002` applies just those work items — each looked up by its identity, a handful
 # of requests instead of the project's whole page — which is how the one item of a bug report lands
@@ -26,10 +30,13 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 SVC=project-pln
 APP_DIR="${REPO_ROOT}/apps/project-pln"
 APPLIER="${APP_DIR}/plan.py"
-DRY=0; NAME=""; ONLY=""
+DRY=0; NAME=""; ONLY=""; PROGRESS=0; PROGRESS_JSON=0
 while [ $# -gt 0 ]; do
   case "${1}" in
     --dry-run) DRY=1 ;;
+    # --progress: READ how much of the plan is done, per module (v04c-101, DGO-2484) — applies nothing
+    --progress) PROGRESS=1 ;;
+    --json)     PROGRESS_JSON=1 ;;   # with --progress: the rows as JSON on stdout, and nothing else there
     --only)    ONLY="${ONLY:+${ONLY},}${2:-}"; shift ;;
     --only=*)  ONLY="${ONLY:+${ONLY},}${1#--only=}" ;;
     -h|--help) sed -n 's/^#: //p; s/^# plan — //p' "${BASH_SOURCE[0]}"; echo "plans: $(ls "${APP_DIR}/plans" 2>/dev/null | sed 's/\.yaml$//' | tr '\n' ' ')"; exit 0 ;;
@@ -37,7 +44,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[ -n "${NAME}" ] || { say "${cr}[project-pln] which plan? ./bbox project-pln plan <name|file.yaml> [--dry-run] [--only <key>[,<key>…]]${c0}"; echo "  plans: $(ls "${APP_DIR}/plans" 2>/dev/null | sed 's/\.yaml$//' | tr '\n' ' ')"; exit 2; }
+[ -n "${NAME}" ] || { say "${cr}[project-pln] which plan? ./dgo project-pln plan <name|file.yaml> [--dry-run] [--only <key>[,<key>…]]${c0}"; echo "  plans: $(ls "${APP_DIR}/plans" 2>/dev/null | sed 's/\.yaml$//' | tr '\n' ' ')"; exit 2; }
 
 # The plan file: a path as given, a path under the app, or a name under plans/.
 for cand in "${NAME}" "${REPO_ROOT}/${NAME}" "${APP_DIR}/${NAME}" "${APP_DIR}/plans/${NAME}" "${APP_DIR}/plans/${NAME}.yaml"; do
@@ -65,6 +72,16 @@ WHERE_RC=0
 PLAN_ARGS=("${FILE}")
 [ "${DRY}" = 1 ] && PLAN_ARGS+=(--dry-run)
 [ -n "${ONLY}" ] && PLAN_ARGS+=(--only "${ONLY}")
+# A count is a READ: never queued for later, never a reason to send the queue now. It counts the whole plan.
+if [ "${PROGRESS}" = 1 ] && [ -n "${ONLY}" ]; then
+  say "${cr}[project-pln] --progress counts the whole plan — without --only${c0}"; exit 2
+fi
+if [ "${PROGRESS_JSON}" = 1 ] && [ "${PROGRESS}" != 1 ]; then
+  say "${cr}[project-pln] --json goes with --progress${c0}"; exit 2
+fi
+if [ "${PROGRESS}" = 1 ] && [ "${PLN_PATH}" = 0 ]; then
+  say "${cr}[project-pln] אין עכשיו דרך ל-Plane — אין מה לספור${c0}"; exit 3
+fi
 if [ "${PLN_PATH}" = 0 ]; then
   if [ -z "${PLN_OUTBOX_REPLAY:-}" ]; then
     N="$(obx queue --verb plan --copy "${FILE}" -- "${PLAN_ARGS[@]}")" || exit 1
@@ -74,32 +91,72 @@ if [ "${PLN_PATH}" = 0 ]; then
   say "${cr}[project-pln] עדיין אין דרך ל-Plane — התוכנית נשארה בתור, $(obx count) ממתין${c0}"
   exit 3
 fi
-obx flush --quiet || true        # what was kept while there was no path, before this apply
-say "[project-pln] applying $(basename "${FILE}") to workspace '${WORKSPACE}'$([ "${DRY}" = 1 ] && printf ' (dry run)')${ONLY:+ (only: ${ONLY})}"
+if [ "${PROGRESS}" = 1 ]; then
+  [ "${PROGRESS_JSON}" = 1 ] || say "[project-pln] counting $(basename "${FILE}") in workspace '${WORKSPACE}' (read only)"
+else
+  # what was kept while there was no path, before this apply; BUSY (5): another run is sending it right now, and
+  # this plan is kept behind it, in its place, with one flush more for a sender that just ended (DGO-2578). A dry
+  # run writes nothing: it goes on, as a read does.
+  FLUSH_RC=0; obx flush --quiet >&2 || FLUSH_RC=$?
+  if [ "${FLUSH_RC}" = 5 ] && [ "${DRY}" != 1 ]; then
+    obx queue --verb plan --copy "${FILE}" -- "${PLAN_ARGS[@]}" >/dev/null || exit 1
+    obx flush --quiet >&2 || true
+    N="$(obx count)"
+    if [ "${N}" = 0 ]; then
+      say "${cy}[project-pln] התור נשלח בריצה אחרת — התוכנית נכנסה אחריו, והוחלה${c0}"
+    else
+      say "${cy}[project-pln] התור נשלח עכשיו בריצה אחרת — התוכנית נכנסה אחריו, במקומה בסדר: בתור, ${N} ממתין${c0}"
+    fi
+    exit 0
+  fi
+  say "[project-pln] applying $(basename "${FILE}") to workspace '${WORKSPACE}'$([ "${DRY}" = 1 ] && printf ' (dry run)')${ONLY:+ (only: ${ONLY})}"
+fi
 if [ -n "${PLN_HUB:-}" ]; then   # away from home: this plan file, applied from the herd's hub (where.sh, DGO-1092)
   # the exec's own limit: a first apply of a long plan writes about one item a second
-  exec "${REPO_ROOT}/bbox" via "${PLN_HUB}" --timeout 600 --put "${FILE}" project-pln plan "${FILE}" \
-    $([ "${DRY}" = 1 ] && printf -- '--dry-run') ${ONLY:+--only "${ONLY}"}
+  exec "${REPO_ROOT}/dgo" via "${PLN_HUB}" --timeout 600 --put "${FILE}" project-pln plan "${FILE}" \
+    $([ "${DRY}" = 1 ] && printf -- '--dry-run') $([ "${PROGRESS}" = 1 ] && printf -- '--progress') \
+    $([ "${PROGRESS_JSON}" = 1 ] && printf -- '--json') ${ONLY:+--only "${ONLY}"}
 fi
 OUT="$(mktemp)"
 dcx exec -T \
   -e PLANE_API_URL="${PLN_API}" \
   -e PLANE_WORKSPACE="${WORKSPACE}" \
   -e PLANE_PLAN_DRY_RUN="${DRY}" \
+  -e PLANE_PLAN_PROGRESS="${PROGRESS}" \
   -e PLANE_PLAN_ONLY="${ONLY}" \
   -e PLANE_LOCAL_API_TOKEN="${PLANE_LOCAL_API_TOKEN:-}" \
   "${PLN_IN}" python3 -c "$(cat "${APPLIER}")" <<<"${SPEC}" >"${OUT}" 2>&1
 RC=$?
 unset SPEC
 
-sed -n 's/^\[project-pln\] //p' "${OUT}" | sed 's/^/  /'
+[ "${PROGRESS_JSON}" = 1 ] || sed -n 's/^\[project-pln\] //p' "${OUT}" | sed 's/^/  /'
 RESULT="$(sed -n 's/^RESULT|//p' "${OUT}" | tail -1)"
 if [ "${RC}" -ne 0 ] || [ -z "${RESULT}" ]; then
-  say "${cr}[project-pln] the plan was NOT applied${c0}"
+  say "${cr}[project-pln] the plan was NOT $([ "${PROGRESS}" = 1 ] && printf counted || printf applied)${c0}"
   grep -v '^\[project-pln\]' "${OUT}" | grep -v '^RESULT|' | tail -12 | sed 's/^/  /'
   rm -f "${OUT}"; exit 1
 fi
 rm -f "${OUT}"
+# --progress: the table (or, with --json, the rows alone), then done — a read has no created/updated line and no
+# project link to print.
+if [ "${PROGRESS}" = 1 ]; then
+  printf '%s' "${RESULT}" | PLANE_PLAN_PROGRESS_JSON="${PROGRESS_JSON}" python3 -c '
+import json, os, sys
+d = json.load(sys.stdin)
+rows = d.get("progress") or []
+if os.environ.get("PLANE_PLAN_PROGRESS_JSON") == "1":
+    print(json.dumps(rows, ensure_ascii=False)); sys.exit(0)
+tot = {k: sum(r[k] for r in rows) for k in ("items", "completed", "cancelled", "started", "open", "missing")}
+print("  %-10s %6s %6s %6s %6s %6s %6s  %s" % ("module", "items", "done", "closed", "moving", "open", "absent", "% done or closed"))
+for r in rows + [dict(tot, key="all")]:
+    pct = 100 * (r["completed"] + r["cancelled"]) / r["items"] if r["items"] else 0
+    print("  %-10s %6d %6d %6d %6d %6d %6d  %5.1f%%" % (r["key"], r["items"], r["completed"], r["cancelled"],
+          r["started"], r["open"], r["missing"], pct))
+for p in d.get("problems") or []:
+    print("  problem: %s" % p)
+sys.exit(1 if d.get("problems") else 0)'
+  exit $?
+fi
 printf '%s' "${RESULT}" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)

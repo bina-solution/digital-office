@@ -127,7 +127,7 @@ def _no_nested_host(h):
 def lan_run():
     """The host the suite is aimed at, WHEN NOTHING CAN EXIST UNDER IT — else None.
 
-    WHY THIS EXISTS (rel-2). `bbox flow-qa <suite> --live` aims the suite at the address the console
+    WHY THIS EXISTS (rel-2). `dgo flow-qa <suite> --live` aims the suite at the address the console
     answers on INSIDE the office network, `http://console:8000` — a service name with no domain. The
     console there derives an app's own host from its own hostname (`externalUrl()` nests it:
     `plane.hp-laptop.console:8000`), which is exactly right under a real domain and points at nothing
@@ -757,7 +757,7 @@ def mail_flows(pg, errs):
         gap = w.evaluate('e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right), innerWidth]; }')
         check("mail/the compose sheet is the screen's width on a phone, and inset from the reading side on a wider screen",
               gap[:2] == [0, 0] if gap[2] <= 640 else gap[1] == 24, gap)
-        w.locator('[data-to]').fill('person88@example.com')
+        w.locator('[data-to]').fill('person47@example.com')
         w.locator('[data-subj]').fill('בדיקת QA — הודעה חדשה')
         w.locator('[data-body]').fill('גוף ההודעה לבדיקה.')
         if target_url().startswith('http'):
@@ -3218,7 +3218,7 @@ CONNECT_STUB = """
     if (sessionStorage.getItem('flowqa-identity') === 'none'
         && (path.endsWith('api/pair') || path.includes('api/pair/') || path.endsWith('api/link'))) {
       return reply({ error: 'אין זהות ללשכה הזאת — הקישור לא יכול להיווצר. '
-                          + 'הרץ `bbox dgo identity mint` על המכונה שמריצה את האפליקציה.' }, 409);
+                          + 'הרץ `dgo link identity mint` על המכונה שמריצה את האפליקציה.' }, 409);
     }
     if (path.endsWith('api/pair/offer') && method === 'POST') {
       return reply({ rendezvous_id: OFFER.offer_id, offer: OFFER, text: text, expires_at: OFFER.expires_at });
@@ -3608,7 +3608,7 @@ def connect_flows(pg, errs):
     noid = pg.evaluate("""() => { const c = document.getElementById('selfRefused');
       return {text: c ? c.innerText : '', tok: c ? [...c.querySelectorAll('.tok')].map((t) => t.textContent) : []}; }""")
     check('connect/an office with no identity says so before any code, and names the command as ONE token',
-          'אין זהות' in noid['text'] and 'bbox dgo identity mint' in noid['tok'], noid)
+          'אין זהות' in noid['text'] and 'dgo link identity mint' in noid['tok'], noid)
     off = pg.evaluate("""() => { const b = document.getElementById('btnOffer');
       return {disabled: b.disabled, why: b.title, qr: !document.getElementById('qr').classList.contains('hidden')}; }""")
     check('connect/…and the verb that could only be refused the same way is not offered there',
@@ -3643,7 +3643,7 @@ def connect_flows(pg, errs):
         note = pg.evaluate(REACH)
         if why == 'wsl-nat':
             check('connect/a Windows office that cannot be dialed says why, and what to type is set apart as tokens',
-                  'רק מחייגת' in note['text'] and {'bbox.cmd dialable', 'bbox.cmd run', 'networkingMode=mirrored',
+                  'רק מחייגת' in note['text'] and {'dgo.cmd dialable', 'dgo.cmd run', 'networkingMode=mirrored',
                                                    '.wslconfig'} <= set(note['tok']), note)
         else:
             check('connect/a Mac office that cannot be dialed says which offices it can be paired with',
@@ -3657,7 +3657,7 @@ def connect_flows(pg, errs):
       return {stop: n ? n.innerText : '', tok: n ? [...n.querySelectorAll('.tok')].map((t) => t.textContent) : [],
               claim: !!document.getElementById('btnClaim'), facts: !!document.querySelector('#pasteOut .cx-kv')}; }""")
     check('connect/two offices that only dial are told so when the offer is READ — and no button leads to a refusal',
-          'שתיהן רק מחייגות' in both['stop'] and 'הלשכה הזאת' in both['stop'] and 'bbox.cmd run' in both['tok']
+          'שתיהן רק מחייגות' in both['stop'] and 'הלשכה הזאת' in both['stop'] and 'dgo.cmd run' in both['tok']
           and not both['claim'] and both['facts'], both)
     check('connect/…and nothing was asked of the server for a pairing that cannot exist',
           not any(c.startswith('POST') for c in pg.evaluate("() => window.__flowqaCalls")[before_calls:]),
@@ -3759,7 +3759,7 @@ def connect_flows(pg, errs):
               and dial[why][0] in only['text'], only)
         if why == 'wsl-nat':
             check('main/what a Windows office needs in order to be dialed is one command, spelled as a token to type',
-                  {'bbox.cmd dialable', 'bbox.cmd run', 'networkingMode=mirrored', '.wslconfig'} <= set(only['tok']), only['tok'])
+                  {'dgo.cmd dialable', 'dgo.cmd run', 'networkingMode=mirrored', '.wslconfig'} <= set(only['tok']), only['tok'])
         tidy('#self', f'this office, dial-only ({why})', 'main')
         w = pg.evaluate("() => ({sw: document.documentElement.scrollWidth, vw: window.innerWidth})")
         check(f'main/the dial-only notice ({why}) does not make the page scroll sideways', w['sw'] <= w['vw'] + 1, w)
@@ -3778,7 +3778,7 @@ def connect_flows(pg, errs):
       return {text: c.innerText, tok: [...c.querySelectorAll('.tok')].map((t) => t.textContent),
               rename: gone('btnRename'), give: gone('btnGive'), list: document.getElementById('list').innerText.slice(0, 60)}; }""")
     check('main/an office with no identity says so on its own card, with the command — and offers no verb that needs one',
-          'אין זהות' in ref['text'] and 'HTTP' not in ref['text'] and 'bbox dgo identity mint' in ref['tok']
+          'אין זהות' in ref['text'] and 'HTTP' not in ref['text'] and 'dgo link identity mint' in ref['tok']
           and ref['rename'] and ref['give'], ref)
     tidy('#self', 'this office, no identity', 'main')
     pg.evaluate("() => sessionStorage.removeItem('flowqa-identity')")

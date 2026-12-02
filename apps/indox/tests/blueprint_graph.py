@@ -1,6 +1,6 @@
 """blueprint_graph — an n8n-as-code blueprint's graph, read without node (the Mac has none), for the tests here.
 
-The `/*__n8n__*/ connections:` JSON line is the graph n8n receives (ai/context/n8n-development.md); the links()
+The `/*__n8n__*/ connections:` JSON line is the graph n8n receives (context/dgo/n8n-development.md); the links()
 DSL below it is a view of it. Not a test itself: G72 runs only test_* files.
 """
 import json

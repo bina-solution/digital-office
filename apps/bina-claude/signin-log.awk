@@ -9,7 +9,7 @@
 # Each window is named (window=<id>): a second press closes the first press's window, and that window's
 # "closed" line arrives AFTER the second "opened" — it belongs to the earlier attempt, not the open one.
 # hooks/signed-in passes this file to the desktop container; test_signin_browser.sh feeds it lines. It sits
-# beside the app, not in hooks/, where every file is a `bbox bina-claude` verb.
+# beside the app, not in hooks/, where every file is a `dgo bina-claude` verb.
 / opened sign-in / { s = "opened"; t = $1; w = $NF; next }
 / delivered sign-in answer / { if (s != "") { s = "delivered"; t = $1 } next }
 / failed to deliver sign-in answer / { if (s == "opened") { s = "failed"; t = $1 } next }

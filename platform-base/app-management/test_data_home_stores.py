@@ -12,6 +12,13 @@ import os
 import pathlib
 import sys
 
+import pytest
+
+# docker's SDK, whose faked client every case hands app.py: app.py reads a missing one as None (its engine is
+# optional), so without it each case failed on «None has no attribute 'from_env'». Said as the missing package
+# instead, so the gates run this file in app-management's image, which has it (G72; DGO-2511)
+pytest.importorskip("docker")
+
 HERE = pathlib.Path(__file__).resolve().parent
 
 

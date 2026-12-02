@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#: status [--json] — the office's group graded: 0 works · 1 something waits · 2 down (exit code too):  ./dgo azaria-group status
+# Pipes the app's own CLI (apps/azaria-group/cli.py) into its container: no address, no key, no rebuild (DGO-2504).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"
+case "${1:-}" in -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; esac
+dcx exec -T azaria-group python - status "$@" < "$(npath "${REPO_ROOT}")/apps/azaria-group/cli.py"

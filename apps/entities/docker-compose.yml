@@ -1,5 +1,5 @@
 # entities — «ישויות», everyone the business works with: people and organizations and the roles each holds
-# (DGO-2101, ai/context/business-domains.md); see app.py's docstring.
+# (DGO-2101, context/private/docs/business-domains.md); see app.py's docstring.
 #
 # Its tile «ישויות» (app.json routing, behind the office's sign-in) opens the list and each entity's card. The API
 # answers its own CLI (inside this container), a service holding its token (the documents' ledger), and a signed-in
@@ -27,7 +27,7 @@ services:
       - TZ=${ENTITIES_TZ:-Asia/Jerusalem}
     volumes:
       # the people and organizations the business works with (data.on_uninstall: keep). In the DGO folder's
-      # data/entities/state (DGO-2019); it was the volume entities_data, moved once by `bbox run` (app.json
+      # data/entities/state (DGO-2019); it was the volume entities_data, moved once by `dgo run` (app.json
       # data.moved_from)
       - ../../data/entities/state:/data
     networks:

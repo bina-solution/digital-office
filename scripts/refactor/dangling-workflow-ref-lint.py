@@ -3,7 +3,7 @@
 
     python3 scripts/refactor/dangling-workflow-ref-lint.py [--self-test]
 
-WHY THIS EXISTS. 41 live workflows (`ai/context/archive/indox-pre-2026-09/ERROR-RCA-2026-08-05.md`, 2026-08-05) had
+WHY THIS EXISTS. 41 live workflows (`context/private/docs/archive/indox-pre-2026-09/ERROR-RCA-2026-08-05.md`, 2026-08-05) had
 `settings.errorWorkflow` pointing at `RqAY1Z1i2F7ZaPbe` — a workflow id that does not exist,
 presumably a stale id left by an earlier Error-Handler rename. n8n's runtime behaviour for a
 dangling `errorWorkflow` is not an error the way a dangling `executeWorkflow` target is (that fails
@@ -47,7 +47,7 @@ SCOPE: every n8n workflow under `apps/*/blueprint/n8n/*.json` and `apps/n8n/blue
 — the same roots G19 (`workflow-input-lint`) and G37 (`source-id-lint`) scan. A workflow that is live
 in the n8n database but was never captured into a blueprint file (this repo has exactly one such
 case today — `indoxDocUploader01` / "DocumentUploader", a workflow retired by an app consolidation
-that stayed active live; see `ai/context/archive/indox-pre-2026-09/ERROR-RCA-2026-08-05.md`) is invisible to this gate by
+that stayed active live; see `context/private/docs/archive/indox-pre-2026-09/ERROR-RCA-2026-08-05.md`) is invisible to this gate by
 construction: a static gate can only diff the tree against itself, not against a live server nobody
 guarantees is running in CI. That workflow's dangling reference was fixed live directly (no
 blueprint file exists to fix), and is flagged separately in the task report — it is not something
@@ -124,7 +124,7 @@ def retired_ids(text: str) -> list[str]:
 
 
 def resurrected(known_ids: dict[str, str], retired: list[str]) -> list[tuple[str, str]]:
-    """(id, path) for every retired id that has a blueprint file again. `bbox n8n pull all`
+    """(id, path) for every retired id that has a blueprint file again. `dgo n8n pull all`
     exports the whole instance, so a retired workflow comes back from any instance that still
     holds it; pull skips the listed ids, and this is what notices when one arrives another way."""
     return [(wid, known_ids[wid]) for wid in retired if wid in known_ids]

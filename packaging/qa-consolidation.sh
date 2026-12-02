@@ -7,14 +7,14 @@ set -uo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1   # repo root, wherever it is cloned
 
 echo "=== 1. install-on-demand round-trip (portainer) ==="
-./bbox apps enable portainer >/dev/null 2>&1
+./dgo apps enable portainer >/dev/null 2>&1
 ./scripts/dc up -d --remove-orphans >/dev/null 2>&1
 sleep 40
 up=$(docker ps --format '{{.Names}}' | grep -c portainer)
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -H 'Host: portainer.localhost' http://127.0.0.1/)
 echo "  after enable : containers=${up} http=${code}"
 
-./bbox apps disable portainer >/dev/null 2>&1
+./dgo apps disable portainer >/dev/null 2>&1
 ./scripts/dc up -d --remove-orphans >/dev/null 2>&1
 sleep 25
 down=$(docker ps --format '{{.Names}}' | grep -c portainer)

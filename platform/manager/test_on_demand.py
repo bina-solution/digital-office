@@ -102,6 +102,16 @@ def test_a_window_that_is_not_a_duration_of_5_minutes_to_30_days_is_refused():
         assert refused(good) is None, good
 
 
+
+def test_on_demand_on_a_route_that_carries_its_own_labels_is_refused_by_validate():
+    # the compiler skips a route with `emit_labels: false` whole: its on_demand was ignored without a word, and a
+    # sleeping app would answer a bare 404 — supabase-studio, measured 2026-11-28 (DGO-2623)
+    own = app("supabase-studio", 3000, idle="2h")
+    own["routing"][0]["emit_labels"] = False
+    said = [e for e in rc.validate({"supabase": own})[0] if "on_demand" in e]
+    assert said and "emit_labels: false" in said[0], said
+    assert not [e for e in rc.validate({"cad": app("cad", 3000, idle="2h")})[0] if "on_demand" in e]
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted(globals().items()):

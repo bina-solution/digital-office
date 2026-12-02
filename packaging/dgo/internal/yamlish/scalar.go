@@ -256,6 +256,14 @@ func SortedJSON(v any) string {
 	return b.String()
 }
 
+// UnicodeJSON is json.dumps(v, ensure_ascii=False): json's own separators («, » and «: »), keys in insertion order,
+// characters as themselves — an app instance's .instance mark (platform/manager/instances.py).
+func UnicodeJSON(v any) string {
+	var b strings.Builder
+	writeJSON(&b, v, unicodeJSON)
+	return b.String()
+}
+
 // IndentJSON is json.dumps(v, indent=2, ensure_ascii=False) — the spelling of the compiler's JSON
 // files under .generated/ (the registries, resolved.json) and of `serve-plan`: keys in insertion
 // order, one item per line two spaces deeper than its container, "," at a line's end and ": " after
@@ -281,6 +289,7 @@ var (
 	flaskJSON     = jsonStyle{sortKeys: true, ascii: true, item: ",", key: ":"}
 	sortedJSON    = jsonStyle{sortKeys: true, item: ", ", key: ": "}
 	indentJSON    = jsonStyle{item: ",", key: ": ", indent: "  "}
+	unicodeJSON   = jsonStyle{item: ", ", key: ": "}
 	indent1Sorted = jsonStyle{sortKeys: true, item: ",", key: ": ", indent: " "}
 )
 

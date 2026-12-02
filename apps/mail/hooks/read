@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
-#: read <message id> [-p <mailbox>] — one message: its headers, then its text quoted:  ./bbox mail read <id>
+#: read <message id> [-p <mailbox>] — one message: its headers, then its text quoted:  ./dgo mail read <id>
 # The app's one door (hooks/cli → apps/mail/cli.py, through apps/mail/operatives/lines.py --one).
 exec bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/cli" read "$@"

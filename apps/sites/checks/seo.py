@@ -73,7 +73,7 @@ class Page(HTMLParser):
 
     A parser and not a regex: `<title>` inside a comment, an `<img>` without a closing slash, an
     attribute in single quotes and a `<h1>` split across lines are all things a regex gets wrong,
-    and every one of them turns into a false finding the owner has to disprove by hand.
+    and every one of them turns into a false finding the office then has to disprove.
     """
 
     def __init__(self) -> None:
@@ -212,7 +212,7 @@ def _probe(url: str, session: requests.Session | None = None) -> tuple[int | Non
 
     HEAD first — it costs the other side no body. A HEAD answered with 4xx/5xx is asked again as a GET
     whose body is never read: plenty of servers mishandle HEAD and serve the GET fine, and reporting
-    those would be a false finding the owner has to disprove by hand. Redirects are walked by hand,
+    those would be a false finding the office then has to disprove. Redirects are walked by hand,
     like `H.fetch` does, so the address behind every hop is checked before anything is sent to it.
     """
     s = session or H.session()

@@ -8,6 +8,8 @@ service's own API on 127.0.0.1.
     storage                  what holds the disk: images, volumes, build cache
     cleanup-options          what a cleanup could free, and which actions this office allows
     power                    the power policy, and the host's own power facts
+    week [days]              the record of the last days (default 7): who used the CPU, in core-hours, the load per
+                             hour, and the minutes the load stood over 2x the cores (history.py, DGO-2227)
 
 Running a cleanup (it prunes the whole engine) and changing the power policy (whether the Mac may
 sleep) stay on the screen and the API, on the owner's words (AGENT.md).
@@ -19,13 +21,19 @@ import urllib.request
 
 API = "http://127.0.0.1:8080"
 ROUTES = {"overview": "/api/overview", "storage": "/api/storage", "cleanup-options": "/api/cleanup/options",
-          "power": "/api/power"}
+          "power": "/api/power", "week": "/api/history/week"}
 
 
 def main(argv):
     path = ROUTES.get(argv[0] if argv else "")
     if not path:
         sys.exit(__doc__)
+    if path == "/api/history/week":
+        try:
+            days = float(argv[1]) if len(argv) > 1 else 7.0
+        except ValueError:
+            sys.exit("machine: week [days] — days is a number")
+        path += f"?days={days:g}"
     try:
         with urllib.request.urlopen(API + path, timeout=120) as r:
             data = json.loads(r.read() or b"{}")

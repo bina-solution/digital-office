@@ -1,0 +1,58 @@
+{
+  "id": "openmontage",
+  "title": { "he": "סטודיו וידאו", "en": "OpenMontage" },
+  "layer": 3,
+  "kind": "service",
+  "page": "ai",
+  "version": "0.1.0",
+  "summary": {
+    "he": "הפקת סרטונים בלשכה: הקלטת מסך, אנימציה, כתוביות ורינדור — OpenMontage, בחינם על המחשב; כל מנוע בתשלום כבוי עד שתאשר",
+    "en": "The office's video production: screen capture, motion graphics, captions and rendering — OpenMontage, free on the machine; every paid engine off until approved"
+  },
+  "capabilities": [
+    { "name": "video-studio", "type": "protocol", "endpoint": "http://openmontage:8770", "required_ops": ["state", "renders"] }
+  ],
+  "ops": [
+    {"id": "state", "method": "GET", "path": "/api/state", "access": "read", "verb": "status",
+     "summary": {"he": "מה הסטודיו יכול עכשיו: גרסה, אחסון, תהליכים, וכל מנוע ומצבו", "en": "what the studio can do now: version, store, pipelines, every engine and its state"}},
+    {"id": "renders", "method": "GET", "path": "/api/renders", "access": "read", "verb": "renders",
+     "summary": {"he": "הסרטונים שהופקו, עם המדידות שלהם", "en": "the videos made, with their measures"}}
+  ],
+  "use": [],
+  "connections": [],
+  "compose": "docker-compose.yml",
+  "agent": { "context": "AGENT.md", "order": 60 },
+  "routing": [
+    {
+      "host": "openmontage",
+      "port": 8770,
+      "auth": "sso",
+      "module": {
+        "group": "בינה מלאכותית",
+        "icon": "video",
+        "embed": true,
+        "alias": "openmontage",
+        "id": "openmontage",
+        "name": "סטודיו וידאו",
+        "desc": "OpenMontage — הסוכן מפיק כאן סרטונים: הקלטת הקונסולה, אנימציה, כתוביות ורינדור. חינם על המחשב; מנוע בתשלום רק באישורך",
+        "order": 40,
+        "service": "openmontage",
+        "url_env": "OPENMONTAGE_URL",
+        "url": "http://openmontage:8770",
+        "passthrough": [{ "path": "/", "match": "prefix", "transport": "http", "strip_mount_prefix": true }]
+      },
+      "sso": {
+        "slug": "openmontage",
+        "display_name": "OpenMontage",
+        "default_host": "openmontage.localhost",
+        "base_url_env": "OPENMONTAGE_BASE_URL",
+        "local_twin": true
+      },
+      "external": true
+    }
+  ],
+  "health": { "structural": "auto", "probe": { "http": "http://openmontage:8770/healthz", "interval": "60s" } },
+  "progress_deadline_seconds": 900,
+  "data": { "paths": ["data/openmontage/work"], "on_uninstall": "keep" },
+  "resources": { "cpus": "3", "memory": "6g" }
+}

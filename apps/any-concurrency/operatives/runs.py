@@ -3,8 +3,8 @@
 ran and how each ended, the workflows that failed most, and what is still running and for how long —
 or, with `--lane`, whether the collector reads n8n at all (GET /api/sources).
 
-The runs recipe pipes into it — `./bbox any-concurrency executions <hours> | python3
-apps/any-concurrency/operatives/runs.py <hours>`, or the same API through `./bbox remote <office>
+The runs recipe pipes into it — `./dgo any-concurrency executions <hours> | python3
+apps/any-concurrency/operatives/runs.py <hours>`, or the same API through `./dgo remote <office>
 <alias> …`, whose first line (`HTTP <status>  GET <url>`) it skips and whose office it names. The
 answer is one record per execution (hundreds in an hour on a busy office): read whole, the counts an
 agent needs are nowhere in it. The window counts runs that STARTED in it (app.py's query is on
@@ -31,7 +31,7 @@ def minutes(ms):
 
 
 def read(text):
-    """(office, head, body): the `HTTP …` line of `bbox remote` taken off; head kept for a failure."""
+    """(office, head, body): the `HTTP …` line of `dgo remote` taken off; head kept for a failure."""
     if not text.startswith("HTTP "):
         return "", "", text
     head, _, body = text.partition("\n")

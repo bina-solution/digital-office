@@ -1013,7 +1013,7 @@ def main() -> int:
         # one over CDP. Sharing was the reason 3 of 4 shards died mid-run: every shard's
         # pages land in one browser, blow past BROWSER42_MAX_TABS, and browser42-reaper
         # sweeps them every 30s — plus concurrent CDP load on a single browser is exactly
-        # what ai/context/browser42-cli.md warns crashes Chrome. Own browser per shard
+        # what context/dgo/browser42-cli.md warns crashes Chrome. Own browser per shard
         # removes the tab cap, the reaper and the contention in one move. It runs in the
         # same container, so the *.localhost -> Traefik forwarder still resolves, and we
         # do our own logins anyway so the shared profile's cookies aren't needed.
@@ -1055,7 +1055,7 @@ def main() -> int:
             # mode writes, for the account the capture signs in as.
             #
             # SIGNED IN THROUGH THE EDGE (DGO-1813): with UI_STORAGE_STATE — a Playwright state minted by
-            # `bbox flow-qa-session` through the office's own sign-in — the run reaches the office's REAL console
+            # `dgo flow-qa-session` through the office's own sign-in — the run reaches the office's REAL console
             # address (ui-env.json, run_capture.sh) through traefik, which writes the identity itself, and nothing
             # is forged. The console believes a forged groups header only until DGO-1813's stage two; until then it
             # names every forged run in its log (console-unproved-admin).
@@ -1063,7 +1063,7 @@ def main() -> int:
                 signed_in = {"storage_state": os.environ["UI_STORAGE_STATE"]}
             else:
                 print("[ui-map] note: no UI_STORAGE_STATE — the admin identity is FORGED in headers (refused by the "
-                      "console from DGO-1813's stage two; mint a session with `bbox flow-qa-session`)", flush=True)
+                      "console from DGO-1813's stage two; mint a session with `dgo flow-qa-session`)", flush=True)
                 signed_in = {"extra_http_headers": _edge_identity()}
             ctx = browser.new_context(ignore_https_errors=True, viewport=VIEWPORT,
                                       locale="he-IL", **signed_in, **CTX_KWARGS)

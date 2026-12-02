@@ -59,7 +59,7 @@ Worst remaining (all at content-density floor): incoming-documents dense tables 
 authentik-admin 8%.
 
 ## PHASE 2 — the ~40 NEW screens (not yet built)
-The project's `bbox ui-map` branch (`claude/local-setup-pm-9pm3yz`, a clean fast-forward on top of the
+The project's `dgo ui-map` branch (`claude/local-setup-pm-9pm3yz`, a clean fast-forward on top of the
 captured HEAD) enumerates ~40 new **state/modal/drawer/toast** views. Their only current reference is
 `reference/localmap_view__new-screens.png` (a montage; tiles ~4× downscaled, fine text not legible).
 New ids (from OCR of that montage), grouped:
@@ -78,7 +78,7 @@ New ids (from OCR of that montage), grouped:
 To build them pixel-perfect you need the full-res individual PNGs. Generate on a machine with Docker:
 ```bash
 git merge --ff-only origin/claude/local-setup-pm-9pm3yz
-bbox ui-map            # ensure it writes data/browser42/output/ui/*.png (not only the montage)
+dgo ui-map            # ensure it writes data/browser42/output/ui/*.png (not only the montage)
 ```
 Then reproduce each as its base screen + overlay (modal/drawer/toast), add a `frag/<id>.html`, wire a
 `data-nav` trigger, and re-run the verify loop. Most are overlays on bases already reproduced accurately.

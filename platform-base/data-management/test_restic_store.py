@@ -21,8 +21,10 @@ contract (apps/drive/ENGINES.md «For backup») on a real directory. Then:
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import http.server
+import io
 import json
 import os
 import pathlib
@@ -44,6 +46,8 @@ WORK = pathlib.Path(tempfile.mkdtemp(prefix="restic-store-"))
 os.environ["DATA_STATE_DIR"] = str(WORK / "state")
 os.environ["DATA_REPO_TARGETS"] = str(WORK / "targets.json")
 os.environ.setdefault("DEPLOYMENT_PATH", str(HERE.parent.parent))
+# the machine a test runs on is not a store's disk: each test that proves the floor sets its own (RS.MIN_FREE)
+os.environ.setdefault("DATA_REPO_MIN_FREE", str(1024 * 1024))
 (WORK / "state").mkdir()
 sys.path.insert(0, str(HERE))
 
@@ -73,6 +77,7 @@ class FakeDrive(http.server.ThreadingHTTPServer):
         self.fail = 0                   # when set, every call answers this status
         self.whole_lists = False        # /api/files ignores limit/offset, as Google lists a folder whole
         self.keep_bytes = False         # /api/delete deletes nothing, as a storage that refused
+        self.storage = None             # /api/storage's answer; None: 501, an engine that reports no room
         self.lock = threading.Lock()
         super().__init__(("127.0.0.1", _port()), _DriveHandler)
 
@@ -156,6 +161,10 @@ class _DriveHandler(http.server.BaseHTTPRequestHandler):
                 return self._send(206, part, {"Content-Range": f"bytes {a}-{a + len(part) - 1}/{len(data)}",
                                               "Content-Length": str(len(part))})
             return self._send(200, data, {"Content-Length": str(len(data))})
+        if path == "/api/storage":
+            if s.storage is None:
+                return self._send(501, {"error": "this connection reports no room"})
+            return self._send(200, s.storage)
         return self._send(404, {"error": "no route"})
 
     def do_PUT(self):
@@ -568,6 +577,273 @@ class Targets(unittest.TestCase):
         finally:
             f.write_text(good)
 
+    def test_a_folder_target_is_confined_below_its_root(self):
+        root = RS.FOLDER_ROOT
+        ok = RS.check_target("dell", {"path": f"{root}/hp-laptop/", "link": "hp-laptop"})
+        self.assertEqual(ok, {"path": f"{root}/hp-laptop", "append_only": True, "link": "hp-laptop"})
+        self.assertEqual(RS.check_target("x", {"path": f"{root}/./a//b"})["path"], f"{root}/a/b")
+        for t in ({"path": str(root)}, {"path": f"{root}/"},                  # the root itself
+                  {"path": "/etc/backups"}, {"path": "relative/a"}, {"path": 7},
+                  {"path": f"{root}/../etc"}, {"path": f"{root}/a/../../etc"},
+                  {"path": f"{root}x/a"},                                     # a sibling whose name starts the same
+                  {"path": f"{root}/.hidden"}, {"path": f"{root}/a b"}, {"path": f"{root}/a\\b"},
+                  {"path": f"{root}/a\n"},
+                  {"path": f"{root}/a", "url": "http://files.example:8975"},  # one place, never two
+                  {"path": f"{root}/a", "folder": "/a"},
+                  {"path": f"{root}/a", "append_only": "yes"},
+                  {"path": f"{root}/a", "append_only": False, "link": "hp-laptop"},
+                  {"path": f"{root}/a", "link": "hp-laptop", "nightly_utc": "02:00"}):
+            with self.assertRaises(ValueError, msg=t):
+                RS.check_target("x", t)
+
+    def test_two_folder_targets_over_one_place_are_refused_whole(self):
+        f = WORK / "targets.json"
+        good = f.read_text()
+        root = RS.FOLDER_ROOT
+        try:
+            for a, b in ((f"{root}/a", f"{root}/a/"), (f"{root}/a", f"{root}/a/data")):
+                t = json.loads(good)
+                t["targets"]["f1"] = {"path": a, "append_only": True}
+                t["targets"]["f2"] = {"path": b, "append_only": False}
+                f.write_text(json.dumps(t, ensure_ascii=False))
+                with self.assertRaises(ValueError, msg=(a, b)):
+                    RS.targets()
+            t = json.loads(good)
+            t["targets"]["f1"] = {"path": f"{root}/a", "append_only": True}
+            t["targets"]["f2"] = {"path": f"{root}/a-2", "append_only": False}   # only its name starts the same
+            f.write_text(json.dumps(t, ensure_ascii=False))
+            self.assertTrue({"f1", "f2"} <= set(RS.targets()))
+        finally:
+            f.write_text(good)
+
+
+# ── a folder of this office's own disk: the same protocol on a directory (the Dell's store) ─────
+class FolderStore(unittest.TestCase):
+    """A target {path} below FOLDER_ROOT, served with every rule of a target on a files app."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.f = WORK / "targets.json"
+        cls.good = cls.f.read_text()
+        cls.root = pathlib.Path(RS.FOLDER_ROOT)
+        cls.repo = cls.root / "hp-laptop"
+        t = json.loads(cls.good)
+        t["targets"]["folder-herd"] = {"path": str(cls.repo), "append_only": True, "link": "hp-laptop"}
+        t["targets"]["folder-own"] = {"path": str(cls.root / "own"), "append_only": False}
+        cls.f.write_text(json.dumps(t, ensure_ascii=False))
+        cls.herd = RS.RUNS.open("folder-herd")
+        cls.own = RS.RUNS.open("folder-own")
+        assert call("POST", "/repo/folder-herd/?create=true", b"", cls.herd)[0] == 200
+        assert call("POST", "/repo/folder-own/?create=true", b"", cls.own)[0] == 200
+
+    @classmethod
+    def tearDownClass(cls):
+        RS.RUNS.close(cls.herd[0])
+        RS.RUNS.close(cls.own[0])
+        cls.f.write_text(cls.good)
+
+    def temps(self):
+        return list(self.root.rglob(".up-*"))
+
+    def test_create_makes_restics_layout_in_the_folder(self):
+        for kind in RS.KINDS:
+            self.assertTrue((self.repo / kind).is_dir(), kind)
+        self.assertEqual(sorted(p.name for p in (self.repo / "data").iterdir() if p.is_dir()),
+                         [f"{i:02x}" for i in range(256)])
+
+    def test_no_call_reaches_a_files_app(self):
+        before = len(DRIVE.calls)
+        n, d = obj(b"only on this office's disk")
+        self.assertEqual(call("POST", f"/repo/folder-own/index/{n}", d, self.own)[0], 200)
+        call("GET", "/repo/folder-own/index/", auth=self.own)
+        call("GET", f"/repo/folder-own/index/{n}", auth=self.own)
+        self.assertEqual(len(DRIVE.calls), before)
+
+    def test_an_object_lands_whole_under_its_own_hash_once(self):
+        name, data = obj(b"folder-pack" * 1000)
+        self.assertEqual(call("POST", f"/repo/folder-herd/data/{name}", data, self.herd)[0], 200)
+        stored = self.repo / "data" / name[:2] / name
+        self.assertEqual(stored.read_bytes(), data)
+        self.assertEqual(call("HEAD", f"/repo/folder-herd/data/{name}", auth=self.herd)[1].get("content-length"),
+                         str(len(data)))
+        # a retry of a write whose answer was lost meets its own object: done, not refused
+        self.assertEqual(call("POST", f"/repo/folder-herd/data/{name}", data, self.herd)[0], 200)
+        # something else already under a name restic is writing was not written by restic: refused, untouched
+        other, odata = obj(b"folder-pack-2" * 1000)
+        planted = self.repo / "data" / other[:2] / other
+        planted.write_bytes(b"a person's file under that name")
+        self.assertEqual(call("POST", f"/repo/folder-herd/data/{other}", odata, self.herd)[0], 403)
+        self.assertEqual(planted.read_bytes(), b"a person's file under that name")
+        self.assertEqual(self.temps(), [])
+
+    def test_bytes_that_are_not_their_name_never_land(self):
+        name, _ = obj(b"what the name says, in a folder")
+        self.assertEqual(call("POST", f"/repo/folder-herd/index/{name}", b"something else", self.herd)[0], 400)
+        self.assertFalse((self.repo / "index" / name).exists())
+        self.assertEqual(self.temps(), [])
+
+    def test_ranged_reads_lists_and_what_is_not_there(self):
+        name, data = obj(bytes(range(256)) * 40)
+        self.assertEqual(call("POST", f"/repo/folder-herd/snapshots/{name}", data, self.herd)[0], 200)
+        p = f"/repo/folder-herd/snapshots/{name}"
+        st, h, body = call("GET", p, auth=self.herd, headers={"Range": "bytes=10-19"})
+        self.assertEqual((st, body, h.get("content-range")), (206, data[10:20], f"bytes 10-19/{len(data)}"))
+        self.assertEqual(call("GET", p, auth=self.herd, headers={"Range": "bytes=-5"})[::2], (206, data[-5:]))
+        self.assertEqual(call("GET", p, auth=self.herd, headers={"Range": f"bytes={len(data) - 3}-"})[::2],
+                         (206, data[-3:]))
+        self.assertEqual(call("GET", p, auth=self.herd, headers={"Range": f"bytes={len(data)}-"})[0], 416)
+        self.assertEqual(call("GET", p, auth=self.herd)[::2], (200, data))
+        st, h, body = call("GET", "/repo/folder-herd/snapshots/", auth=self.herd, headers={"Accept": RS.V2})
+        self.assertEqual(h.get("content-type"), RS.V2)
+        self.assertIn({"name": name, "size": len(data)}, json.loads(body))
+        self.assertIn(name, json.loads(call("GET", "/repo/folder-herd/snapshots/", auth=self.herd)[2]))
+        for m in ("GET", "HEAD"):
+            self.assertEqual(call(m, "/repo/folder-herd/snapshots/" + "0" * 64, auth=self.herd)[0], 404, m)
+        self.assertEqual(call("HEAD", "/repo/folder-herd/config", auth=self.herd)[0], 404)   # init asks this first
+
+    def test_data_lists_across_its_prefixes_and_only_names_restic_wrote(self):
+        names = []
+        for i in range(5):
+            n, d = obj(f"folder-blob-{i}".encode())
+            call("POST", f"/repo/folder-herd/data/{n}", d, self.herd)
+            names.append(n)
+        (self.repo / "data" / names[0][:2] / (names[0] + " (2)")).write_bytes(b"a copy a person made")
+        (self.repo / "data" / "ab" / ("cd" + "0" * 62)).write_bytes(b"under a prefix that is not its own")
+        crash = self.repo / "data" / names[1][:2] / ".up-left-by-a-crash"
+        crash.write_bytes(b"half a pack")
+        try:
+            body = call("GET", "/repo/folder-herd/data/", auth=self.herd, headers={"Accept": RS.V2})[2]
+            got = {o["name"] for o in json.loads(body)}
+        finally:
+            crash.unlink()
+        self.assertTrue(set(names) <= got)
+        self.assertFalse({names[0] + " (2)", "cd" + "0" * 62, ".up-left-by-a-crash"} & got, got)
+
+    def test_append_only_refuses_every_delete_but_a_lock(self):
+        n, d = obj(b"a folder snapshot to keep")
+        call("POST", f"/repo/folder-herd/snapshots/{n}", d, self.herd)
+        self.assertEqual(call("DELETE", f"/repo/folder-herd/snapshots/{n}", auth=self.herd)[0], 403)
+        self.assertEqual(call("DELETE", "/repo/folder-herd/config", auth=self.herd)[0], 403)
+        self.assertEqual(call("DELETE", "/repo/folder-herd/", auth=self.herd)[0], 405)
+        self.assertTrue((self.repo / "snapshots" / n).is_file())
+        lock, ld = obj(b"a folder lock")
+        self.assertEqual(call("POST", f"/repo/folder-herd/locks/{lock}", ld, self.herd)[0], 200)
+        self.assertEqual(call("DELETE", f"/repo/folder-herd/locks/{lock}", auth=self.herd)[0], 200)
+        self.assertFalse((self.repo / "locks" / lock).exists())
+
+    def test_an_open_folder_deletes(self):
+        n, d = obj(b"forgotten in a folder")
+        call("POST", f"/repo/folder-own/snapshots/{n}", d, self.own)
+        self.assertEqual(call("DELETE", f"/repo/folder-own/snapshots/{n}", auth=self.own)[0], 200)
+        self.assertFalse((self.root / "own" / "snapshots" / n).exists())
+        self.assertEqual(call("DELETE", f"/repo/folder-own/snapshots/{n}", auth=self.own)[0], 404)
+
+    def test_a_name_a_kind_or_a_link_out_of_the_folder_is_404(self):
+        for p in ("/repo/folder-herd/data/..%2F..%2Fetc", "/repo/folder-herd/data/ABC",
+                  "/repo/folder-herd/other/" + "a" * 64, "/repo/folder-herd/config/",
+                  "/repo/folder-herd/snapshots/" + "a" * 64 + "%0A"):
+            self.assertEqual(call("GET", p, auth=self.herd)[0], 404, p)
+        outside = WORK / "outside.txt"
+        outside.write_bytes(b"not the store's")
+        name = hashlib.sha256(b"not the store's").hexdigest()
+        link = self.repo / "keys" / name
+        os.symlink(outside, link)
+        try:
+            for m in ("GET", "HEAD"):
+                self.assertEqual(call(m, f"/repo/folder-herd/keys/{name}", auth=self.herd)[0], 404, m)
+            self.assertNotIn(name, json.loads(call("GET", "/repo/folder-herd/keys/", auth=self.herd)[2]))
+        finally:
+            link.unlink()
+
+    def test_a_target_moved_under_a_run_ends_the_run(self):
+        run = RS.RUNS.open("folder-herd")
+        before = self.f.read_text()
+        try:
+            self.assertEqual(call("GET", "/repo/folder-herd/keys/", auth=run)[0], 200)
+            t = json.loads(before)
+            t["targets"]["folder-herd"]["path"] = str(self.root / "elsewhere")
+            self.f.write_text(json.dumps(t, ensure_ascii=False))
+            st, _, body = call("GET", "/repo/folder-herd/keys/", auth=run)
+            self.assertEqual(st, 401)
+            self.assertIn(b"changed", body)
+        finally:
+            self.f.write_text(before)
+            RS.RUNS.close(run[0])
+
+    # the floor
+    def test_a_write_that_would_pass_the_floor_is_507_and_said_but_a_lock_is_not(self):
+        st = os.statvfs(self.repo)
+        old = RS.MIN_FREE
+        RS.MIN_FREE = st.f_bavail * st.f_frsize + 10 ** 9     # whatever is written now leaves less than this
+        said = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(said):
+                n, d = obj(b"a pack the disk has no room for")
+                status, _, body = call("POST", f"/repo/folder-herd/data/{n}", d, self.herd)
+                lock, ld = obj(b"a lock at the floor")
+                locked = call("POST", f"/repo/folder-herd/locks/{lock}", ld, self.herd)[0]
+        finally:
+            RS.MIN_FREE = old
+        self.assertEqual(status, 507)
+        self.assertIn(b"floor", body)
+        self.assertFalse((self.repo / "data" / n[:2] / n).exists())
+        self.assertEqual(self.temps(), [])
+        self.assertIn("refused", said.getvalue())
+        self.assertIn(str(self.repo / "data" / n[:2]), said.getvalue())
+        self.assertEqual(locked, 200, "a lock is never refused at the floor: a store there must still be read")
+        self.assertEqual(call("DELETE", f"/repo/folder-herd/locks/{lock}", auth=self.herd)[0], 200)
+        # with room again, the same write lands
+        self.assertEqual(call("POST", f"/repo/folder-herd/data/{n}", d, self.herd)[0], 200)
+
+
+class Floor(unittest.TestCase):
+    """The floor on a files app that reports its ceiling (/api/storage): asked once a minute per account, and
+    every write since counted against it."""
+
+    def setUp(self):
+        RS._ROOM.clear()
+        self.old = RS.MIN_FREE
+        self.run = RS.RUNS.open("herd-exampleu")
+        call("POST", "/repo/herd-exampleu/?create=true", b"", self.run)
+
+    def tearDown(self):
+        RS.MIN_FREE = self.old
+        DRIVE.storage = None
+        RS._ROOM.clear()
+        RS.RUNS.close(self.run[0])
+
+    def test_a_write_past_a_reported_ceiling_is_507_before_the_drive_is_written(self):
+        RS.MIN_FREE = 10_000
+        DRIVE.storage = {"used": 5_000, "limit": 5_000 + 11_500}       # 11,500 free: one write of 1,000 fits
+        a, ad = obj(os.urandom(1000))
+        b, bd = obj(os.urandom(1000))
+        before = len(DRIVE.calls)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.assertEqual(call("POST", f"/repo/herd-exampleu/data/{a}", ad, self.run)[0], 200)
+            status, _, body = call("POST", f"/repo/herd-exampleu/data/{b}", bd, self.run)
+        self.assertEqual(status, 507, "the first write counts against the room asked a moment ago")
+        self.assertIn(b"floor", body)
+        self.assertIn("refused", said.getvalue())
+        made = DRIVE.calls[before:]
+        self.assertEqual(sum(1 for c in made if c[0] == "PUT"), 1, "the refused write reached the drive")
+        asked = [c for c in made if c[1] == "/api/storage"]
+        self.assertEqual(len(asked), 1, "the room is asked once a minute, not at every write")
+        self.assertEqual(asked[0][2].get("connection_id"), "conn-herd")
+        lock, ld = obj(b"a lock past the ceiling")
+        self.assertEqual(call("POST", f"/repo/herd-exampleu/locks/{lock}", ld, self.run)[0], 200)
+        call("DELETE", f"/repo/herd-exampleu/locks/{lock}", auth=self.run)
+
+    def test_a_files_app_that_reports_no_ceiling_is_not_measured(self):
+        RS.MIN_FREE = 10 ** 15
+        DRIVE.storage = {"used": 123}            # drive-local without DRIVE_STORAGE_LIMIT
+        n, d = obj(os.urandom(500))
+        self.assertEqual(call("POST", f"/repo/herd-exampleu/data/{n}", d, self.run)[0], 200)
+        RS._ROOM.clear()
+        DRIVE.storage = None                     # an engine that answers 501
+        n, d = obj(os.urandom(500))
+        self.assertEqual(call("POST", f"/repo/herd-exampleu/data/{n}", d, self.run)[0], 200)
+
 
 # ── real restic ─────────────────────────────────────────────────────────────────────────────────
 RESTIC = os.environ.get("RESTIC_BIN") or shutil.which("restic")
@@ -636,6 +912,44 @@ class RealRestic(unittest.TestCase):
         # no lock left behind on either
         self.assertEqual(list((DRIVE.root / "גיבויים" / "real" / "locks").iterdir()), [])
         self.assertEqual(list((DRIVE.root / "DGO backups" / "real" / "locks").iterdir()), [])
+
+    def test_a_folder_store_backs_up_restores_keeps_its_copies_and_opens_by_hand(self):
+        (WORK / "pw").write_text("a test password, not a secret\n")
+        src = WORK / "src-folder"
+        (src / "app").mkdir(parents=True)
+        (src / "app" / "plane.dump").write_bytes(os.urandom(3 * 1024 * 1024))
+        (src / "app" / "notes.txt").write_text("גיבוי של ה-HP על ה-Dell\n" * 300)
+        f = WORK / "targets.json"
+        good = f.read_text()
+        local = pathlib.Path(RS.FOLDER_ROOT) / "real-hp"
+        tgt = json.loads(good)
+        tgt["targets"]["folder-real"] = {"path": str(local), "append_only": True, "link": "hp-laptop"}
+        f.write_text(json.dumps(tgt, ensure_ascii=False))
+        run = RS.RUNS.open("folder-real")
+        try:
+            self.restic("folder-real", run, "init")
+            for _ in range(2):
+                self.restic("folder-real", run, "backup", "--host", "hp-laptop", str(src))
+            snaps = json.loads(self.restic("folder-real", run, "snapshots", "--json").stdout)
+            self.assertEqual(len(snaps), 2)
+            self.restic("folder-real", run, "check", "--read-data")
+            out = WORK / "restored-folder"
+            self.restic("folder-real", run, "restore", snaps[-1]["short_id"], "--target", str(out))
+            got = out / str(src).lstrip("/") / "app"
+            self.assertEqual((got / "plane.dump").read_bytes(), (src / "app" / "plane.dump").read_bytes())
+            self.assertEqual((got / "notes.txt").read_text(), "גיבוי של ה-HP על ה-Dell\n" * 300)
+            # the backed-up office cannot erase its copies in another office's folder
+            p = self.restic("folder-real", run, "forget", "--keep-last", "1", "--prune", ok=False)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn("403", p.stderr, "refused by the append-only rule, not by something else")
+            self.assertEqual(len(json.loads(self.restic("folder-real", run, "snapshots", "--json").stdout)), 2)
+            # the folder IS the repository: opened with nothing of DGO
+            self.restic("", None, "check", "--read-data", repo=str(local))
+            self.assertEqual(list((local / "locks").iterdir()), [])
+            self.assertEqual(list(local.rglob(".up-*")), [], "a write left its temp file")
+        finally:
+            RS.RUNS.close(run[0])
+            f.write_text(good)
 
 
 if __name__ == "__main__":

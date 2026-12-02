@@ -1,15 +1,23 @@
 # apps/computers/herd.yaml — where each app of the business runs: ONE office per app (DGO-911).
 #
 # The owner, 2026-10-21: "look at it as one business divided on four computers … no duplication,
-# everything very clear". The picture, the measurements and the reasons are ai/context/dgo-herd.md;
-# this file is the same target as data, read by `./bbox computers herd`. That verb reads what really
+# everything very clear". The picture, the measurements and the reasons are context/private/docs/dgo-herd.md;
+# this file is the same target as data, read by `./dgo computers herd`. That verb reads what really
 # runs on this office and on every linked office (each one's own `machine`, through its door), and
 # prints each difference. A change of target is made HERE, in one commit — never in a session's notes.
 
 # The herd's own name — what its offices declare as `DGO_HERD` (.env.ex, DGO-1003). Where the key below cannot be
-# read (a CLI verb on the host: `bbox apps enable`, scripts/herd_enable_guard.py, DGO-579), an office whose
+# read (a CLI verb on the host: `dgo apps enable`, scripts/herd_enable_guard.py, DGO-579), an office whose
 # `DGO_HERD` names another herd is not taken as one of these, whatever it is called; one that names none is.
 herd: Bina Solutions
+
+# THE SPLIT — the owner, 2026-11-26 (Telegram «Bina Solutions Main», msg 1860), word for word:
+#   «כרגע הhp זה המחשב המרכזי של הארגון. Vps זה רק ליישומים ציבוריים שצריכים להיות תמיד למעלה כמו פגישות
+#    ואתרים. והמק בעיקר אחראי על שליטה בכל העדרים של כל הלקוחות שלנו ובכללי זה נקודת שליטה בעסק אבל
+#    הישומים של הארגון עצמו רצים בhp»
+# So: every app of the organisation itself runs on the HP (`apps:` below), with its data; vps1 runs only what is
+# public and must always be up (meetings, sites, mail, the herd's door); the MacBook controls every client's herd
+# and runs no app of the organisation. The roles below say it in his words; an app is placed against them.
 
 # Each office's WireGuard PUBLIC key (`wg_public_key`: what every pairing shows; never a secret): the herd's hub
 # joins the pairs of these offices at its relay without a key pasted into its `.env` (DGO-1355). The hub's
@@ -24,18 +32,18 @@ offices:
     label: MacBook
     wg_public_key: '+0B1Hc+7nYPESAjx/uu3JSDeuYQYadu7dvV0eb/C5B8='
     # takes dgo-stable by hand, never by a timer: a take builds images, and the desk runs no builds (its engine is the
-    # owner's working screen). `bbox computers herd` says so instead of counting it; every other office follows.
+    # owner's working screen). `dgo computers herd` says so instead of counting it; every other office follows.
     follow: by-hand
     role:
-      he: 'השולחן — הממשק: קונסול, קישורים ו-Claude; בלי נתונים עסקיים'
-      en: 'the desk — the interface: console, links and Claude; no business data'
+      he: 'נקודת השליטה בעסק — שליטה בכל העדרים של כל הלקוחות; בלי יישומי הארגון ובלי נתונים עסקיים'
+      en: 'the control point of the business — controls every client herd; no app of the organisation, no business data'
   hp-laptop:
     label: HP
     wg_public_key: 'OUBWvxLVZJDWW19J9sZPePVPi3i1rickvdqcXagbbns='
     alert_after_s: 300              # always on: its silence is told after five minutes, not ten (DGO-922)
     role:
-      he: 'המשרד — דלוק תמיד: כל אפליקציה עסקית, כל אוטומציה וכל הנתונים'
-      en: 'the office — always on: every business app, every automation, all the data'
+      he: 'המחשב המרכזי של הארגון — דלוק תמיד: כל היישומים של הארגון עצמו, כל אוטומציה וכל הנתונים'
+      en: 'the central computer of the organisation — always on: every app of the organisation itself, every automation, all the data'
   dell:
     label: Dell
     aliases: [portable-ubuntu, portable]     # the office id the Dell declares is matched by any of these
@@ -50,17 +58,17 @@ offices:
     public: true                    # on the internet: never given another office's admin surfaces by `*`
     alert_after_s: 300              # always on, like the HP (DGO-922)
     role:
-      he: 'החלון והדלת — ציבורי: אתרים, Meet, דואר והכניסה לכל העדר'
-      en: 'the storefront and the door — public: websites, Meet, mail, the entrance to the whole herd'
+      he: 'החלון והדלת — רק יישומים ציבוריים שצריכים להיות תמיד למעלה: פגישות, אתרים, דואר והכניסה לכל העדר'
+      en: 'the storefront and the door — only public apps that must always be up: meetings, websites, mail, the entrance to the whole herd'
 
 # The herd's HUB: the public office every other office keeps a pair with, so it is reachable from anywhere
 # (DGO-1092; the owner, 2026-11-01: «when I'm working out of home, I want VPS to serve my entire office
 # herd»). Pairs are two by two and nothing relays between them yet, so a laptop away from home reaches
-# the offices at home THROUGH the hub: `bbox via <hub> …` runs a command there, and project-pln falls
+# the offices at home THROUGH the hub: `dgo via <hub> …` runs a command there, and project-pln falls
 # back to it by itself when the office that runs Plane does not answer directly (apps/project-pln/where.sh).
 hub: vps1
 # …and the hub's console: where every link a PERSON is given opens — `https://<hub_console>/go/<ref>` (DGO-1433,
-# platform-base/console/links.py), built by `bbox console link`. The one console the owner reaches from anywhere,
+# platform-base/console/links.py), built by `dgo console link`. The one console the owner reaches from anywhere,
 # his phone included; a `.localhost` console is the reader's own machine (RFC 6761), never a link.
 hub_console: console.bina-solutions.digital-office.co.il
 
@@ -89,13 +97,13 @@ admin_apps: [connections, computers, app-management, git, security, console, cla
 # REACH: an app given here is NAMED in the giving office's map, so a plain app reaches every office that map's
 # `only` does not narrow; an ADMIN app (above) reaches only the office its line names — the withholding takes it
 # out for every other office (DGO-863) — and an office `only` narrows gets exactly what is written here for it.
-# vps1 is the owner's console away from home (his phone); the MacBook is his desk and runs `bbox agent --office
-# hp-laptop` (bina-ds), `bbox via hp-laptop` (computers) and `bbox project-pln` (project-pln) against the HP.
+# vps1 is the owner's console away from home (his phone); the MacBook is his desk and runs `dgo agent --office
+# hp-laptop` (bina-ds), `dgo via hp-laptop` (computers) and `dgo project-pln` (project-pln) against the HP.
 # THE ADMIN LINES ARE MEASURED (DGO-863, 2026-11-11): every door's served requests for 72 h, read through each
 # office's security app — each admin app a home office really opened at another is named here (requests in 72 h):
 # HP by the MacBook computers 12,325, machine 561, bina-ds 85, bina-claude 22, security 11, browser42 5; HP by the
 # Dell security 254, machine 122, office-routes 4; MacBook by the HP computers 8,914, git 806, security 11; MacBook
-# by the Dell security 93, git 51 (`bbox follow` through the MacBook's git); vps1 by the MacBook computers 16,619,
+# by the Dell security 93, git 51 (`dgo follow` through the MacBook's git); vps1 by the MacBook computers 16,619,
 # machine 1,016, security 499; vps1 by the HP computers 10,714, machine 1,523, security 93. NOT named, so withheld:
 # connections (the vault) and app-management, opened once or twice in 72 h. NOT MEASURED: an agent's port (bina-ds's,
 # browser42's, bina-claude's adapter) is a raw splice with no access record, so each agent stays named wherever a
@@ -111,16 +119,41 @@ give:
     # esign-public: that door — the signer's page alone (/s/), opened to the internet (`public`), which vps1 publishes
     # at sign.bina-solutions.digital-office.co.il: the customer signs the quote there (DGO-2125). Given HERE, so no
     # writer of the HP's serve map can close every client's signing link (give.doors)
+    # azaria-group («עזריה בקבוצה», the office's Telegram group, on the HP): on the hub console and the MacBook's — the
+    # owner, 2026-11-26 (msg 1858): «אני לא רואה את הישום עזריה בקבוצה בhp זה צריך להיות גם שם»
+    # dashboard («מרכז הבקרה») and digital-assets («זהות»): the HP's, the ones left after the MacBook's stop — the
+    # owner, 2026-11-26 (msg 1860)
+    # security: the hub's «מחשבים» reads the HP's resources and network from it — the owner's phone shot, 2026-11-26
+    # (msg 1880): HP «לא נמדד» everywhere, «אפליקציית האבטחה: הלשכה הזאת לא נותנת את השירות הזה דרך הקישור»; and
+    # DGO-890 «all accessible from the vps so i can see all computer resource view of all 4». It EXPOSES to vps1 the
+    # HP's reads only — resources (api/host/overview: processor, memory, disks, containers), inbound and outbound
+    # addresses, bans, the map: a request that crossed a link may change nothing there (security's guard_write,
+    # SECURITY_REMOTE_CONTROL unset on the HP). `machine` is NOT given: its writes (a cleanup action, the power policy,
+    # a disk probe) have no such fence, and «מחשבים» falls back to security's overview without it (host.js)
+    # git («ניהול גרסאות»: the GitHub accounts, the proxy every office pushes through, the forge): its home is the HP
+    # (`git: hp-laptop` below) and it runs there since 2026-11-27 — the owner: «שה-HP יוכל להיות המרכז העבודה … לא דרך
+    # מכשיר אחר», «אני נכנס פעם אחת מתחבר» — on the hub console, where his phone signs GitHub in (DGO-2623)
+    # domain-internic («אינטרניק», the InterNIC provider of vps1's domains; it writes the company's DNS, DGO-1473): its
+    # home is the HP (`domain-internic: hp-laptop` below) and it runs there since 2026-11-28 — the owner, 2026-11-26
+    # (msg 1860; DGO-2599, v040-1011). The HP gives it to the hub now, the MacBook no longer does. Its portal sign-in is
+    # still a person's hand, after Shabbat: the office's browser is not signed in at portal.internic.co.il, and the
+    # session lives in the MacBook's browser, which cannot be reached — until then its screen reads «needs_human_login»
+    # any-concurrency («כל מקביל», the HP's own flows) and console (the HP's whole console, an admin app — the hub
+    # shows it to its admins only): the owner, 2026-11-29 (group msg 2257), «אני רוצה לראות גם את הכל מקביל של הhp ואולי
+    # גם את היישום קונסולה של הhp שאוכל לראות גם את הקונסולה המלאה דרך השרת»
     vps1: [bina-ds, bina-claude, browser42, telegram, newsflow, project-pln, bs-group, my-docs, documents, entities,
+           azaria-group, dashboard, digital-assets, security, git, domain-internic, any-concurrency, console,
            {door: esign-public, paths: [/s/], public: true}]
-    macbook: [bina-ds, bina-claude, browser42, computers, project-pln, machine, security, bs-group, entities]
-    dell: [security, machine, office-routes, bina-ds, bina-claude, browser42]
+    macbook: [bina-ds, bina-claude, browser42, computers, project-pln, machine, security, bs-group, entities,
+              azaria-group, dashboard, digital-assets, git]
+    dell: [security, machine, office-routes, bina-ds, bina-claude, browser42, git]
   macbook:
-    # domain-internic: the InterNIC provider of vps1's domains (DGO-1473). digital-assets («זהות», the herd's one, on the
-    # MacBook): on the hub console and the HP's — the owner, 2026-11-20 (DGO-2121)
-    vps1: [domain-internic, digital-assets]
-    hp-laptop: [computers, git, security, bina-ds, digital-assets]
-    dell: [security, git, bina-ds]
+    # The MacBook gives the hub nothing by name now: digital-assets («זהות») left it for the HP on 2026-11-26 (msg
+    # 1860), git on 2026-11-27 (DGO-2623) and domain-internic on 2026-11-28 (msg 1860, DGO-2599) — the HP gives
+    # each of them. A MacBook still on an older copy of this file keeps giving its own domain-internic until it
+    # takes this commit
+    hp-laptop: [computers, security, bina-ds]
+    dell: [security, bina-ds]
   vps1:
     macbook: [computers, machine, security, bina-ds, bina-claude]
     hp-laptop: [computers, machine, security, bina-ds, bina-claude]
@@ -131,11 +164,16 @@ give:
   # opened computers 21,520, machine 658, bina 9 — and the vault (connections), app-management and git twice each;
   # the HP computers 4,958, git (git-accounts) 78, machine 5; vps1 the catalog only. Named: what was used, and the
   # agent wherever a home office reached it (its raw port leaves no record). NOT named, so withheld once the dell is
-  # in `admin_by_name` below: the vault, app-management, the console (S32, ai/context/dgo-security.md §3.10).
+  # in `admin_by_name` below: the vault, app-management, the console (S32, context/private/docs/dgo-security.md §3.10).
   dell:
-    vps1: [android-emulator]
+    # bina-claude (the official Claude app, its own account): the owner, 2026-11-29 (group msg 2309) — «תתקין קלוד דסקטופ
+    # בדל ותשתף עם השרת ועם hp כדי שנראה את זה מהקונסולה… כדי שתוכל להריץ חלק מהסשנים עליו»: sessions move off the
+    # HP's memory (its 12 GB WSL ran 14 sessions into a full swap, DGO-2145) onto the Dell's 15 GB.
+    # machine: the owner's 825 ask 3 — «המחשב הזה» of the Dell loading to the end, opened from his phone; on 11-29
+    # 10:48Z it loaded whole through the HP's link (CPU, memory, disk, network, 42/48 containers), never on the hub
+    vps1: [android-emulator, bina-claude, machine]
     macbook: [computers, machine, bina-ds]
-    hp-laptop: [computers, machine, git, bina-ds]
+    hp-laptop: [computers, machine, git, bina-ds, bina-claude]
 
 # STAGED (DGO-863, AGENTS rule 8): the offices that give admin apps to the home offices BY NAME only. An office not
 # listed keeps `*` for the home offices, as before, until its own door is measured. The dell's was measured on
@@ -165,10 +203,16 @@ names:
   forward-auth: forward-auth
   office-routes: office-routes     # DGO-543's routes screen; its source is on no pushed branch yet
   raphael: raphael
+  follow-cycle: follow-runner      # the take's own container, one per cycle (follow-cycle-hp, -portable): the follow's, not a stranger (msg 947)
 
 # An office's own timeline: kept where jobs run, absent where none run.
 per_office:
   any-concurrency: [hp-laptop, vps1, dell]
+  follow-runner: [hp-laptop, dell]   # each office's own take of dgo-stable, where its dgo runs inside containers
+  https-redirect: [hp-laptop, vps1]  # each server office's own port 80 → https
+  data-management: [hp-laptop, vps1, dell]   # every office backs ITSELF up — only it reads its own volumes consistently
+                                             # (context/private/docs/office-backup.md §0, ob-17); the HP's keeps the herd store
+                                             # the others write to over the link (DGO-920, DGO-1523)
 
 # Each business app and the ONE office that runs it.
 apps:
@@ -179,9 +223,11 @@ apps:
   drive-local: hp-laptop         # «קבצים»'s engines run beside it: drive requires both (DGO-1500, apps/drive/ENGINES.md)
   drive-google: hp-laptop
   project-pln: hp-laptop
-  bina-ds: hp-laptop             # one Azaria; it operates the other offices through the links (DGO-926)
+  bina-ds: hp-laptop             # one Azaria; it operates the other offices through the links (DGO-926). The owner,
+                                 # 2026-11-26 (msg 1858): «צריך שיהיה רק בhp ומעודכן» — vps1's own copy goes
+  azaria-group: hp-laptop        # «עזריה בקבוצה», the office's Telegram group, beside Azaria and telegram (msg 1858)
+  dashboard: hp-laptop           # «מרכז הבקרה»: on the HP, given to the MacBook and vps1 (the owner, msg 1860)
   browser42: hp-laptop
-  data-management: hp-laptop     # the nightly backup to the Dell (DGO-920)
   digital-assets: hp-laptop      # «זהות», the business itself: one per herd, every office reads it (DGO-2048)
   entities: hp-laptop            # «ישויות», everyone the business works with, beside the documents (DGO-2101)
   social-list: hp-laptop
@@ -195,18 +241,35 @@ apps:
   bs-group: hp-laptop            # the company at a glance, beside the data it reads (DGO-1974)
   google-workspace-agent: hp-laptop
   raphael: hp-laptop
+  # the organisation's own apps that ran on the HP unplaced until 2026-11-26 — placed by the owner's split (msg 1860)
+  bina-claude: hp-laptop         # «קלוד דסקטופ», the office's Claude
+  documents: hp-laptop           # «מסמכים», the archive's search, beside my-docs
+  esign: hp-laptop               # «חתימות»; its signer page reaches the internet through vps1 (give: esign-public)
+  newsflow: hp-laptop            # «זרימת חדשות», through the office browser
+  calculator: hp-laptop
+  cad: hp-laptop                 # «מודלים תלת־ממד»
+  cad-api: hp-laptop             # «מודלים פרמטריים»
+  mcp: hp-laptop                 # the office's one door for AI apps
+  terminal: hp-laptop            # a command line on any machine of the herd, through «מחשבים»
   apitools: dell                 # OCR and ASR, after the measurement of DGO-930
   ollama: dell
   voice: dell                    # the office's local voices (ONNX on the CPU): heavy work, beside the other models
+  # placed where they run, as the herd read them on 2026-11-28 (msg 947: «NOT IN TARGET — give it an office»)
+  android-emulator: dell         # the office's Android device: heavy, on the workshop; the Dell gives vps1 its screen (give:)
+  ci-runner: dell                # the office's GitHub Actions runner — the gates run on the Dell's own runner
+  lan-console: macbook           # the console at the MacBook's own LAN address, for the phones on its network
   sites: vps1
   domains: vps1
   # a provider app runs where the account it drives lives — where its credential is typed and its browser
-  # signs in. The MacBook (DGO-1473, 2026-11-08): the HP's browser holds an InterNIC session but no office
-  # can reach the HP to run anything there, so the app signs in by itself on the MacBook with the credential
-  # typed once in its חיבורים ומפתחות; vps1's domains reaches it through the link (give:, below)
-  domain-internic: macbook
+  # signs in. It ran on the MacBook from 2026-11-08 (DGO-1473: then no office could reach the HP); the owner,
+  # 2026-11-26 (msg 1860), moves it to the HP with «זהות» and «מרכז הבקרה» — the HP's office browser holds the
+  # InterNIC login, `dgo via hp-laptop` reaches it, and vps1's domains reaches it through the link (give:)
+  domain-internic: hp-laptop
   mail: vps1
   meet: vps1
+  # the Zoom provider of «פגישות» (DGO-2364): beside the recorder that takes what it offers — a recording's bytes
+  # cross between the two inside one office, never over a link. Its key is typed in that office's חיבורים ומפתחות
+  meet-zoom: vps1
 
 # Retired: no office runs them. (Not `off:` — YAML reads that key as the boolean false.)
 retired: [hello-bina, portainer, openhands, redisinsight]

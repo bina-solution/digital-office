@@ -80,6 +80,8 @@ def v_add():
 
 FILES = {"lf1": {"id": "lf1", "name": "חוזה.pdf", "folder": "", "size": 11, "mime": "application/pdf"}}
 BYTES = {"lf1": b"%PDF-hello!"}
+FREE_NAMES = False       # free_name as drive-local answers it (the C30 cases turn it on)
+RENAME_FAILS = False     # a rename that renames nothing (the C30 case)
 SEEN = {"keys": [], "acting": []}
 KEYS = {"key-admin": "admin", "key-user2": "user2"}
 
@@ -112,12 +114,19 @@ class FakeDrive:
     def star(self, ids, on=True):
         return {"ok": True, "count": len(ids)}
 
-    def trash(self, ids):
+    def trash(self, ids, restore=False):
         # marked, not removed: a file's id is made from how many there are (store_file)
         for fid in ids:
             if fid in FILES:
-                FILES[fid]["trashed"] = True
+                FILES[fid]["trashed"] = not restore
         return {"ok": True, "count": len(ids)}
+
+    def rename(self, fid, name):
+        # as drive-local: how many it renamed (C30's replace reads a 0 as a rename that did not happen)
+        if fid not in FILES or RENAME_FAILS:
+            return 0
+        FILES[fid]["name"] = name
+        return 1
 
     def resolve_path(self, path):
         if path in ("/", ""):
@@ -132,6 +141,11 @@ class FakeDrive:
         return "/"
 
     def free_name(self, folder, name):
+        # as drive-local when FREE_NAMES is on: «name (2)» beside a live file of that name (C30's replace stores
+        # the new copy there first); off, every name is free, as the other cases were written against
+        if FREE_NAMES and any(f["name"] == name and not f.get("trashed") for f in FILES.values()):
+            stem, dot, ext = name.rpartition(".")
+            return f"{stem} (2).{ext}" if dot else f"{name} (2)"
         return name
 
     def content(self, fid, range_header=None, want="inline"):
@@ -281,10 +295,15 @@ class Resp:
             raise requests.HTTPError(str(self.status_code))
 
 
+VAULT_READS = []          # every GET of the vault's list (DGO-2216)
+
+
 def route(method, url, params=None, json=None, data=None, headers=None, **_kw):
     u = urllib.parse.urlsplit(url)
     if u.netloc in DOWN or u.netloc not in HOSTS:
         raise requests.ConnectionError(f"no route to {u.netloc}")
+    if method == "GET" and u.netloc == "connections:8990" and u.path.rstrip("/") == "/api/instances":
+        VAULT_READS.append(u.path)
     q = urllib.parse.urlencode(params or {}, doseq=True)
     path = u.path + ("?" + (u.query + "&" if u.query else "") + q if q or u.query else "")
     body = data.read() if hasattr(data, "read") else data
@@ -406,6 +425,38 @@ def main() -> int:
         app.uploads.MAX_SIZE = limit
     check(r.status_code == 413 and c.get("/api/fs/content?path=/keep-2042.md").get_data() == b"replaced",
           "a body over the limit is refused before anything is trashed")
+
+    # ── C30: mode=replace trashes nothing until the new copy is stored (DGO-2623) ──
+    global FREE_NAMES, RENAME_FAILS
+    live = lambda name: [f for f in FILES.values() if f["name"] == name and not f.get("trashed")]  # noqa: E731
+    FREE_NAMES = True
+    try:
+        c.put("/api/fs/content?path=/c30.txt", data=b"first", headers={"Content-Type": "text/plain"})
+        r = c.put("/api/fs/content?path=/c30.txt&mode=replace", data=b"second", headers={"Content-Type": "text/plain"})
+        check(r.status_code == 201 and kept_file(r).get("name") == "c30.txt" and len(live("c30.txt")) == 1
+              and c.get("/api/fs/content?path=/c30.txt").get_data() == b"second" and not live("c30 (2).txt"),
+              "C30: a replace stores the new copy beside the old, then trashes the old and gives the new its name")
+        store = FakeDrive.store_file
+        def broken(self, *a, **kw):
+            raise rpc.EngineError("the store failed half-way", 507)
+        FakeDrive.store_file = broken
+        try:
+            r = c.put("/api/fs/content?path=/c30.txt&mode=replace", data=b"third", headers={"Content-Type": "text/plain"})
+        finally:
+            FakeDrive.store_file = store
+        check(r.status_code >= 400 and c.get("/api/fs/content?path=/c30.txt").get_data() == b"second"
+              and len(live("c30.txt")) == 1,
+              "C30: a store that fails leaves the old copy where it was, live under its name — nothing was trashed")
+        RENAME_FAILS = True
+        try:
+            r = c.put("/api/fs/content?path=/c30.txt&mode=replace", data=b"fourth", headers={"Content-Type": "text/plain"})
+        finally:
+            RENAME_FAILS = False
+        check(r.status_code >= 400 and c.get("/api/fs/content?path=/c30.txt").get_data() == b"second"
+              and not live("c30 (2).txt"),
+              "C30: a rename that fails puts the old copy back under its name and the new one in the trash")
+    finally:
+        FREE_NAMES = False
     r = c.post("/api/upload", data={"files": (io.BytesIO(b"abc"), "a.txt"), "folder": ""},
                content_type="multipart/form-data")
     check(r.status_code == 200 and r.get_json()["uploaded"][0]["name"] == "a.txt", "a small upload")
@@ -424,8 +475,9 @@ def main() -> int:
     VAULT.append({"id": "drive_local-broken", "protocol": "drive_local", "label": "b", "account_hint": "broken"})
     r = c.get("/api/folders?connection_id=drive_local-broken")
     check(r.status_code == 503 and "ההרשאה פגה" in r.get_json()["error"] and "connection_id" in r.get_json(),
-          "an account that cannot sign in is a 503 in the account error's shape")
+          "an account that cannot sign in is a 503 in the account error's shape (a row the kept list missed is asked for)")
     VAULT.pop()
+    app.cx.forget_vault()
     r = c.get("/api/folders?connection_id=drive_local-user2", headers={"X-Drive-Profile-Key": "key-admin"})
     check(r.status_code == 403 and SEEN["keys"][-1] == "key-admin", "a key travels to the engine, which refuses another profile's drive")
     r = c.get("/api/folders?connection_id=drive_local-user2", headers={"X-Drive-Profile-Key": "key-user2"})
@@ -463,6 +515,45 @@ def main() -> int:
     r = c.get("/oauth/nobody/start?check=1&ret=http%3A%2F%2Fx%2Freturn")
     check(r.status_code == 404, "a consent door no engine names is not opened")
 
+    # ── DGO-2216: the vault is asked once per VAULT_TTL, not once per request ──
+    app.cx.forget_vault()
+    del VAULT_READS[:]
+    for _ in range(20):
+        c.get("/api/files?folder=")
+    c.get("/api/folders")
+    c.get("/readyz")
+    c.get("/connections/active")
+    check(len(VAULT_READS) == 1, f"twenty-four requests in a row ask the vault once ({len(VAULT_READS)})")
+    VAULT.append({"id": "drive_local-later", "protocol": "drive_local", "label": "l", "account_hint": "admin"})
+    r = c.get("/api/folders?connection_id=drive_local-later")
+    check(r.status_code == 200 and len(VAULT_READS) == 2,
+          "a drive added elsewhere is found at once: an id the kept rows miss is asked for before it is called gone")
+    VAULT.pop()
+    r = c.get("/api/folders?connection_id=drive_local-later")
+    check(len(VAULT_READS) == 2, "…and within the minute its kept row still answers (the TTL bounds how stale)")
+    app.cx.forget_vault()
+    r = c.get("/api/folders?connection_id=drive_local-later")
+    check(r.status_code == 404 and len(VAULT_READS) == 3, "a drive removed is said gone on a fresh answer only")
+    DOWN.add("connections:8990")
+    app.cx.forget_vault()
+    r = c.get("/api/files?folder=")
+    DOWN.discard("connections:8990")
+    c.get("/api/files?folder=")
+    check(r.status_code == 503 and len(VAULT_READS) == 4,
+          "a vault that does not answer is never kept: the next request asks it again")
+    n = len(VAULT_READS)
+    c.delete("/connections/drive_local-nothing")
+    c.get("/api/files?folder=")
+    check(len(VAULT_READS) == n + 1, "a write through «קבצים» forgets the kept rows")
+    old_ttl, app.cx.VAULT_TTL = app.cx.VAULT_TTL, 0
+    try:
+        n = len(VAULT_READS)
+        c.get("/api/files?folder=")
+        c.get("/api/files?folder=")
+        check(len(VAULT_READS) == n + 2, "DRIVE_VAULT_TTL=0 asks on every request, as before")
+    finally:
+        app.cx.VAULT_TTL = old_ttl
+
     # ── an engine that stops answering ──
     DOWN.add("drive-local:8988")
     engines.invalidate()
@@ -487,6 +578,8 @@ def main() -> int:
     check(same("drive/media.py", "drive-local/media.py") and same("drive/media.py", "drive-google/media.py"),
           "media.py (how a user's file may be served) is the same in «קבצים» and in every engine")
     check(same("drive-local/opsupport.py", "drive-google/opsupport.py"), "opsupport.py is the same in every engine")
+    check(all(same(f"drive-local/{f}", f"drive-host/{f}") for f in ("engine_rpc.py", "status.py", "media.py", "opsupport.py")),
+          "…and in the computer's files engine (drive-host)")
 
     print(f"{'OK' if not FAILS else 'FAILED'}: {len(FAILS)} failure(s)")
     return 1 if FAILS else 0

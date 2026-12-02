@@ -1,0 +1,53 @@
+# drive-host — the computer's own folders, an ENGINE of «קבצים» (apps/drive/ENGINES.md, DGO-2683).
+# Two declared drives (app.json `engine.profiles`), each a folder mounted under /roots: `dgo`, the DGO folder
+# (this checkout), and `host`, the host's main directory that holds it. Read-write: «קבצים» is the files app of
+# the DGO OS. The guards are the engine's (hostfs.py): nothing leaves a root, a secret's bytes are never
+# served, `.git/` `data/` `.generated/` are read-only, the trash is a folder (`.dgo-trash/`), never a delete.
+# No screen and no route of its own: the generic `drive` app reaches it at http://drive-host:8972.
+services:
+  drive-host:
+    image: ghcr.io/bina-solution/digital-office/drive-host:${IMAGE_TAG:-latest}
+    pull_policy: missing
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: drive-host-${DEPLOYMENT_NAME:-bina-deployment}
+    hostname: drive-host
+    restart: unless-stopped
+    environment:
+      - SENTRY_DSN=${DRIVE_SENTRY_DSN:-}
+      - DEPLOYMENT_NAME=${DEPLOYMENT_NAME:-bina-deployment}
+      - CONNECTIONS_URL=${CONNECTIONS_URL:-http://connections:8990}
+      # «קבצים» itself: who is acting (its /engine/whoami — the office storage's answer) is asked there
+      - DRIVE_URL=http://drive:8975
+      - DRIVE_HOST_ROOTS=/roots
+    volumes:
+      # the DGO folder itself — the checkout, never a store of this engine's (it keeps no state)
+      - ../..:/roots/dgo
+      # the host's main directory: the host user's home that holds the DGO folder (the HP sets
+      # DRIVE_HOST_ROOT=/mnt/c/Users/<user> in its .env); unset, the home of whoever runs compose
+      - ${DRIVE_HOST_ROOT:-${HOME}}:/roots/host
+    networks:
+      - traefik-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://localhost:8972/healthz',timeout=8).status==200 else 1)"]
+      interval: ${HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${HEALTHCHECK_TIMEOUT:-10s}
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          # every byte read or written streams through here, and a picture's thumbnail is drawn here (Pillow,
+          # images up to 50 MB)
+          cpus: '0.5'
+          memory: 384M
+    logging:
+      driver: ${LOGGING_DRIVER:-json-file}
+      options:
+        max-size: 5m
+        max-file: '3'
+
+networks:
+  traefik-network:
+    external: true

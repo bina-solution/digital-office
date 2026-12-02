@@ -1,6 +1,6 @@
 [
  {
-  "_comment": "B2 knob wiring: exact JSON paths rewritten in the STAGED workflow copies at push time; repo files keep defaults. One entry per knob target (see ai/context/indox-performance-profiles.md markout). Every target must exist in a blueprint: apps/n8n/test_perf_manifest_targets.py.",
+  "_comment": "B2 knob wiring: exact JSON paths rewritten in the STAGED workflow copies at push time; repo files keep defaults. One entry per knob target (see context/private/docs/indox-performance-profiles.md markout). Every target must exist in a blueprint: apps/n8n/test_perf_manifest_targets.py.",
   "file": "indoxV2ActionsBS01.json",
   "node": "Loop Over Items7",
   "path": "parameters.batchSize",

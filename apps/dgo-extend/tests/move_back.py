@@ -7,7 +7,7 @@ way — with one asymmetry that is deliberate:
 
   * the far side's switch is the office DECLARATION (this app's own `PUT /api/office/<oid>` writes it,
     and the far converge's `state` step is what acts on it);
-  * this side's switch is the platform's single writer (`bbox apps enable`, which is what
+  * this side's switch is the platform's single writer (`dgo apps enable`, which is what
     `reconcile.py set-state` is for) — a script that edited platform.state.yaml by hand would be a
     second writer of the one file that has one.
 
@@ -192,7 +192,7 @@ def main() -> int:
     # way; --run-here is the explicit request to also start it.
     if args.run_here:
         print("── מפעיל כאן (התבקש במפורש)")
-        sh(LOCAL, f"cd {shlex.quote(home_repo)} && ./bbox apps enable {shlex.quote(args.app)}", timeout=600)
+        sh(LOCAL, f"cd {shlex.quote(home_repo)} && ./dgo apps enable {shlex.quote(args.app)}", timeout=600)
         services = sh(LOCAL, f"cd {shlex.quote(home_repo)} && python3 platform/manager/reconcile.py "
                              f"compose-services --app {shlex.quote(args.app)}").split()
         if services:

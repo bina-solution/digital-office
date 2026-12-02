@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>חיבורים ומפתחות</title>
+<title>סודות</title>
 <style>
 :root{   /* this screen's own: type — the colours are the office's palette, in the block below */
   --font:"Segoe UI",system-ui,-apple-system,"Noto Sans Hebrew","Assistant",Arial,sans-serif;
@@ -19,8 +19,17 @@
      sky    what is in motion, what only informs · a link
      lime   look here — a warning, something waiting
      plum   a person must act — a failure, a removal, the one final action
+   THE BRAND IS THE LOGO'S GREEN, AND OLIVE IS ONE HUE AMONG THE FOUR (the owner, 2026-11-12, group msg 918:
+   «תציע צביעה מחדש לפי הצבעים של הלשכה ולא רק ירוק חייב שזה יהיה בכל מקום»; DGO-1593). The proposal he was sent
+   on 11-17 (msgs 1174-1177) led with «חורש עמוק»: the accent, the side bar and the brand's pattern in the logo's
+   own colours (its tile on the light ground, its mint on the dark one), the dark ground the logo's deep green
+   instead of olive's, and every app in a hue of its own. That is what the accent tokens below say; olive keeps
+   «what is well» and its place among the hues, and every screen that names the accent follows by itself.
    Contrast, measured (WCAG): ink on the ground 13.7 · muted 4.65 · light text on olive 5.51 and on
    plum 9.54 · ink on lime 6.88 · its ink on sky 6.32 · sky-d 4.61 · lime-d 4.70 · violet 5.32 ·
+   the logo's glyph on its tile (the accent's ink) 7.44 · the accent's text step, the tile a shade deeper so a
+   hover or a press still moves: on the ground 8.88, on a card 9.71, on its own tint 7.90 · on the side bar its
+   ink 7.00, its muted 6.15 ·
    on the desk: its ink 6.32 (dark: 13.96), and 11.2 where the sky pales (dark: 5.12). */
 :root,:root[data-theme="light"]{
   color-scheme:light;
@@ -34,13 +43,13 @@
   --sky:#7baae3; --sky-d:#2a6fc4; --sky-soft:#edf3fb; --sky-line:#cddff4; --sky-ink:#13263f;
   --lime:#a9b84c; --lime-d:#69732e; --lime-soft:#f3f5e6; --lime-line:#dee4bb; --lime-ink:#1f2a17;
   --plum:#5b3349; --plum-d:#4a303b; --plum-soft:#e8e2e6; --plum-line:#c1b1ba; --plum-ink:#f3f5f7;
-  --accent:var(--olive); --accent-d:var(--olive-d); --accent-soft:var(--olive-soft); --accent-ink:var(--olive-ink);
+  --accent:var(--mark-tile); --accent-d:#164d3d; --accent-soft:#d3eee2; --accent-line:#c4e9d8; --accent-ink:var(--mark-glyph);
   --blue:var(--sky-d); --amber:var(--lime-d); --red:var(--plum);
   --violet:#7c5c6d;   /* plum, lifted a fifth toward white: someone has to look — nothing has failed */
   --ok:var(--olive); --warn:var(--lime-d); --danger:var(--plum); --info:var(--sky-d);
   --ok-soft:var(--olive-soft); --warn-soft:var(--lime-soft); --danger-soft:var(--plum-soft); --info-soft:var(--sky-soft);
   --red-soft:var(--plum-soft); --amber-soft:var(--lime-soft); --blue-soft:var(--sky-soft); --violet-soft:var(--plum-soft);
-  --side:var(--olive); --side-ink:#f3f5f7; --side-mut:#dce1da; --side-line:#788765;
+  --side:var(--accent); --side-ink:#f3f5f7; --side-mut:#d4ece1; --side-line:#538676;
   --desk:var(--sky); --desk-ink:var(--sky-ink);   /* desktop mode's ground is the sky (the owner, DGO-452), and what is written straight on it */
   --scrim:rgba(31,42,23,.5);                      /* what dims a screen behind a pop-up */
   --shadow:0 1px 3px rgba(31,42,23,.08),0 6px 24px rgba(31,42,23,.06);
@@ -72,20 +81,22 @@
 [data-office-hue="plum"]   { --office-hue:var(--plum); }
 [data-office-hue="blue"]   { --office-hue:var(--blue); }
 [data-office-hue="violet"] { --office-hue:var(--violet); }
-/* the dark ground is the same four hues on the palette's own ink, and the SAME legend. Olive on that
-   ink is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.14
-   on a card, 4.82 on its own tint) — and the brand, the main action and «it is well» take that step.
+/* the dark ground is the same four hues on the logo's deep green, and the SAME legend. Olive on that
+   ground is 2.5:1, so its text step there is olive LIFTED — its own hue and saturation, lighter (7.49
+   on a card, 4.82 on its own tint) — and «it is well» takes that step; the brand and the main action
+   take the logo's mint (8.55 on a card, 5.89 on its own tint, the card on it 8.55). The ground itself,
+   measured: ink 16.42 on it and 14.40 on a card · muted 8.54 and 7.49.
    Lime stays «look here» and the sky «in motion», as on the light ground: were lime the accent here
    (it was, for a day), a warning, a selection and «it is well» were one colour. Each «-d» on its
    own «-soft» there, measured: olive 4.82 · sky 4.62 · lime 4.63 · plum 4.71. */
 @media (prefers-color-scheme:dark){
   :root{ color-scheme:dark;
-         --bg:#141b0f; --surface:#1f2a17; --surface-2:#192213; --ink:#f3f5f7; --muted:#a2a8a2; --line:#414a3b;
+         --bg:#0f1915; --surface:#172620; --surface-2:#13201b; --ink:#f3f5f7; --muted:#a9b6af; --line:#2d4239;
          --olive-d:#a5ba8c; --olive-soft:#384629; --olive-line:#56693f;
          --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
          --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
          --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
-         --accent:var(--olive-d); --accent-ink:var(--surface);
+         --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
          --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
          --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
          --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.3);
@@ -93,12 +104,12 @@
 }
 :root[data-theme="midnight"]{
   color-scheme:dark;
-  --bg:#141b0f; --surface:#1f2a17; --surface-2:#192213; --ink:#f3f5f7; --muted:#a2a8a2; --line:#414a3b;
+  --bg:#0f1915; --surface:#172620; --surface-2:#13201b; --ink:#f3f5f7; --muted:#a9b6af; --line:#2d4239;
   --olive-d:#a5ba8c; --olive-soft:#384629; --olive-line:#56693f;
   --sky-d:#7baae3; --sky-soft:#2e3f38; --sky-line:#4d6a8c;
   --lime-d:#a9b84c; --lime-soft:#3b4622; --lime-line:#69732e;
   --plum-d:#ad99a4; --plum-soft:#402f33; --plum-line:#7c5c6d;
-  --accent:var(--olive-d); --accent-ink:var(--surface);
+  --accent:var(--mark-accent); --accent-d:var(--mark-accent); --accent-soft:#1f4436; --accent-line:var(--mark-tile); --accent-ink:var(--surface);
   --red:#ad99a4; --violet:#bdadb6; --danger:#ad99a4; --ok:var(--olive-d); --side:var(--surface);
   --desk:var(--sky-ink); --desk-ink:var(--ink); --scrim:rgba(0,0,0,.6);
   --shadow:0 1px 3px rgba(0,0,0,.4),0 6px 24px rgba(0,0,0,.3);
@@ -522,7 +533,7 @@ button{font-family:inherit;cursor:pointer;border:none;background:none}
 .bnv-item[aria-disabled="true"],.bnv-item:disabled{opacity:.5;cursor:default}
 
 /* a REMOTE app — one that runs on a LINKED office, not on this machine
-   (ai/context/dgo-remote-apps.md §4). The row is a row like any other: same height, same hover,
+   (context/private/docs/dgo-remote-apps.md §4). The row is a row like any other: same height, same hover,
    same active tint. What says "not this machine" is one corner bracket in the logo's apps-line
    colour, mirrored at the row's inline-start corner in BOTH directions (logical properties only —
    this component has no physical direction anywhere, and the mark is not going to be the first).
@@ -873,7 +884,7 @@ button{font-family:inherit;cursor:pointer;border:none;background:none}
   <aside class="side bnv" aria-label="ניווט">
     <div class="brand bnv-head"><span class="logo">
       <svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
-    </span><div class="bnv-head-text"><b>חיבורים ומפתחות</b></div></div>
+    </span><div class="bnv-head-text"><b>סודות</b></div></div>
     <nav class="bnv-scroll" id="menu"></nav>
     <div class="bnv-foot"><div class="bnv-foot-text"><div class="hstrip" id="hstrip"></div></div></div>
   </aside>
@@ -1129,7 +1140,7 @@ let ROWS=[], TAB='app-password', OPEN=null, ATTN=false;
    `/a/connections/<tab>` — and the shell mirrors whatever this page's URL says, so nothing here
    talks to the console. The screen's state is its PILLAR (the side menu's categories): "look at the
    passwords" / "look at the API keys" is what a person sends, and `/` is the first pillar.
-   See ai/context/build-your-first-app.md § "the address is the state". */
+   See context/dgo/build-your-first-app.md § "the address is the state". */
 const MOUNT = new URL(document.baseURI).pathname.replace(/\/+$/, "");
 const routeOf = () => {
   const p = location.pathname;
@@ -1141,19 +1152,43 @@ const showRoute = (route, replace) => {
   const next = MOUNT + (route ? "/" + route : "/");
   if (location.pathname + location.search !== next) history[replace ? "replaceState" : "pushState"]({}, "", next);
 };
+// A SLOT's own address (v04b-303, DGO-2414): `/go/connections/slot/<id>` — the link an agent gives a person when it
+// opened a place in «סודות» for an outside service — lands on THAT row, open, with the cursor in its first empty
+// field. Ids only in the address: never a site or a person's detail (the console's links.py). The row is opened once
+// the list has been read (load), and the address stays the slot's while it is open.
+let SLOT_ROUTE = null;
 function applyRoute() {
   const route = routeOf();
+  const slot = /^slot\/([a-z0-9][a-z0-9_.-]{0,159})$/.exec(route || "");
+  SLOT_ROUTE = slot ? slot[1] : null;
   if (route && PILLARS.some(p => p.id === route)) setTab(route);
+  if (SLOT_ROUTE && ROWS.length) openSlot();  // a later navigation; on arrival, load() opens it (READ is not yet declared here)
+}
+async function openSlot() {
+  const id = SLOT_ROUTE; SLOT_ROUTE = null;
+  const r = ROWS.find(x => x.id === id);
+  if (!r) return binaTell('המקום הזה לא נמצא בסודות של הלשכה', 'warn');
+  tabWithoutRoute(r.pillar);                 // the row's own pillar, and the address stays the slot's
+  if (OPEN && OPEN !== id) closeCred(OPEN);
+  const c = await openCred(id);
+  const it = document.getElementById('it_' + id); if (it) it.scrollIntoView({block: 'start'});
+  // the first field a person still has to type: a secret opens its input (typed unseen), a clear one takes the cursor
+  const f = ((c && c.fields) || []).find(x => x.source === 'unset' && !x.fixed && !x.derived);
+  if (!f) return;
+  if (f.secret) editField(id, f.key);
+  else { const inp = document.getElementById('fi_' + id + '_' + f.key); if (inp) inp.focus(); }
 }
 window.addEventListener("popstate", applyRoute);
 // every pillar press writes the address (`setTab` is called from the menu's own onclick, so this
 // wraps the one function instead of teaching each call site about the URL)
 const tabWithoutRoute = setTab;
 setTab = function (id) { tabWithoutRoute(id); showRoute(id, true); };
-applyRoute();   // …and a deep link lands on its pillar before the first render reads TAB
 // Was the list READ: null while the first answer is awaited, false when it could not be read, true once it was.
 // A list that was never read is not an empty one — nothing is counted of it and nothing is said to be missing.
+// Declared BEFORE the first route is applied: a pillar's deep link (`/go/connections/auth`) renders the menu, which
+// reads it, and from below it threw «Cannot access 'READ' before initialization» — the list never loaded.
 let READ=null;
+applyRoute();   // …and a deep link lands on its pillar before the first render reads TAB
 
 const esc=s=>(s==null?'':String(s)).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // What the service answered. A refusal carries `ok:false` whatever its body says, so an action reads ONE
@@ -1175,7 +1210,9 @@ function aboutText(r){
   return r.rotate_warn?`סוד תשתית רגיש. <b>שים לב:</b> החלפתו משפיעה על שירותים אחרים ועלולה לדרוש הפעלה מחדש.`:`סוד תשתית פנימי — נוצר ומנוהל אוטומטית. בדרך כלל אין צורך לגעת בו.`;}
 
 function tileGlyph(r){
-  if(r.pillar==='app-password'){const nm=(r.app&&r.app.name)||r.title||r.id;return esc(nm.replace(/[^A-Za-z0-9]/,'').slice(0,1).toUpperCase()||'•');}
+  // the name's FIRST letter or digit, in any script: the old pattern stripped one non-Latin character and showed the
+  // second letter of a Hebrew name («ר» for «פריוריטי», a slot titled by its label, v04b-303's simulation)
+  if(r.pillar==='app-password'){const nm=String((r.app&&r.app.name)||r.title||r.id);const m=nm.match(/[\p{L}\p{N}]/u);return esc(m?m[0].toUpperCase():'•');}
   if(r.pillar==='auth')return PROTO_ICON[r.protocol]||'<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>';
   return '<svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 }
@@ -1193,6 +1230,7 @@ async function load(){
   if(d.ok===false&&!d.connections){unread();return binaTell('טעינת החיבורים נכשלה','bad');}
   ROWS=d.connections||[];READ=true;
   renderHealth(d.summary); renderTabs(); render();
+  if(SLOT_ROUTE) openSlot();                 // a slot's link (v04b-303): its row, once the list is read
 }
 function renderHealth(s){
   const by=(s&&s.by_status)||{}; const attn=(by.needs_action||0)+(by.missing||0);
@@ -1253,6 +1291,8 @@ function nameSub(r){
   const parts=[];
   if(r.app&&r.app.user) parts.push(`<span class="usr"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> ${esc(r.app.user)}</span>`);
   if(r.pillar==='auth'&&r.protocol) parts.push(`<span class="chip">${PROTO_ICON[r.protocol]||''} ${PROTO_LABEL[r.protocol]||''}</span>`);
+  // a slot's last use, said where the person looks (v04b-308): when it was handed out, and to which service on hover
+  if(r.used&&r.used.at) parts.push(`<span class="what" title="${esc(r.used.by||'')}">נמסר לשימוש · ${esc(new Date(r.used.at*1000).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'}))}</span>`);
   // WHAT the credential is, in words, with its id one hover away. A row of an app is titled by the
   // app, so two rows of one app («Plane», «Plane») were told apart only by `project-pln-owner` and
   // `project-pln-api-key`. The words are the provider's own title, without the app's name it opens with.
@@ -1315,6 +1355,7 @@ async function openCred(id,keep){
   const about=`<div class="about">${aboutText(r)}</div>`;
   const fields=(c.fields||[]).map(f=>fldHtml(id,f)).join('');
   ex.innerHTML=`${about}<div class="flds">${fields}</div>${footHtml(r)}`;
+  return c;
 }
 function fldHtml(cid,f){
   const badge=`<span class="fbadge ${f.source}">${SRC[f.source]||f.source}</span>`;
@@ -1342,13 +1383,32 @@ function fldHtml(cid,f){
 }
 function footHtml(r){
   const b=[];
-  if(r.app&&r.app.url) b.push(`<button class="btn ghost sm" onclick="window.open('${esc(r.app.url)}','_blank')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> פתח ${esc(r.app.name||'אפליקציה')}</button>`);
+  // the address rides as DATA, never inside the script string: `esc` is undone by the HTML parser before the
+  // onclick runs, so a quote in a stored address was script («פתח», the second reader of landing 2)
+  if(r.app&&r.app.url) b.push(`<button class="btn ghost sm" data-url="${esc(r.app.url)}" onclick="window.open(this.dataset.url,'_blank','noopener')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> פתח ${esc(r.app.name||'אפליקציה')}</button>`);
   if(r.pillar==='auth'&&(r.kind==='oauth-grant'||r.kind==='oauth-client')) b.push(`<button class="btn ghost sm" onclick="connect('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg> ${r.status==='healthy'?'חבר מחדש':'חבר'}</button>`);
   if(r.pillar==='auth'&&r.kind==='qr-session') b.push(`<button class="btn ghost sm" onclick="showQr('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></svg> סרוק QR</button>`);
   if(r.pillar==='auth'&&r.source!=='unset') b.push(`<button class="btn ghost sm" onclick="test('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v7.53a2 2 0 0 1-.21.9L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.07-10.12a2 2 0 0 1-.21-.9V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></svg> בדוק חיבור</button>`);
   if(r.rotatable) b.push(`<button class="btn ghost sm" onclick="rotate('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg> החלף סוד</button>`);
   if(r.pillar==='auth'&&r.status==='healthy'&&(r.kind==='oauth-grant'||r.kind==='qr-session')) b.push(`<button class="btn ghost sm danger" onclick="disc('${r.id}')"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg> נתק</button>`);
+  if(PICKUP_KINDS.includes(r.kind)&&r.protocol!=='web_login') b.push(`<button class="btn ghost sm" onclick="pickupLink('${r.id}')" title="קישור שפותחים מכל מקום, מדביקים בו את הערך ושומרים — פעם אחת"><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> קישור להדבקה</button>`);
   return b.length?`<div class="foot">${b.join('')}</div>`:'';
+}
+// A PICKUP (DGO-2757, msg 2609): a link to paste this row's value from anywhere — the hub's console on a phone — once,
+// until it expires (app.py «A PICKUP»). The link is shown and copied; the value never passes through this screen.
+const PICKUP_KINDS=['text-secret','password','app-password','totp'];
+async function pickupLink(id){
+  const d=await api('api/slots','POST',{protocol:'secret',id});
+  const p=d&&d.pickup;
+  if(!p||!p.link) return binaTell((d&&d.error)||'לא נוצר קישור להדבקה','bad');
+  const when=new Date(p.expires_at*1000).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'});
+  const ex=document.getElementById('ex_'+id);
+  if(ex){
+    let el=ex.querySelector('.pick');
+    if(!el){el=document.createElement('div');el.className='about pick';ex.appendChild(el);}
+    el.innerHTML=`קישור להדבקה, לשמירה אחת עד ${esc(when)} (קישור חדש מבטל את הקודם):<br><span class="mono" style="user-select:all;word-break:break-all">${esc(p.link)}</span>`;
+  }
+  copyText(p.link);
 }
 
 /* field-level edit */
@@ -1372,11 +1432,17 @@ function editField(cid,key){
   fv.querySelector('input').focus();
 }
 async function revertField(cid,key){
-  if(!await binaAsk({title:'להחזיר את השדה לברירת המחדל?',body:'הערך שנשמר יימחק והשדה יחזור לברירת המחדל של הלשכה.',ok:'החזר',danger:true}))return;
   const prov=(await api('api/cred/'+cid)); const primary=(prov.fields||[]).find(f=>f.key===key&&f.primary);
+  // a SLOT's password is «הסר» of the whole slot: emptied, its rules kept — and the person is told what stays
+  // connected, since a sign-in the office browser already made is not undone here (v04b-308)
+  const slot=primary&&(ROWS.find(x=>x.id===cid)||{}).protocol==='web_login';
+  const ask=slot
+    ?{title:'לרוקן את המקום?',body:'הסיסמה ושם המשתמש יימחקו מהסודות, והדפדפן של הלשכה לא ייכנס איתם יותר. התחברות שכבר פתוחה בדפדפן של הלשכה נשארת פתוחה עד שיוצאים ממנה באתר עצמו.',ok:'רוקן',danger:true}
+    :{title:'להחזיר את השדה לברירת המחדל?',body:'הערך שנשמר יימחק והשדה יחזור לברירת המחדל של הלשכה.',ok:'החזר',danger:true};
+  if(!await binaAsk(ask))return;
   const d=await api('api/set/'+cid,'DELETE',primary?{}:{field:key});
   if(!d.ok)return binaTell('ההחזרה נכשלה','bad');
-  binaTell('הוחזר לברירת מחדל'); openCred(cid); load();
+  binaTell(d.emptied?'המקום רוקן — התחברות שכבר פתוחה בדפדפן של הלשכה נשארת עד שיוצאים ממנה באתר':'הוחזר לברירת מחדל'); openCred(cid); load();
 }
 
 /* credential-level actions */

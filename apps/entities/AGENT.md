@@ -6,27 +6,27 @@ customer («לקוח»), supplier («ספק»), company («חברה»: the legal
 their parties by an entity's id and print `party(id)`. No other app keeps a list of customers or suppliers; a
 question about one is answered from here, and a change is made here.
 
-The model (`ai/context/business-domains.md`): an entity is `person` or `organization`; its own fields are phone,
-mobile, email, street, city, zip, website, notes; each role adds its pattern's fields (`./bbox entities patterns`). One
+The model (`context/private/docs/business-domains.md`): an entity is `person` or `organization`; its own fields are phone,
+mobile, email, street, city, zip, website, notes; each role adds its pattern's fields (`./dgo entities patterns`). One
 organization can be a customer and a supplier. A person `works_at` an organization (with a title); a salesperson
 `handles` a customer.
 
 ## What you can do from here
 
 ```bash
-./bbox entities list customer                  # one line each: id | kind | name | roles | key (ח״פ / email / phone)
-./bbox entities list --q "אורן"                # search names, numbers, phones, emails, every field
-./bbox entities show ent_…                     # its fields, each role's fields, its relations
-./bbox entities party ent_…                    # the block a document prints (name, number, address, contact)
-./bbox entities add organization "קבוצת אורן בע״מ" --role customer phone=03-0000002 \
+./dgo entities list customer                  # one line each: id | kind | name | roles | key (ח״פ / email / phone)
+./dgo entities list --q "אורן"                # search names, numbers, phones, emails, every field
+./dgo entities show ent_…                     # its fields, each role's fields, its relations
+./dgo entities party ent_…                    # the block a document prints (name, number, address, contact)
+./dgo entities add organization "קבוצת אורן בע״מ" --role customer phone=03-0000002 \
     company.business_number=516123457 company.entity_type="חברה בע״מ" customer.billing_email=billing@oren.example
-./bbox entities add person "דנה לוי" --role contact email=dana@oren.example contact.title="סמנכ״לית תפעול"
-./bbox entities relate ent_<person> works_at ent_<organization> "סמנכ״לית תפעול"
-./bbox entities set ent_… phone=03-0000022 customer.payment_terms="שוטף + 30"   # an empty value removes a field
-./bbox entities set ent_… kind=organization     # correct a kind (the ledger makes a customer with no number a person);
+./dgo entities add person "דנה לוי" --role contact email=dana@oren.example contact.title="סמנכ״לית תפעול"
+./dgo entities relate ent_<person> works_at ent_<organization> "סמנכ״לית תפעול"
+./dgo entities set ent_… phone=03-0000022 customer.payment_terms="שוטף + 30"   # an empty value removes a field
+./dgo entities set ent_… kind=organization     # correct a kind (the ledger makes a customer with no number a person);
                                                # refused while a role or a «works at» would no longer fit
-./bbox entities role ent_… supplier bank_name="לאומי" bank_branch=800 bank_account=12345
-./bbox entities history ent_…                  # who changed what, when, from what to what (a removed role's fields too)
+./dgo entities role ent_… supplier bank_name="לאומי" bank_branch=800 bank_account=12345
+./dgo entities history ent_…                  # who changed what, when, from what to what (a removed role's fields too)
 ```
 
 From another app (a service): `GET http://entities:8999/api/entities?role=customer&q=…`, `GET

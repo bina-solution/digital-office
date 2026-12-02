@@ -1,0 +1,25 @@
+{
+  "for": "meet",
+  "id": "zoom",
+  "kind": "external",
+  "service": "https://zoom.us",
+  "why_external": "Zoom is a service of Zoom Communications, not software an office can run: the app bridges one Zoom account. Its desktop client (planned, on demand) is Zoom's own program signed in as a person of the office, not Zoom's engine",
+  "ladder": [
+    {
+      "rung": "official-api",
+      "state": "in-use",
+      "needs": "a Server-to-Server OAuth app in the Zoom account (an account admin creates and activates it: Account ID, Client ID, Client Secret; scope cloud_recording:read:list_user_recordings:admin), typed once in the row meet-zoom-s2s with the Zoom user whose recordings are read",
+      "evidence": "developers.zoom.us/docs/internal-apps/s2s-oauth: POST zoom.us/oauth/token grant account_credentials, one hour, no refresh. /docs/api/meetings: GET /users/{userId}/recordings, a month per call at most, next_page_token, each file with download_url read with Authorization: Bearer. Cloud recording needs a paid plan. It lists ONLY meetings the account's user hosted: a meeting the other side hosted keeps its recording in the host's account. Inbound webhooks need a public door from abroad; this office asks outbound (a round every MEET_ZOOM_POLL_SECONDS). Read 2026-11-24 (DGO-2364); proven here against a stand-in for Zoom, not yet on a live account"
+    },
+    {
+      "rung": "webapp-api",
+      "state": "not-built",
+      "evidence": "zoom.us/recording is the web portal behind the same account; its sign-in carries hCaptcha (Zoom's firewall article names *.hcaptcha.com), so it is a person's door, not an automation's. Nothing the official API lacks for hosted meetings is gained here"
+    },
+    {
+      "rung": "desktop",
+      "state": "built",
+      "evidence": "Zoom's own Linux client (7.2.5.6661, sha256-pinned) in the service meet-zoom-desktop, on the Selkies base bina-claude pins, on demand (two idle hours stop it): the office's Zoom window, the tile «זום דסקטופ». Built and run on the HP 2026-11-25: the window streams («Sign in / Join a meeting»), Zoom opens again 3 s after it is closed, its profile is written to /config (data/meet-zoom/desktop), and an idle signed-out window costs ~0.7 core and ~350 MiB. Not built yet: `join <link>` from the CLI, and — switched off until the account's owner says yes — keeping the sound of a meeting the other side hosts, which no API of this account can read. A paid user may be signed in on 2 desktop computers at a time by default (support.zoom.com KB0066990); the Meeting SDK's OBF rule of 2026-03-02 is about SDK apps, not the client"
+    }
+  ]
+}

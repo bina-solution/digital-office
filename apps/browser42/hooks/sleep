@@ -3,7 +3,7 @@
 # sleep — put the office browser to sleep, set when it sleeps on its own, or wake it.
 #
 #   sleep now             Chrome exits gracefully within ~10 s (profile, logins and tabs kept); the
-#                         next MCP call, `bbox b42` verb or /view visit wakes it
+#                         next MCP call, `dgo b42` verb or /view visit wakes it
 #   sleep after <secs>    sleep after <secs> without use (data/browser42/settings.json, read live —
 #                         no restart); `off` = never sleep on its own
 #   sleep wake            wake it now and wait until CDP answers
@@ -30,7 +30,7 @@ case "${1:-status}" in
     say "sleep requested — Chrome exits gracefully within ~10 s; the next MCP call, verb or /view visit wakes it"
     ;;
   after)
-    v="${2:-}"; [ -n "${v}" ] || die "usage: bbox b42 sleep after <seconds|off>"
+    v="${2:-}"; [ -n "${v}" ] || die "usage: dgo b42 sleep after <seconds|off>"
     [ "${v}" = off ] && v=0
     case "${v}" in ''|*[!0-9]*) die "not a number of seconds: ${v}" ;; esac
     python3 - "$(npath "${DATA}")/settings.json" "${v}" <<'PY'
@@ -46,7 +46,7 @@ print("idle_sleep_s =", d["idle_sleep_s"], "(0 = never sleeps on its own)")
 PY
     ;;
   wake)
-    b="$(browser)"; [ -n "${b}" ] || die "browser42-browser not running — run 'bbox run' first"
+    b="$(browser)"; [ -n "${b}" ] || die "browser42-browser not running — run 'dgo run' first"
     # ONE wake path: the /json/version call below IS the launch (cloakserve's get_or_launch), and
     # the sleeper clears the marker as soon as Chrome answers. Touching the activity marker here as
     # well made the sleeper launch a SECOND Chrome one second later (measured 2026-09-30 20:07:33).
@@ -82,5 +82,5 @@ PY
       say "browser42-browser: not running"
     fi
     ;;
-  *) die "usage: bbox b42 sleep now | after <seconds|off> | wake | status" ;;
+  *) die "usage: dgo b42 sleep now | after <seconds|off> | wake | status" ;;
 esac

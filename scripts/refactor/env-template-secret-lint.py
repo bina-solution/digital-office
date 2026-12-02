@@ -20,12 +20,18 @@ value is made. This gate keeps it that way:
       with no line runs on the word, which is public. The ones that exist are a BASELINE — debt, not
       permission: an office may run on one today, and changing the fallback re-keys it (the vault's above
       all), which is DGO-1015's rotation. A file's count may only go down, and a count that fell without
-      being recorded fails too.
+      being recorded fails too;
+  (e) a value of .env.ex holds an address on the internet (0.4 v040-123). The template shipped six real
+      addresses of ours as the databases' allow-list (DBS_ALLOWED_IPS), so every fresh client office «allowed»
+      them; a fresh office trusts nobody's address. Private, loopback, link-local, carrier, documentation and
+      multicast ranges are spared, as are the public resolvers and a version (`16-93.184.216.57`, `v24.2.0.3`); the
+      address itself is never printed. Not read: IPv6, and the other templates (`apps/*/.env.example`).
 
 It never prints a value: `path:line KEY rule`. A scan that reads no template or no compose file FAILS.
 """
 import collections
 import importlib.util
+import ipaddress
 import math
 import os
 import re
@@ -74,6 +80,28 @@ def secret_shaped(value):
     return ""
 
 
+# Four dotted numbers that stand alone: not part of a longer dotted number, not after a letter, a digit or `_`, and
+# not after a `-` that follows a digit — `postgis:16-93.184.216.57` and `v24.2.0.3` are versions, while `${X:-93.184.…}`
+# (a fallback) and `93.184.….nip.io` or a trailing dot still hold an address (reader 8).
+IPV4 = re.compile(r"(?<![\w.])(?<!\d-)(\d{1,3}(?:\.\d{1,3}){3})(?!\d|\.\d)")
+# the public resolvers a template may name as a default: everyone's, not an address of ours
+PUBLIC_SERVICES = {"1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112"}
+
+
+def internet_address(value):
+    """True when the value holds an IPv4 address on the internet (private, loopback, link-local, carrier,
+    documentation and multicast ranges are not, nor the public resolvers). Leading zeros are read as the number
+    they write (`093.184.…` is 93.184.…), not skipped."""
+    for m in IPV4.finditer(value):
+        parts = [int(p) for p in m.group(1).split(".")]
+        if max(parts) > 255:
+            continue
+        a = ipaddress.ip_address(".".join(map(str, parts)))
+        if a.is_global and not a.is_multicast and str(a) not in PUBLIC_SERVICES:
+            return True
+    return False
+
+
 def check_template(text, gen, where=".env.ex"):
     known = set(gen.TABLE) | set(gen.APP_MADE) | set(gen.EXTERNAL)
     out = []
@@ -82,6 +110,8 @@ def check_template(text, gen, where=".env.ex"):
         if not m:
             continue
         key, value = m.group(1), m.group(2).split(" #")[0].strip().strip("'\"")
+        if internet_address(value):
+            out.append(f"{where}:{n} {key} (e) the value holds an address on the internet — a fresh office trusts nobody's")
         if SECRET_NAME.search(key) and value and "${" not in value:
             out.append(f"{where}:{n} {key} (a) a secret-named key holds a value — the template carries it empty")
         shape = secret_shaped(value) if value and "${" not in value else ""
@@ -158,6 +188,21 @@ def self_test():
         ("TZ=Asia/Jerusalem", []),
         ("FORGE_BASE_URL=forge.${DEPLOYMENT_DOMAIN}", []),
         ("# POSTGRES_PASSWORD=" + "ab" * 24, []),
+        ("DBS_ALLOWED_IPS=93.184.216.34,93.184.216.26", ["(e)"]),
+        ("PANEL_URL=http://93.184.216.34/", ["(e)"]),
+        ("PEER_PADDED=093.184.216.034", ["(e)"]),
+        ("PEER_FALLBACK=${PEER_ADDR:-93.184.216.34}", ["(e)"]),
+        ("PEER_NAME=93.184.216.34.nip.io", ["(e)"]),
+        ("DBS_ALLOWED_IPS=127.0.0.1/32", []),
+        ("MAIL_BIND=127.0.0.1", []),
+        ("LAN_HINT=192.168.1.1,10.0.0.0/8,100.64.0.1,169.254.1.1", []),
+        ("EXAMPLE_PEER=203.0.113.7", []),
+        ("APP_VERSION=1.22.3.4.5", []),
+        ("PG_IMAGE=postgis/postgis:16-93.184.216.57", []),
+        ("TOOL_VERSION=v24.2.0.3", []),
+        ("MDNS_GROUP=93.184.216.58", []),
+        ("UPSTREAM_DNS=1.1.1.1,9.9.9.9", []),
+        ("# DBS_ALLOWED_IPS=93.184.216.34", []),
     ]
     bad = 0
     for line, want in cases:

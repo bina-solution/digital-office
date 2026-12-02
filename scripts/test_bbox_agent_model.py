@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_bbox_agent_model — `bbox agent model <id> --set` is that session's model; the CLI says what became of the
+"""test_bbox_agent_model — `dgo agent model <id> --set` is that session's model; the CLI says what became of the
 office's default model, and `show` names the model the next turn runs on (DGO-1731).
 
     python3 scripts/test_bbox_agent_model.py      (here, not beside scripts/bbox_agent: G72 runs scripts/test_*.py)

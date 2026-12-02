@@ -77,4 +77,4 @@ mostly writes, and three are final: `issue` takes the next gapless number (and a
 authority, with `ALLOCATION_BACKEND=live`) and freezes it, `cancel` issues a credit document, and `DELETE` on a customer or an item is a hard
 delete — each only on the owner's words. `GET /documents/<id>/download` is a write too: the first
 copy is marked «מקור». `send` only marks the document sent. No web screen, no `/manifest`. Verbs:
-`./bbox apitools test [--no-up]`, and the reads `speech-health|speech-jobs|speech-models|ocr-health`.
+`./dgo apitools test [--no-up]`, and the reads `speech-health|speech-jobs|speech-models|ocr-health`.

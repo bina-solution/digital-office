@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+#: media <chat_id> <message_id> [out] [--forward] — a file the group was sent, read through the office's own bot, saved to out and its path printed:  ./dgo azaria-group media -100… 2058
+# The code is apps/azaria-group/relay/media.py (its header says why, DGO-2626): the bot's reader keeps each attachment's
+# file id when it arrives, and this fetches the file with the bot's token from the vault — in the relay's container,
+# which has the vault and redis. `--forward` reads an OLDER message (heard before the bot kept files) through a copy the
+# bot forwards into the group without a sound and deletes at once; it is asked for by name, never by itself.
+# `./dgo telegram media` falls back to this when the account's route refuses (its sign-in revoked: HTTP 409).
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+. "${REPO_ROOT}/scripts/lib.sh"   # dcx; exports PYTHONIOENCODING=utf-8
+FWD=""; ARGS=()
+for a in "$@"; do case "${a}" in --forward) FWD="--forward" ;; -h|--help) sed -n 's/^#: //p' "${BASH_SOURCE[0]}"; exit 0 ;; *) ARGS+=("${a}") ;; esac; done
+CHAT="${ARGS[0]:-}"; MSG="${ARGS[1]:-}"; OUT="${ARGS[2]:-}"
+[ -n "${CHAT}" ] && [ -n "${MSG}" ] || { sed -n 's/^#: //p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+case "${CHAT}" in -[0-9]*|[0-9]*) ;; *) echo "media: chat_id is a number" >&2; exit 2 ;; esac
+case "${CHAT#-}${MSG}" in *[!0-9]*) echo "media: chat_id and message_id are numbers" >&2; exit 2 ;; esac
+OUT="${OUT:-/tmp/tg-${CHAT}-${MSG}}"
+dcx exec -T azaria-group-relay python /app/relay/media.py "${CHAT}" "${MSG}" ${FWD} > "${OUT}" </dev/null
+rc=$?
+# 4: the file came, but a forwarded copy is still in the group (media.py said its number) — the file is kept, the
+# exit still says it
+if [ "${rc}" -eq 4 ] && [ -s "${OUT}" ]; then echo "${OUT}"; exit 4; fi
+if [ "${rc}" -ne 0 ] || [ ! -s "${OUT}" ]; then rm -f "${OUT}"; [ "${rc}" -ne 0 ] || rc=3; exit "${rc}"; fi
+echo "${OUT}"

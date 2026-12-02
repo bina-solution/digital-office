@@ -24,7 +24,7 @@ def signals_work() -> tuple:
     On Ubuntu 26.04's kernel 7.0 docker's AppArmor profile is stacked (`docker-default//&unconfined`) and denies
     every signal inside a container (DGO-1604). QEMU kicks its own vCPUs and children with signals, so the
     emulator hung at boot with no word, and the supervisor's own SIGKILL failed in silence (measured on the Dell,
-    2026-11-11, DGO-1817). The host's fix: `./bbox apparmor install`, which gets root itself (DGO-1606, DGO-1848)."""
+    2026-11-11, DGO-1817). The host's fix: `./dgo apparmor install`, which gets root itself (DGO-1606, DGO-1848)."""
     for p in list(_PROBES):
         if p.poll() is not None:
             _PROBES.remove(p)
@@ -39,7 +39,7 @@ def signals_work() -> tuple:
         _PROBES.append(p)
         return False, (f"signals are denied inside this container ({e.strerror}): the host's AppArmor (Ubuntu 26.04, "
                        f"kernel 7.0) stacks the container's profile, and the emulator cannot run here until the host "
-                       f"loads the profile (DGO-1606: ./bbox apparmor install)")
+                       f"loads the profile (DGO-1606: ./dgo apparmor install)")
     try:
         p.wait(timeout=5)
     except subprocess.TimeoutExpired:

@@ -44,11 +44,11 @@ description: "apitools: קריאת מסמכים (OCR), תמלול עברית ב�
 
 | פקודה | מה היא עושה |
 |---|---|
-| `./bbox apitools speech-health` | מצב המודל, אורך התור והמגבלות |
-| `./bbox apitools speech-jobs` | עבודות התמלול |
-| `./bbox apitools speech-models` | המודלים |
-| `./bbox apitools ocr-health` | האם קריאת המסמכים עונה |
-| `./bbox apitools test` | הבדיקות של האפליקציה |
+| `./dgo apitools speech-health` | מצב המודל, אורך התור והמגבלות |
+| `./dgo apitools speech-jobs` | עבודות התמלול |
+| `./dgo apitools speech-models` | המודלים |
+| `./dgo apitools ocr-health` | האם קריאת המסמכים עונה |
+| `./dgo apitools test` | הבדיקות של האפליקציה |
 
 ## מה עוד לא עובד היום
 

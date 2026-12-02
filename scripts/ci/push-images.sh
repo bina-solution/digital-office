@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# push-images — the line's ready-made images (DGO-2123; the design: research_notes/CICD 2026-11/images.md).
+# push-images — the line's ready-made images (DGO-2123; the design: context/private/research/CICD 2026-11/images.md).
 #
 #   bash scripts/ci/push-images.sh            # in the proof's `images` job, on the Dell's runner
 #

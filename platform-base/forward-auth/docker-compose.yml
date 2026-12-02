@@ -7,7 +7,7 @@
 # move the middleware's `address` to it. Until that edit, a container here authenticates nobody.
 #
 # It exists in the render because the window's own procedure starts with `./scripts/dc up -d
-# forward-auth` (ai/context/core-go-forward-auth.md §6.6), and a service the compiler does not know
+# forward-auth` (context/private/docs/core-go-forward-auth.md §6.6), and a service the compiler does not know
 # resolves to NOTHING: `dc up -d forward-auth` is the silent no-op the office warns about — exit 0,
 # no container, and the next step measures whatever was there before.
 #
@@ -21,7 +21,7 @@
 # the one fact this service holds, written once by first-run setup or, during a migration, from
 # authentik's own database — and, before the owner exists, the first-run code's hash (hooks/prepare
 # writes it with `forward-auth -first-run`; a scratch image has no shell). It was the named volume
-# forward_auth_data (DGO-1090); `bbox run` moves it once (app.json data.moved_from) and the backup is a
+# forward_auth_data (DGO-1090); `dgo run` moves it once (app.json data.moved_from) and the backup is a
 # copy of data/. The image's /etc/forward-auth is 700 and owned by 65534 (the uid it runs as: `scratch`
 # has no /etc/passwd, and a service whose whole job is deciding who may enter does not run as root); a
 # new folder starts as a copy of it, and hooks/prepare gives the service back any file it cannot open.
@@ -55,16 +55,28 @@ services:
       # A phone's machine behind its native core (DGO-1090): the core's per-boot token, which the guest's
       # boot writes into .env from QEMU's fw_cfg (guest.sh); empty — everywhere else — is off.
       - FORWARD_AUTH_EDGE_TOKEN=${FORWARD_AUTH_EDGE_TOKEN:-}
+      # The accounts that sign in with a second step, a code from an authenticator app (second.go, EXU-46
+      # harvested from Exampleu's office): comma-separated sign-in names, enrolled at their next sign-in, kept in
+      # /etc/forward-auth/second. Empty — the default — is off: the sign-in exactly as before.
+      - FORWARD_AUTH_SECOND_STEP=${FORWARD_AUTH_SECOND_STEP:-}
       # THE MIGRATION PAIR, both-or-neither, and EMPTY IS OFF (the binary's own rule): the first
       # verifies authentik's cookie, the second names which of its sessions are still live. The
       # window sets both in .env for the length of the migration and recreates this one container.
       - FORWARD_AUTH_LEGACY_SECRET=${FORWARD_AUTH_LEGACY_SECRET:-}
       - FORWARD_AUTH_LEGACY_SESSIONS=${FORWARD_AUTH_LEGACY_SESSIONS:-}
       - TZ=${TZ:-Asia/Jerusalem}
+      # The address gate (access.go, v040-106): the security app's access list. Until security writes it
+      # there is no file and no gate; its `mode` (observe | enforce) is the security app's to set.
+      - FORWARD_AUTH_ACCESS_FILE=/etc/forward-auth-access/access.json
+      # trusted intermediaries in front of the edge (v040-113), only proxies that append their peer: the client is
+      # the right-most X-Forwarded-For hop that is not one of them. Empty — the default — trusts none: the last hop.
+      - FORWARD_AUTH_TRUSTED_PROXIES=${EDGE_TRUSTED_PROXIES:-}
     volumes:
       # The service's state (see the header): the DGO folder's git-ignored data/, never the tracked tree,
       # never /tmp — measured 2026-10-10, a wiped /tmp took the users file and the service crash-looped.
       - ../../data/forward-auth/state:/etc/forward-auth
+      # the security app's access list, read-only: that folder is security's to write (G118 H3)
+      - ../../data/security/edge:/etc/forward-auth-access:ro
     networks:
       - traefik-network
     healthcheck:

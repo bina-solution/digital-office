@@ -14,8 +14,10 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bina-solution/digital-office/packaging/dgo/internal/yamlish"
 )
@@ -64,7 +66,8 @@ func generatorTree(t *testing.T, c renderCase, realState string) string {
 		}
 		put(t, dir, rel, string(raw))
 	}
-	for _, f := range []string{"platform/manager/reconcile.py", "platform/manager/serve.py", "platform/schema/app.schema.json",
+	for _, f := range []string{"platform/manager/reconcile.py", "platform/manager/serve.py", "platform/manager/instances.py",
+		"platform/schema/app.schema.json",
 		"platform/legacy-capabilities.yaml", "compose.yml", "platform.state.default.yaml", "apps/dgo-extend/identity.py",
 		"platform-base/authentik/bootstrap.sh", "platform-base/authentik/outpost-ready.py",
 		// the office's vault (render_vault): its declaration, the herd file it scopes by and the diagrams it
@@ -225,8 +228,21 @@ func entryNames(entries []os.DirEntry) string {
 }
 
 // pyVerb runs reconcile.py's verb in dir under a hash seed: stdout, stderr (LF, as the contract is) and
-// the exit status.
+// the exit status — through the long-lived driver (pydriver_test.go); as its own process under DGO_ORACLE_PROCESS=1;
+// both ways and held to each other under DGO_ORACLE_CROSSCHECK=1 (go-test.yml's `oracle` input asks either).
 func pyVerb(t *testing.T, py []string, dir, seed string, argv ...string) (string, string, int) {
+	t.Helper()
+	switch {
+	case os.Getenv("DGO_ORACLE_CROSSCHECK") != "":
+		return pyCrossCheck(t, py, dir, seed, argv...)
+	case os.Getenv("DGO_ORACLE_PROCESS") != "":
+		return pyVerbProcess(t, py, dir, seed, argv...)
+	}
+	return pyVerbDriven(t, py, dir, seed, argv...)
+}
+
+// pyVerbProcess is pyVerb as its own process: `python3 reconcile.py <argv>` in dir.
+func pyVerbProcess(t *testing.T, py []string, dir, seed string, argv ...string) (string, string, int) {
 	t.Helper()
 	cmd := exec.Command(py[0], append(append(append([]string{}, py[1:]...), filepath.Join(dir, "platform", "manager", "reconcile.py")), argv...)...)
 	cmd.Dir = dir
@@ -324,7 +340,21 @@ func sameOutput(a, b string) bool {
 	return ad == bd && ar == br
 }
 
-// runRenderCases builds each case's tree, copies it, and holds dgo to reconcile.py on the two copies.
+// oracleSlots holds how many oracle cases run at once: DGO_ORACLE_JOBS, 1 when unset. Each case is a whole
+// reconcile.py beside a whole dgo on trees of its own. Two at a time was measured on the CI runner (the Dell, two
+// cores, beside go-test's `-p 2`; run 45599562171, 2026-11-25, DGO-2511): no gain — the compiler package took 803 s
+// where the read-verb memo alone predicted ~744 s, and the packages beside it ran 1.5–2× slower. So one, as before; a
+// machine with idle cores may ask for more.
+var oracleSlots = make(chan struct{}, func() int {
+	if n, err := strconv.Atoi(os.Getenv("DGO_ORACLE_JOBS")); err == nil && n > 0 {
+		return n
+	}
+	return 1
+}())
+
+// runRenderCases builds each case's tree, copies it, and holds dgo to reconcile.py on the two copies — each
+// case a subtest of its own, run beside the others (oracleSlots at a time): every case has its own two trees,
+// and the verbs keep no state between calls.
 func runRenderCases(t *testing.T, cases []renderCase) {
 	t.Helper()
 	py := python(t)
@@ -333,77 +363,95 @@ func runRenderCases(t *testing.T, cases []renderCase) {
 		t.Fatal(err)
 	}
 	for _, c := range cases {
-		pyDir := generatorTree(t, c, string(realState))
-		if c.setup != nil {
-			c.setup(t, py, pyDir)
-		}
-		goDir := t.TempDir()
-		copyTreeForTest(t, pyDir, goDir)
-		before := treeOf(t, pyDir)
-		held := func(dir string, run func()) {
-			if c.hold != nil {
-				defer c.hold(t, dir)()
-			}
-			run()
-		}
-		var pyOut, pyErr string
-		var pyCode int
-		held(pyDir, func() { pyOut, pyErr, pyCode = pyVerb(t, py, pyDir, either(c.seed, "0").(string), c.argv...) })
-		var goOut, goErr bytes.Buffer
-		var goCode int
-		held(goDir, func() { goCode = genCmds[c.argv[0]](goDir, c.argv[1:], &goOut, &goErr) })
-		name := c.name + " (" + strings.Join(c.argv, " ") + ")"
-		if goCode != pyCode || !sameOutput(goOut.String(), pyOut) && !sameFailures(goOut.String(), pyOut) {
-			t.Errorf("%s:\n--- dgo (exit %d):\n%s--- reconcile.py (exit %d):\n%s--- dgo stderr:\n%s--- reconcile.py stderr:\n%s",
-				name, goCode, goOut.String(), pyCode, pyOut, goErr.String(), pyErr)
-			continue
-		}
-		traceback := strings.HasPrefix(pyErr, "Traceback")
-		switch {
-		case c.dies != traceback:
-			t.Errorf("%s: reconcile.py %s, the case says it %s:\n%s", name, map[bool]string{true: "raised", false: "did not raise"}[traceback],
-				map[bool]string{true: "dies", false: "answers"}[c.dies], pyErr)
-		case c.dies:
-			if !strings.HasPrefix(goErr.String(), "FATAL ") || strings.Count(goErr.String(), "\n") != 1 {
-				t.Errorf("%s: reconcile.py raised; dgo must stop with one FATAL line, it said:\n%s", name, goErr.String())
-			}
-		case !sameOutput(goErr.String(), pyErr):
-			t.Errorf("%s: stderr differs\n--- dgo:\n%s--- reconcile.py:\n%s", name, goErr.String(), pyErr)
-		}
-		pyTree, goTree := treeOf(t, pyDir), treeOf(t, goDir)
-		var diffs []string
-		for p, v := range pyTree {
-			if goTree[p] != v {
-				diffs = append(diffs, p)
-			}
-		}
-		for p := range goTree {
-			if _, ok := pyTree[p]; !ok {
-				diffs = append(diffs, p)
-			}
-		}
-		sort.Strings(diffs)
-		for i, p := range diffs {
-			if i == 5 {
-				t.Errorf("%s: … %d more", name, len(diffs)-5)
-				break
-			}
-			at := firstDiffAt(goTree[p], pyTree[p])
-			t.Errorf("%s: %s differs at byte %d\n--- dgo:\n%s\n--- reconcile.py:\n%s", name, p, at, window(goTree[p], at), window(pyTree[p], at))
-		}
-		changed := 0 // written, added or removed
-		for p, v := range pyTree {
-			if before[p] != v {
-				changed++
-			}
-		}
-		for p := range before {
-			if _, ok := pyTree[p]; !ok {
-				changed++
-			}
-		}
-		t.Logf("%s: exit %d, %d path(s) changed, the same in both trees", name, pyCode, changed)
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			oracleSlots <- struct{}{}
+			defer func() { <-oracleSlots }()
+			// the subtest's own line («--- PASS: … (N s)») counts its wait for a slot too: its work alone is said here
+			began := time.Now()
+			runRenderCase(t, py, c, string(realState))
+			t.Logf("%.1f s of its own", time.Since(began).Seconds())
+		})
 	}
+}
+
+// runRenderCase is one case of runRenderCases.
+func runRenderCase(t *testing.T, py []string, c renderCase, realState string) {
+	t.Helper()
+	pyDir := generatorTree(t, c, realState)
+	if c.setup != nil {
+		c.setup(t, py, pyDir)
+	}
+	goDir := t.TempDir()
+	copyTreeForTest(t, pyDir, goDir)
+	before := treeOf(t, pyDir)
+	held := func(dir string, run func()) {
+		if c.hold != nil {
+			defer c.hold(t, dir)()
+		}
+		run()
+	}
+	var pyOut, pyErr string
+	var pyCode int
+	held(pyDir, func() { pyOut, pyErr, pyCode = pyVerb(t, py, pyDir, either(c.seed, "0").(string), c.argv...) })
+	var goOut, goErr bytes.Buffer
+	var goCode int
+	held(goDir, func() { goCode = genCmds[c.argv[0]](goDir, c.argv[1:], &goOut, &goErr) })
+	name := c.name + " (" + strings.Join(c.argv, " ") + ")"
+	if goCode != pyCode || !sameOutput(goOut.String(), pyOut) && !sameFailures(goOut.String(), pyOut) {
+		t.Errorf("%s:\n--- dgo (exit %d):\n%s--- reconcile.py (exit %d):\n%s--- dgo stderr:\n%s--- reconcile.py stderr:\n%s",
+			name, goCode, goOut.String(), pyCode, pyOut, goErr.String(), pyErr)
+		return
+	}
+	// what Python said before its traceback (an instance sync's REFUSED line, DGO-2511) dgo says too, word for word,
+	// and then its one FATAL line in the traceback's place
+	said, _, traceback := strings.Cut(pyErr, "Traceback (most recent call last):")
+	switch {
+	case c.dies != traceback:
+		t.Errorf("%s: reconcile.py %s, the case says it %s:\n%s", name, map[bool]string{true: "raised", false: "did not raise"}[traceback],
+			map[bool]string{true: "dies", false: "answers"}[c.dies], pyErr)
+	case c.dies:
+		rest, before := strings.CutPrefix(goErr.String(), said)
+		if !before || !strings.HasPrefix(rest, "FATAL ") || strings.Count(rest, "\n") != 1 {
+			t.Errorf("%s: reconcile.py raised; dgo must say what it said before it and stop with one FATAL line\n--- dgo stderr:\n%s--- reconcile.py stderr:\n%s",
+				name, goErr.String(), pyErr)
+		}
+	case !sameOutput(goErr.String(), pyErr):
+		t.Errorf("%s: stderr differs\n--- dgo:\n%s--- reconcile.py:\n%s", name, goErr.String(), pyErr)
+	}
+	pyTree, goTree := treeOf(t, pyDir), treeOf(t, goDir)
+	var diffs []string
+	for p, v := range pyTree {
+		if goTree[p] != v {
+			diffs = append(diffs, p)
+		}
+	}
+	for p := range goTree {
+		if _, ok := pyTree[p]; !ok {
+			diffs = append(diffs, p)
+		}
+	}
+	sort.Strings(diffs)
+	for i, p := range diffs {
+		if i == 5 {
+			t.Errorf("%s: … %d more", name, len(diffs)-5)
+			break
+		}
+		at := firstDiffAt(goTree[p], pyTree[p])
+		t.Errorf("%s: %s differs at byte %d\n--- dgo:\n%s\n--- reconcile.py:\n%s", name, p, at, window(goTree[p], at), window(pyTree[p], at))
+	}
+	changed := 0 // written, added or removed
+	for p, v := range pyTree {
+		if before[p] != v {
+			changed++
+		}
+	}
+	for p := range before {
+		if _, ok := pyTree[p]; !ok {
+			changed++
+		}
+	}
+	t.Logf("%s: exit %d, %d path(s) changed, the same in both trees", name, pyCode, changed)
 }
 
 func firstDiffAt(a, b string) int {
@@ -601,7 +649,83 @@ const (
 		{"name":" Speech ","type":"protocol","endpoint":"HTTP://ZD-ASR/","link":true},
 		{"name":"bad","type":"protocol","endpoint":"http://zd-x:99999","link":true},
 		{"name":"api","type":"service","endpoint":"http://zd-web:9090"}]`
+	// zzInstCompose: a template app's compose of every shape an instance's copy rewrites (DGO-1920, instances.py):
+	// a build and a bind relative to the app, its own volume plainly and behind a ${VAR:-…}, its own data/ home,
+	// a list environment that names a sibling service, ports in three spellings, depends_on as a list, a
+	// network_mode on a sibling, a named shared volume and a network.
+	zzInstCompose = `services:
+  zz-inst-web:
+    build: ./web
+    container_name: zz-inst-web-1
+    hostname: zz-inst-web
+    environment:
+      - PEER=http://zz-inst-db:5432/x
+      - PLAIN
+    volumes:
+      - zz_inst_data:/data
+      - ./data:/srv
+      - ../../data/zz-inst/state:/state
+      - "${ZI_DATA:-zz_inst_data}:/more"
+      - type: bind
+        source: ./conf
+        target: /conf
+        read_only: true
+    ports:
+      - "8080:8080"
+      - "127.0.0.1:9000:9000"
+      - 7000
+    depends_on: [zz-inst-db]
+  zz-inst-db:
+    image: postgres
+    network_mode: "service:zz-inst-web"
+    environment:
+      HOST: zz-inst-web
+      URL: http://zz-inst-web:8080
+volumes:
+  zz_inst_data: {}
+  shared_vol: {name: shared}
+networks:
+  default: {name: office-net, external: true}
+`
+	zzInstManifest = `"multi_instance":true,"compose":"docker-compose.yml","cli":{"alias":"zi"},
+		"data":{"volumes":["zz_inst_data"],"paths":["data/zz-inst/state"],"moved_from":{"data/zz-inst/state":"zz_inst_old","data/zz-inst/x":"external:hand"}},
+		"routing":[{"host":"zi","port":8080,"service":"zz-inst-web","module":{"id":"zz-inst","alias":"zz-inst","name":"זי","icon":"x","group":"עסק","url":"http://zz-inst-web:8080/"}}]`
 )
+
+// zzInstances is the template apps of the instance cases: one that may be copied, and one for each reason a copy
+// is refused — multi_instance false, its own traefik routers, a lifecycle hook, a mount .env chooses, a file
+// that addresses its own service by name.
+func zzInstances() map[string]string {
+	compose := func(svc, more string) string { return "services:\n  " + svc + ":\n    image: x\n" + more }
+	return map[string]string{
+		"apps/zz-inst/app.json":           manifestJSON("zz-inst", zzInstManifest),
+		"apps/zz-inst/docker-compose.yml": zzInstCompose,
+		"apps/zz-once/app.json":           manifestJSON("zz-once", `"multi_instance":false,"compose":"docker-compose.yml"`),
+		"apps/zz-once/docker-compose.yml": compose("zz-once", ""),
+		"apps/zz-lab/app.json":            manifestJSON("zz-lab", `"multi_instance":true,"compose":"docker-compose.yml"`),
+		"apps/zz-lab/docker-compose.yml":  compose("zz-lab", "    labels:\n      - traefik.http.routers.zz.rule=Host(`zz`)\n"),
+		"apps/zz-hook/app.json":           manifestJSON("zz-hook", `"compose":"docker-compose.yml"`),
+		"apps/zz-hook/docker-compose.yml": compose("zz-hook", ""),
+		"apps/zz-hook/hooks/backup":       "#!/bin/sh\n",
+		"apps/zz-env/app.json":            manifestJSON("zz-env", `"compose":"docker-compose.yml"`),
+		"apps/zz-env/docker-compose.yml":  compose("zz-env", "    volumes:\n      - ${ZE_DIR}:/x\n"),
+		"apps/zz-addr/app.json":           manifestJSON("zz-addr", `"compose":"docker-compose.yml"`),
+		"apps/zz-addr/docker-compose.yml": compose("zz-addr-web", ""),
+		"apps/zz-addr/Caddyfile":          "reverse_proxy zz-addr-web:8080\n",
+		"apps/zz-addr/README.md":          "zz-addr-web:1 in a document is not an address\n",
+	}
+}
+
+func withFiles(a, b map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range a {
+		out[k] = v
+	}
+	for k, v := range b {
+		out[k] = v
+	}
+	return out
+}
 
 func TestRenderMatchesPython(t *testing.T) {
 	real, err := os.ReadFile(filepath.Join(officeRoot(t), stateName))
@@ -611,8 +735,93 @@ func TestRenderMatchesPython(t *testing.T) {
 	state := string(real)
 	all := withApps(t, state, "enabled", everyApp(t)...)
 	render := []string{"render"}
+	// DGO-2542: a NEW office starts from the product default, which names the parts of n8n, supabase and apitools
+	// off — so the render includes copies of their composes without those services, the overlay that lets the sql
+	// provider answer n8n-postgres, and parts.off
+	defState, err := os.ReadFile(filepath.Join(repoRoot(t), "platform.state.default.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a line of the default replaced, and the case refused if it was not there: a default that drifted would leave
+	// the case testing the plain default again, in silence
+	defWith := func(swaps ...string) string {
+		s := string(defState)
+		for i := 0; i+1 < len(swaps); i += 2 {
+			next := strings.Replace(s, swaps[i], swaps[i+1], 1)
+			if next == s {
+				t.Fatalf("platform.state.default.yaml has no %q to replace", swaps[i])
+			}
+			s = next
+		}
+		return s
+	}
+	tookBack := defWith("n8n-worker-2:     { enabled: false }", "n8n-worker-2:     { state: enabled, by: cli }",
+		"supabase-studio:  { enabled: false }", "supabase-studio:  { state: archived }")
+	choseOff := defWith("n8n-worker-2:     { enabled: false }", "n8n-worker-2:     { state: disabled, by: cli }")
+	pgOff := defWith("n8n-postgres:     { enabled: false }", "n8n-postgres:     { state: disabled, by: cli }")
 	cases := []renderCase{
 		{name: "this checkout as committed: a remote: block with a linked office", argv: render},
+		{name: "a new office: the product default, its parts named off (DGO-2542)", argv: render,
+			state: string(defState), files: map[string]string{".env": "BUSINESS_NAME=Bina\n"}},
+		{name: "a new office that took its second worker back, and a part named twice the old way", argv: render,
+			state: tookBack, files: map[string]string{".env": "BUSINESS_NAME=Bina\n"}},
+		// a running office whose state was made again from the product default (dgo-extend's converge): what its
+		// previous compile ran by its own line stays on (n8n-postgres); what it did not run stays off (Studio); what
+		// it ran only for Meet's speech follows Meet (apitools-asr); what the office chose off goes (the worker)
+		{name: "a running office given the product default: the parts it ran stay, the one it chose off goes", argv: render,
+			state: choseOff, files: map[string]string{".env": "BUSINESS_NAME=Bina\n",
+				".generated/resolved.json":   `{"order": ["n8n", "supabase", "apitools"], "migrated": ["n8n", "supabase", "apitools", 7]}`,
+				".generated/parts.off":       "supabase-studio\n",
+				".generated/parts.served":    "apitools-asr\n",
+				".generated/parts/stale.yml": "services: {}\n"}},
+		// n8n's own Postgres holds n8n's database: it runs whatever the state says, so no line points n8n at an
+		// empty one
+		{name: "a part whose store holds data runs, chosen off or not", argv: render,
+			state: pgOff, files: map[string]string{".env": "BUSINESS_NAME=Bina\n", "data/n8n/db/PG_VERSION": "17\n"}},
+		{name: "a part that cannot be left out: PARTS REFUSED, before anything is written", argv: render,
+			state: string(defState), files: map[string]string{".env": "BUSINESS_NAME=Bina\n"},
+			setup: func(t *testing.T, _ []string, dir string) {
+				p := filepath.Join(dir, "apps", "n8n", "docker-compose.yml")
+				b, err := os.ReadFile(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// n8n main made to need its own Postgres again: the part cannot be off without it
+				text := strings.Replace(string(b), "    depends_on:\n      redis:\n        condition: service_healthy\n",
+					"    depends_on:\n      n8n-postgres:\n        condition: service_healthy\n      redis:\n        condition: service_healthy\n", 1)
+				if text == string(b) {
+					t.Fatal("n8n main's depends_on was not found to change")
+				}
+				put(t, dir, "apps/n8n/docker-compose.yml", text)
+			}},
+		// DGO-2368: an office beside another stack on one engine gives the shared network a name of its own
+		{name: "shared network: a name in .env — the overlay with the name and a label for every compiled service", argv: render,
+			state: withoutRemote(state),
+			files: map[string]string{".env": "BUSINESS_NAME=Bina\nBBOX_SHARED_NETWORK=first\nBBOX_SHARED_NETWORK=\"office-b.net_1\"   \r\n"}},
+		{name: "shared network: the default written out — no overlay, and one an earlier render left is removed", argv: render,
+			state: withoutRemote(state),
+			files: map[string]string{".env": "BUSINESS_NAME=Bina\nBBOX_SHARED_NETWORK=traefik-network\n"},
+			setup: func(t *testing.T, _ []string, dir string) {
+				put(t, dir, ".generated/shared-network.override.yml", "networks: {}\n")
+			}},
+		{name: "shared network: a reference is no name — FATAL, as reconcile.py stops", argv: render,
+			state: withoutRemote(state),
+			files: map[string]string{".env": "BUSINESS_NAME=Bina\nOFFICE_NET=office-net\nBBOX_SHARED_NETWORK=${OFFICE_NET}\n"}},
+		{name: "shared network: a space inside its quotes — FATAL, spelled as repr() spells it", argv: render,
+			state: withoutRemote(state),
+			files: map[string]string{".env": "BUSINESS_NAME=Bina\nBBOX_SHARED_NETWORK=\" beside it's \"\n"}},
+		{name: "shared network: one of docker's own names — FATAL", argv: render,
+			state: withoutRemote(state),
+			files: map[string]string{".env": "BUSINESS_NAME=Bina\nBBOX_SHARED_NETWORK=host\n"}},
+		{name: "shared network: a line that means to name it and is not read (export) — FATAL, never «no name»", argv: render,
+			state: withoutRemote(state),
+			files: map[string]string{".env": "BUSINESS_NAME=Bina\nexport BBOX_SHARED_NETWORK=office-net\n"}},
+		{name: "shared network: a byte-order mark before the line that names it — FATAL, the line as repr() spells it", argv: render,
+			state: withoutRemote(state),
+			files: map[string]string{".env": string(rune(0xFEFF)) + "BBOX_SHARED_NETWORK=office-net\nBUSINESS_NAME=Bina\n"}},
+		{name: "shared network: the key in a comment and in another key's value — no name, no overlay", argv: render,
+			state: withoutRemote(state),
+			files: map[string]string{".env": "BUSINESS_NAME=Bina\n# BBOX_SHARED_NETWORK=office-net\nNOTE=see BBOX_SHARED_NETWORK = in the docs\n"}},
 		// DGO-2050: a linked office's door narrowed to /s/, opened to the internet on this office's edge
 		{name: "a published door: zz-public.yaml beside zz-serve.yaml", argv: render,
 			state: withoutRemote(state) + publishShapes,
@@ -656,7 +865,7 @@ func TestRenderMatchesPython(t *testing.T) {
 		{name: "a further domain that is no domain: PUBLISH PLAN REFUSED, each by name", argv: render,
 			state: withoutRemote(state) + publishShapes,
 			files: map[string]string{".env": "BUSINESS_NAME=Bina\nDEPLOYMENT_DOMAIN=staging.digital-office.co.il\n" +
-				"PUBLISH_DOMAINS=bina-solutions.co.il:443,93.184.216.5 localhost\n"}},
+				"PUBLISH_DOMAINS=bina-solutions.co.il:443,93.184.216.1 localhost\n"}},
 		{name: "the office's own name under a further domain that is its parent: PUBLISH PLAN REFUSED", argv: render,
 			state: withoutRemote(state) + strings.Replace(publishShapes, "sign.staging.digital-office.co.il", "staging.digital-office.co.il", 1),
 			files: map[string]string{".env": "BUSINESS_NAME=Bina\nDEPLOYMENT_DOMAIN=staging.digital-office.co.il\nPUBLISH_DOMAINS=digital-office.co.il\n"}},
@@ -708,7 +917,7 @@ func TestRenderMatchesPython(t *testing.T) {
 			state: withApps(t, state, "enabled", "zz-vault"),
 			files: map[string]string{".env": "DGO_OFFICE_ID=a-client\n",
 				vaultManifestRel: "version: 1\nnotes:\n" +
-					"  - {to: \"Office/gone.md\", from: ai/context/no-such-doc.md, title: \"  gone  \"}\n" +
+					"  - {to: \"Office/gone.md\", from: context/no-such-doc.md, title: \"  gone  \"}\n" +
 					"  - {to: \"Office/latin.md\", from: zz/latin.md}\n  - {to: \"Office/crlf.md\", from: zz/crlf.md, title: crlf}\n" +
 					"  - {to: \"\", from: x}\n  - null\n  - {to: \"Office/dir.md\", from: zz}\n  - {to: \"Office/num.md\", from: 2024, title: n}\n" +
 					"herd_docs:\n  - {to: \"Herd/h.md\", from: zz/latin.md}\ngenerated: \"apps,inventory,index\"\n",
@@ -741,6 +950,12 @@ func TestRenderMatchesPython(t *testing.T) {
 				`{"host":"zt","port":80,"module":{"id":"zt","alias":"zt","name":"t","icon":"x","group":"עסק","tab":true}},`+
 				`{"host":"zu","port":81,"module":{"id":"zu","alias":"zu","name":"u","icon":"x","group":"עסק","external":true,"tab":true}},`+
 				`{"host":"zw","port":83,"module":{"id":"zw","alias":"zw","name":"w","icon":"x","group":"עסק","tab":false}}]`)}},
+		// the bar's raised middle button (DGO-1892): `tab: "center"` is carried as written, on an embedded and a framed tile
+		{name: "a tile that asks for the bar's centre: tab \"center\" on an embedded and a framed one (DGO-1892)", argv: render,
+			state: withApps(t, state, "enabled", "zz-tab"),
+			files: map[string]string{"apps/zz-tab/app.json": manifestJSON("zz-tab", `"routing":[`+
+				`{"host":"zt","port":80,"module":{"id":"zt","alias":"zt","name":"t","icon":"x","group":"עסק","tab":"center"}},`+
+				`{"host":"zu","port":81,"module":{"id":"zu","alias":"zu","name":"u","icon":"x","group":"עסק","external":true,"tab":"center"}}]`)}},
 		// …and a LINKED office's tile of such an app (DGO-2122): its place read from THIS office's copy of the manifest
 		// (serve.module_tab), on the module the tile opens only — a true, a false, a module id the app does not
 		// declare, and a peer that names no module (the app's id then, which no module here is)
@@ -794,6 +1009,13 @@ func TestRenderMatchesPython(t *testing.T) {
 			files: map[string]string{".env": envLocalPort}},
 		{name: "a moved office: its former names sent on; a non-name, a .localhost name, a repeat and a parent left out (DGO-2013)", argv: render, state: all,
 			files: map[string]string{".env": envDomain + "DGO_FORMER_DOMAINS= Staging.Example.net., bad_name, x.localhost, staging.example.net,old-name.example.org,example.co.il\r\n"}},
+		{name: "a moved office keeps the hosts it still declares at an old name out of the https fallback (DGO-2013)", argv: render, state: all,
+			files: map[string]string{".env": envDomain + "DGO_FORMER_DOMAINS=staging.example.net\r\nDRIVE_BASE_URL=drive.staging.example.net\r\n" +
+				"CHAT_BASE_URL=HTTPS://Chat.Staging.Example.net.:443/x\r\nDGO_LINK_HOST=link.staging.example.net\r\n" +
+				"CONNECTIONS_PUBLIC_URL=https://connections.staging.example.net/x\r\nMAIL_FQDN=mail.staging.example.net\r\n" +
+				"FROM_EMAIL=a@staging.example.net\r\nDUP_BASE_URL='drive.staging.example.net'\r\nOTHER_BASE_URL=https://x.example.org/\r\n" +
+				"REF_BASE_URL=meet.${DEPLOYMENT_DOMAIN}\r\nOLD_BASE_URL=old.${DGO_FORMER_DOMAINS}\r\nTWICE_BASE_URL=a.staging.example.net\r\n" +
+				"TWICE_BASE_URL=b.staging.example.net\r\nlower_BASE_URL=low.staging.example.net\r\n"}},
 		{name: "the console on the LAN under its name: every shared app's lan form (DGO-1126)", argv: render,
 			state: withApps(t, withoutRemote(state), "enabled", "lan-console") + remoteShapes,
 			files: map[string]string{".env": envLocalPort + "LAN_ADDRESS=192.168.16.100\nLAN_PORT= 8081 \n"}},
@@ -873,8 +1095,14 @@ func TestRenderMatchesPython(t *testing.T) {
 			files: map[string]string{"apps/zz-dictid/app.json": `{"id":{"b":1,"a":2.50},"layer":3}`}},
 		{name: "a manifest whose layer is a mapping: str() of it, in its own key order", argv: render,
 			files: map[string]string{"apps/zz-dictlayer/app.json": `{"id":"zz-dictlayer","layer":{"z":1,"y":[1.0, 1e16]}}`}},
+		// past EVERY 3.12's limit, as writers_test's remote-set case nests (yamlish.maxJSONDepth says why): 5,000 was past
+		// Windows' 3.12.10 (2,997) but not 3.12.3's or 3.12.14's (over 5,000, measured there), which decode it, and
+		// load_catalog then raises TypeError on the list. Once the dies rule held dgo to what Python says before its
+		// traceback (DGO-2511) — the instance sync's REFUSED line, which names the exception it caught (DGO-1920) —
+		// the runner's 3.12 said something else there than dgo's «RecursionError» (run 45646669562, 2026-11-25; its
+		// words were not printed then). Between the two limits the two answer differently, by design.
 		{name: "a manifest nested past the recursion limit: json.loads raises", argv: render, dies: true,
-			files: map[string]string{"apps/zz-deep/app.json": strings.Repeat("[", 5000) + strings.Repeat("]", 5000)}},
+			files: map[string]string{"apps/zz-deep/app.json": strings.Repeat("[", 30000) + strings.Repeat("]", 30000)}},
 		{name: "a manifest holding an integer of 5000 digits: json.loads raises ValueError", argv: render, dies: true,
 			files: map[string]string{"apps/zz-long/app.json": manifestJSON("zz-long", `"version":`+strings.Repeat("7", 5000))}},
 		{name: "NaN and the infinities, which json.loads reads: validated, and written as Python writes them", argv: render,
@@ -1022,6 +1250,35 @@ func TestRenderMatchesPython(t *testing.T) {
 			setup: func(t *testing.T, py []string, dir string) {
 				put(t, dir, ".generated/authentik-bootstrap.override.yml", "services: {}\n")
 			}},
+		// an app's instances (DGO-1920): render syncs instances/ from `app_instances:` before it reads the catalog
+		{name: "two instances of an app: their folders generated, every name, path, volume and port the copy's (DGO-1920)", argv: render,
+			state: withoutRemote(state) + "app_instances:\n  zz-inst-3: {of: zz-inst, key: '3'}\n" +
+				"  zz-inst-2:\n    of: zz-inst\n    key: '2'\n    title: {he: שני, en: Second}\n    env: {EXTRA: 1, FLAG: true}\n",
+			files: zzInstances()},
+		{name: "instances refused, each for its reason, a row that is no mapping, an orphan folder removed, an unmarked one kept", argv: render,
+			state: withoutRemote(state) + "app_instances:\n" +
+				"  traefik-2: {of: traefik, key: '2'}\n  zz-inst-x: {of: zz-inst, key: X}\n  zz-nope-2: {of: zz-nope, key: '2'}\n" +
+				"  zz-inst-9: {of: zz-inst, key: '8'}\n  Bad_Id: {of: zz-inst, key: '2'}\n  zz-inst-n: {of: zz-inst}\n  zz-row: plain\n" +
+				"  zz-once-2: {of: zz-once, key: '2'}\n  zz-lab-2: {of: zz-lab, key: '2'}\n  zz-hook-2: {of: zz-hook, key: '2'}\n" +
+				"  zz-env-2: {of: zz-env, key: '2'}\n  zz-addr-2: {of: zz-addr, key: '2'}\n  zz-inst-7: {of: zz-inst, key: 7}\n",
+			files: withFiles(zzInstances(), map[string]string{
+				"instances/zz-gone-2/.instance": "{\"of\": \"zz-gone\", \"key\": \"2\"}\n",
+				"instances/zz-gone-2/app.json":  manifestJSON("zz-gone-2", ""),
+				"instances/zz-hand/app.json":    manifestJSON("zz-hand", ""),
+			})},
+		{name: "an instance whose app is a mapping: the whole sync said in one line, the render goes on", argv: render,
+			state: withoutRemote(state) + "app_instances:\n  zz-inst-2: {of: {a: 1}, key: '2'}\n", files: zzInstances()},
+		{name: "an instance written before with CRLF lines: read as Python reads it, not written again", argv: render,
+			state: withoutRemote(state) + "app_instances:\n  zz-inst-2: {of: zz-inst, key: '2'}\n", files: zzInstances(),
+			setup: func(t *testing.T, py []string, dir string) {
+				pyRender(t, py, dir)
+				p := filepath.Join(dir, "instances", "zz-inst-2", ".instance")
+				raw, err := os.ReadFile(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				put(t, dir, "instances/zz-inst-2/.instance", strings.ReplaceAll(string(raw), "\n", "\r\n"))
+			}},
 	}
 	runRenderCases(t, cases)
 }
@@ -1090,91 +1347,118 @@ func TestRenderUnderOtherHashSeeds(t *testing.T) {
 
 func TestComposeFilesMatchesPython(t *testing.T) {
 	cf := []string{"compose-files"}
-	rendered := func(more func(dir string)) func(*testing.T, []string, string) {
+	// more is handed its case's own t: the cases run as parallel subtests (runRenderCases), and a closure that
+	// failed the PARENT from a subtest would panic the whole test binary (the second reader of DGO-2511)
+	rendered := func(more func(t *testing.T, dir string)) func(*testing.T, []string, string) {
 		return func(t *testing.T, py []string, dir string) {
 			pyRender(t, py, dir)
 			if more != nil {
-				more(dir)
+				more(t, dir)
 			}
 		}
 	}
 	cases := []renderCase{
 		{name: "not rendered", argv: cf},
 		{name: "after a render", argv: []string{"compose-files", "--json"}, setup: rendered(nil)},
-		{name: "a CPU plan with a stale service: the effective one written", argv: cf, setup: rendered(func(dir string) {
+		// DGO-2368: the shared network's overlay is written by the list itself, from .env and the services compiled now
+		{name: "shared network: named in .env after the render — the list writes the overlay and lists it after the compiled file", argv: cf,
+			setup: rendered(func(t *testing.T, dir string) { put(t, dir, ".env", "BBOX_SHARED_NETWORK=office-net\n") })},
+		{name: "shared network: an overlay on disk for another name and a service that is gone — written again", argv: cf,
+			setup: rendered(func(t *testing.T, dir string) {
+				put(t, dir, ".env", "BBOX_SHARED_NETWORK=office-net\n")
+				put(t, dir, ".generated/shared-network.override.yml",
+					"networks:\n  traefik-network:\n    external: true\n    name: \"old-name\"\nservices:\n  gone:\n    labels:\n      traefik.docker.network: \"old-name\"\n")
+			})},
+		{name: "shared network: a value that is no name — a file that is not there in the list, the reason on stderr", argv: cf,
+			setup: rendered(func(t *testing.T, dir string) {
+				put(t, dir, ".env", "BBOX_SHARED_NETWORK=${OFFICE_NET}\n")
+				put(t, dir, ".generated/shared-network.override.yml", "networks:\n  traefik-network:\n    name: \"office-net\"\n")
+			})},
+		{name: "shared network: a line that is not read as an assignment — refused in the list as well", argv: cf,
+			setup: rendered(func(t *testing.T, dir string) { put(t, dir, ".env", " BBOX_SHARED_NETWORK=office-net\n") })},
+		{name: "shared network: an overlay left after the name is gone — removed, and not listed", argv: cf,
+			setup: rendered(func(t *testing.T, dir string) {
+				put(t, dir, ".generated/shared-network.override.yml", "networks:\n  traefik-network:\n    name: \"office-net\"\n")
+			})},
+		{name: "shared network: named, and the compiled set cannot be read — fails closed, a file that is not there", argv: cf,
+			setup: rendered(func(t *testing.T, dir string) {
+				put(t, dir, ".env", "BBOX_SHARED_NETWORK=office-net\n")
+				put(t, dir, ".generated/routing.override.yml", "services: [\n")
+			})},
+		{name: "a CPU plan with a stale service: the effective one written", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/cpu-budget.yml", "services:\n  traefik-deployment:\n    deploy: {resources: {limits: {cpus: '0.5'}}}\n  gone:\n    cpus: 1\n")
 		})},
 		{name: "a CPU plan that keeps a service named 2: the key stays an int, the order as safe_dump leaves it (DGO-636)", argv: cf,
-			setup: rendered(func(dir string) {
+			setup: rendered(func(t *testing.T, dir string) {
 				put(t, dir, ".generated/connections.override.yml", "services:\n  2: {}\n")
 				put(t, dir, ".generated/cpu-budget.yml", "services:\n  traefik-deployment: {cpus: 1}\n  2: {cpus: 1}\n  gone: {cpus: 1}\n")
 			})},
-		{name: "a CPU plan whose every service exists: itself", argv: cf, setup: rendered(func(dir string) {
+		{name: "a CPU plan whose every service exists: itself", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/cpu-budget.yml", "services:\n  traefik-deployment: {cpus: 1}\n  authentik-server: {cpus: 2}\n")
 		})},
 		{name: "an effective CPU plan and a bootstrap overlay that are not UTF-8: written again, as missing ones are (DGO-629)", argv: cf,
-			setup: rendered(func(dir string) {
+			setup: rendered(func(t *testing.T, dir string) {
 				put(t, dir, ".generated/cpu-budget.yml", "services:\n  traefik: {cpus: 1}\n  gone: {cpus: 1}\n")
 				put(t, dir, ".generated/cpu-budget.effective.yml", "old \xff\n")
 				put(t, dir, ".generated/authentik-bootstrap.override.yml", "old \xff\n")
 			})},
-		{name: "a CPU plan that is not YAML: the overlay as rendered", argv: cf, setup: rendered(func(dir string) {
+		{name: "a CPU plan that is not YAML: the overlay as rendered", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/cpu-budget.yml", "services: [\n")
 		})},
-		{name: "a compiled set that cannot be read: the last bootstrap overlay stands", argv: cf, setup: rendered(func(dir string) {
+		{name: "a compiled set that cannot be read: the last bootstrap overlay stands", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/routing.override.yml", "services: [\n")
 		})},
 		// YAML that PyYAML refuses as well as this reader: failing open where reconcile.py does — the CPU
 		// plan as rendered, as its stale service shows — and never stopping as if PyYAML had read it
-		{name: "an overlay of two documents: PyYAML refuses it too, the CPU plan as rendered", argv: cf, setup: rendered(func(dir string) {
+		{name: "an overlay of two documents: PyYAML refuses it too, the CPU plan as rendered", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/cpu-budget.yml", "services:\n  gone: {cpus: 1}\n")
 			put(t, dir, ".generated/routing.override.yml", "services: {}\n---\nservices: {}\n")
 		})},
-		{name: "an overlay with a block scalar header PyYAML refuses (|12), the CPU plan as rendered", argv: cf, setup: rendered(func(dir string) {
+		{name: "an overlay with a block scalar header PyYAML refuses (|12), the CPU plan as rendered", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/cpu-budget.yml", "services:\n  gone: {cpus: 1}\n")
 			put(t, dir, ".generated/routing.override.yml", "services:\n  zz:\n    command: |12\n      run\n")
 		})},
-		{name: "an overlay naming an alias it never anchored, the CPU plan as rendered", argv: cf, setup: rendered(func(dir string) {
+		{name: "an overlay naming an alias it never anchored, the CPU plan as rendered", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/cpu-budget.yml", "services:\n  gone: {cpus: 1}\n")
 			put(t, dir, ".generated/routing.override.yml", "services:\n  zz: *nope\n")
 		})},
-		{name: "an overlay with a directive mid-document, the CPU plan as rendered", argv: cf, setup: rendered(func(dir string) {
+		{name: "an overlay with a directive mid-document, the CPU plan as rendered", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/cpu-budget.yml", "services:\n  gone: {cpus: 1}\n")
 			put(t, dir, ".generated/routing.override.yml", "services: {}\n%x\n")
 		})},
-		{name: "an overlay that ends twice (... ...): PyYAML reads it, and so does dgo", argv: cf, setup: rendered(func(dir string) {
+		{name: "an overlay that ends twice (... ...): PyYAML reads it, and so does dgo", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/cpu-budget.yml", "services:\n  gone: {cpus: 1}\n")
 			put(t, dir, ".generated/routing.override.yml", "services: {}\n...\n# done\n...\n")
 		})},
 		{name: "an overlay with compose's own !reset tag: safe_load has no constructor for it, the CPU plan as rendered", argv: cf,
-			setup: rendered(func(dir string) {
+			setup: rendered(func(t *testing.T, dir string) {
 				put(t, dir, ".generated/cpu-budget.yml", "services:\n  gone: {cpus: 1}\n")
 				put(t, dir, ".generated/routing.override.yml", "services:\n  zz:\n    ports: !reset []\n")
 			})},
 		{name: "an overlay whose value goes on in a line that starts with a dash: text, as PyYAML reads it", argv: cf,
-			setup: rendered(func(dir string) {
+			setup: rendered(func(t *testing.T, dir string) {
 				put(t, dir, ".generated/cpu-budget.yml", "services:\n  gone: {cpus: 1}\n")
 				put(t, dir, ".generated/routing.override.yml", "services:\n  zz:\n    command: run\n      - fast\n")
 			})},
 		{name: "an overlay whose value goes on past a comment: PyYAML refuses it, the CPU plan as rendered", argv: cf,
-			setup: rendered(func(dir string) {
+			setup: rendered(func(t *testing.T, dir string) {
 				put(t, dir, ".generated/cpu-budget.yml", "services:\n  gone: {cpus: 1}\n")
 				put(t, dir, ".generated/routing.override.yml", "services:\n  zz:\n    command: run # c\n      fast\n")
 			})},
-		{name: "includes as mappings, one that is not there", argv: cf, setup: rendered(func(dir string) {
+		{name: "includes as mappings, one that is not there", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/compose.yml", "include:\n- path: platform-base/authentik/docker-compose.yml\n- {path: nope.yml}\n- compose.yml\n")
 		})},
-		{name: "an include whose path is a list that says 'unsupported': a TypeError, failing open", argv: cf, setup: rendered(func(dir string) {
+		{name: "an include whose path is a list that says 'unsupported': a TypeError, failing open", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/compose.yml", "include:\n- {path: [unsupported]}\n")
 		})},
-		{name: "blueprints/ is a file: the glob finds nothing, the digest of the two inputs", argv: cf, setup: rendered(func(dir string) {
+		{name: "blueprints/ is a file: the glob finds nothing, the digest of the two inputs", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			os.RemoveAll(filepath.Join(dir, "platform-base", "authentik", "blueprints"))
 			put(t, dir, "platform-base/authentik/blueprints", "not a directory\n")
 		})},
-		{name: "no bootstrap in the compiled set: the overlay removed", argv: cf, setup: rendered(func(dir string) {
+		{name: "no bootstrap in the compiled set: the overlay removed", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, ".generated/compose.yml", "include:\n- compose.yml\n")
 		})},
-		{name: "a bootstrap input that changed: the overlay rewritten", argv: cf, setup: rendered(func(dir string) {
+		{name: "a bootstrap input that changed: the overlay rewritten", argv: cf, setup: rendered(func(t *testing.T, dir string) {
 			put(t, dir, "platform-base/authentik/bootstrap.sh", "#!/bin/sh\r\necho changed\r\n")
 			put(t, dir, "platform-base/authentik/blueprints/aa-extra.yaml", "version: 1\n")
 		})},

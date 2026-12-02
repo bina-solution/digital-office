@@ -1,9 +1,9 @@
 """flow.py — read the office's event stream: the last N events, then every new one as it happens (flow.v1).
 
-    ./bbox redis flow [app…] [-n N] [--once] [--json]      every stream, or only the apps named
-    ./bbox telegram flow  ==  ./dgo telegram flow           an app's own `flow` verb: this, for its stream
+    ./dgo redis flow [app…] [-n N] [--once] [--json]      every stream, or only the apps named
+    ./dgo telegram flow  ==  ./dgo telegram flow           an app's own `flow` verb: this, for its stream
 
-THE CONTRACT (flow.v1, ai/context/build-your-first-app.md § «The event stream»). One Redis stream per app,
+THE CONTRACT (flow.v1, context/dgo/build-your-first-app.md § «The event stream»). One Redis stream per app,
 `dgo:flow:<app>`, in the redis every office already runs. An event is one XADD with the fields
 `type` (dotted: `message.new`), `title` (one line a person reads), `at` (ISO-8601 UTC), `app`, and optionally
 `link` (an address in the console) and `data` (a JSON object). The publisher caps the stream (MAXLEN ~ 1000) and
@@ -135,7 +135,7 @@ def main(argv: list[str]) -> int:
         else:
             apps.append(a)
     if not CONTAINER:
-        sys.exit("flow: no redis container named (run it as `./bbox redis flow`, not directly)")
+        sys.exit("flow: no redis container named (run it as `./dgo redis flow`, not directly)")
 
     def streams() -> list[str]:
         return [PREFIX + a for a in apps] if apps else sorted(lua(LUA_STREAMS, [], [PREFIX]))

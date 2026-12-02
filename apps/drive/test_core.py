@@ -207,6 +207,13 @@ with tempfile.TemporaryDirectory() as tmp:
     check("a finish slower than STALE_FINISH stores the file once, and ends done",
           stores == [b"xyz"] and uploads.status(s["id"], "admin")["state"] == "done")
 
+# exu107 [46:38]: an upload into a Drive the office may only read put Google's English on the client's screen
+ro = uploads.google_refusal(Exception("Google Drive: Request had insufficient authentication scopes."))
+other = uploads.google_refusal(Exception("Google Drive: Backend Error"))
+check("Google's refusal is a Hebrew sentence — read-only said as such, never Google's English",
+      "קריאה בלבד" in ro and "הרשאת כתיבה" in ro and "Google" not in ro and "insufficient" not in ro
+      and "הדרייב לא קיבל" in other and "Backend" not in other)
+
 # ── names and paths: the office storage's own, held by apps/drive-local/test_engine.py (DGO-1500) ──
 
 print("\n" + ("ALL PASSED" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))

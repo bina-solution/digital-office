@@ -3,7 +3,7 @@
  *
  * The private engine's identity model does not change with the engine swap. A profile is still a
  * row in `chat_profiles` with an admin flag and the HASH of an API key, and the vault still holds
- * the key itself (ai/context/app-engine-pattern.md §2). What buzz adds is that the profile also
+ * the key itself (context/dgo/app-engine-pattern.md §2). What buzz adds is that the profile also
  * needs a **Nostr keypair**, because on the relay an identity IS a keypair: the pubkey is who you
  * are to every other participant, and the nsec is the only thing that can sign as you.
  *

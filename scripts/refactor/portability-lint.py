@@ -4,7 +4,7 @@
     python3 scripts/refactor/portability-lint.py
 
 The rule is that nothing here is allowed to be "Linux-only". It is not a preference: claiming a
-feature cannot run on an OS, without having tried, is how `bbox ui-map` sat marked
+feature cannot run on an OS, without having tried, is how `dgo ui-map` sat marked
 "cannot run on Windows (MSYS paths)" for weeks. It ran fine once the paths were converted — the
 whole fix was nine call sites.
 
@@ -80,7 +80,7 @@ SOURCES_LIB = re.compile(r"^\s*\.\s+.*lib\.sh", re.M)
 # is forced to UTF-8 — it defaults to the ANSI codepage (cp1255 on this machine).
 HEBREW_OR_BIDI = re.compile("[֐-׿⁦-⁩]")
 
-TARGETS = [REPO / "bbox"] + sorted(
+TARGETS = [REPO / "dgo"] + sorted(
     # app hooks are scripts too — and being three levels deeper is exactly how one broke
     p for p in list((REPO / "apps").glob("*/hooks/*")) + list((REPO / "platform-base").glob("*/hooks/*"))
     if p.is_file()) + sorted(

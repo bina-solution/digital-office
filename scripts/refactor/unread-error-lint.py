@@ -108,6 +108,11 @@ ALLOWED: list[tuple[str, str, str]] = [
      "here the glob lives in blueprints(). Following it through function returns was tried "
      "(2026-10-06) and flagged 15 gates whose function returns FINDINGS, not inputs — an empty "
      "list of findings is a pass, not an empty scan — so that needs a per-gate reading, not a rule."),
+    ("scripts/refactor/plane-tests-lint.py", "C",
+     "the glob into `traces` is record_reads() reading ONE passing test's trace files for the record of what it read "
+     "(DGO-2582, wci-204): none means the record does not hold that test, and it runs — an absence that runs more, "
+     "never a pass over nothing. The gate's own input is discover(), and check() fails a discovery that finds no test "
+     "(«the discovery is broken, not they»)."),
 ]
 
 

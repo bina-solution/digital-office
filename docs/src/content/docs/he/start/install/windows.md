@@ -1,6 +1,6 @@
 ---
 title: התקנה על Windows
-description: להעלות לשכה על Windows — WSL, git clone, bbox.cmd install windows ו-bbox.cmd run. הלשכה רצה בתוך WSL עם Docker משלה, לא עם Docker Desktop.
+description: להעלות לשכה על Windows — WSL, git clone, dgo.cmd install windows ו-bbox.cmd run. הלשכה רצה בתוך WSL עם Docker משלה, לא עם Docker Desktop.
 ---
 
 ## למה
@@ -33,7 +33,7 @@ Docker Desktop לא בשימוש, בין אם הוא מותקן ובין אם ל
 2. הכינו את WSL בשביל הלשכה:
 
    ```
-   bbox.cmd install windows
+   dgo.cmd install windows
    ```
 
    הפקודה מכינה את WSL ומתקינה בתוכו `git` ו-Docker. היא יכולה לבקש `wsl --shutdown` והרצה שנייה שלה.
@@ -43,23 +43,23 @@ Docker Desktop לא בשימוש, בין אם הוא מותקן ובין אם ל
 4. העלו את הלשכה:
 
    ```
-   bbox.cmd run
+   dgo.cmd run
    ```
 
-   `bbox.cmd` מעביר את הפקודה ל-`bbox` שבתוך ההפצה `Ubuntu` של WSL, על אותה תיקייה בדיוק. אין עותק שני לסנכרן.
+   `dgo.cmd` מעביר את הפקודה ל-`bbox` שבתוך ההפצה `Ubuntu` של WSL, על אותה תיקייה בדיוק. אין עותק שני לסנכרן.
    ב-`run` הוא גם רושם ב-Windows משימה מתוזמנת (Task Scheduler) שמשאירה את WSL ער, כדי שהלשכה תחזור לבד אחרי הפעלה מחדש.
 
 ## איך בודקים שזה עבד
 
 ```
-bbox.cmd status
+dgo.cmd status
 ```
 
 ‏WSL2 מעביר את `localhost`, כך שהקצה שבתוך WSL עונה לדפדפן של Windows ישירות. אם הכתובות ב-`.env` הן `*.localhost`, פתחו את `console.localhost`.
 
 > TODO-product: הכתובת של לשכת Windows. התבנית `.env.ex` גוזרת `console.<slug>.digital-office.co.il`, לא `*.localhost`, ואין מקור שאומר איך לשכת Windows בלי דומיין נפתחת בדפדפן.
 
-![חלון CMD עם bbox.cmd run באמצע הריצה](TODO-shot: חלון CMD ב-Windows, bbox.cmd run באמצע הריצה; ערכה בהירה)
+![חלון CMD עם dgo.cmd run באמצע הריצה](TODO-shot: חלון CMD ב-Windows, dgo.cmd run באמצע הריצה; ערכה בהירה)
 
 ## אם משהו לא עובד
 
@@ -72,9 +72,9 @@ bbox.cmd status
 כדי שלשכה אחרת תתקשר אליה, צריך את מצב הרשת `mirrored`, ב-Windows 11 22H2 ומעלה:
 
 ```
-bbox.cmd dialable -Check
-bbox.cmd dialable
-bbox.cmd dialable -Undo
+dgo.cmd dialable -Check
+dgo.cmd dialable
+dgo.cmd dialable -Undo
 ```
 
 הראשונה רק קוראת. השנייה מסבירה מה תעשה ומבקשת `YES` מוקלד. השלישית מחזירה את המצב הקודם. המעבר מפעיל מחדש את WSL.

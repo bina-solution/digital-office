@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// The per-host hand-off (review finding F1, .claude/needs-azaria.md §2).
+// The per-host hand-off (review finding F1, context/private/agents/needs-azaria.md §2).
 //
 // WHY IT EXISTS: the session cookie is minted by `POST auth.<domain>/login`, so it is a cookie OF the
 // auth host. On a `.localhost` office a browser never sends it to `console.localhost` — Chromium and

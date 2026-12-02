@@ -192,7 +192,7 @@
       {
         "instance": "supabase-db",
         "database": "buzz",
-        "note": "the chat-relay (buzz) engine's own database - 43 migrations, a partitioned events table and its own extensions; created by chat-relay-init, migrated by BUZZ_AUTO_MIGRATE. See ai/context/chat-buzz-engine-plan.md"
+        "note": "the chat-relay (buzz) engine's own database - 43 migrations, a partitioned events table and its own extensions; created by chat-relay-init, migrated by BUZZ_AUTO_MIGRATE. See context/private/docs/chat-buzz-engine-plan.md"
       }
     ]
   },

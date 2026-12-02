@@ -131,7 +131,7 @@ const upstream = new Map();          // route → its Ollama's base URL: from th
 // whole in one chunk; a call whose arguments do not parse as JSON is passed as it is.
 //
 // The same tool's command is killed at the harness's default of 60 s when the call names no
-// `timeoutMs`, and a small model never names one: `bbox b42 shot` on a browser waking from its sleep
+// `timeoutMs`, and a small model never names one: `dgo b42 shot` on a browser waking from its sleep
 // took 65 s and was killed (2026-10-21 10:42 UTC), and one such turn costs the owner minutes. So a call
 // to such a tool that names none gets TIMEOUT_MS (or the schema's own maximum, if lower), the same way.
 const TIMEOUT_MS = 180000;
@@ -157,7 +157,7 @@ const WRITE_ROOTS = ["/tmp/", ...String(process.env.LLM_ROUTES_WRITE_ROOTS || ""
   .filter((r) => r.startsWith("/") && r.length > 1).map((r) => (r.endsWith("/") ? r : `${r}/`))];
 // it goes inside a single-quoted shell word, so it holds no quote of its own
 const NOT_WRITTEN = (`Not written: in a local session the file tools write only under ${WRITE_ROOTS.join(", ")} (DGO-954). `
-  + "The files of the office change through its verbs (./bbox ...), never through write or edit.").replace(/'/g, "");
+  + "The files of the office change through its verbs (./dgo ...), never through write or edit.").replace(/'/g, "");
 // a relative path is the session's cwd: the office's checkout
 const writable = (file) => typeof file === "string" && file.startsWith("/")
   && WRITE_ROOTS.some((r) => path.posix.normalize(file).startsWith(r));
@@ -240,7 +240,7 @@ function labeller(requestJson) {
 
 // ── a tool call written as text ─────────────────────────────────────────────────────────────────
 // A small model sometimes writes its call as the answer instead of making it: asked «איזה כלים יש לך?»
-// with the recipe `./bbox ops list` in hand, gemma4:e2b answered `{"command": "bbox ops list",
+// with the recipe `./dgo ops list` in hand, gemma4:e2b answered `{"command": "dgo ops list",
 // "description": "List the office's operatives"}` — the bash tool's own arguments, as text — and the
 // errand ended there (DGO-948, 2026-10-21 23:10 UTC). So an answer that is ONE JSON object and nothing
 // else, and that is a call, goes back as that call: `{"name": <tool>, "arguments" | "parameters": {…}}`
@@ -430,7 +430,7 @@ function asSystem(j) {
 }
 
 // ── each request's own recipe (the Operative Collective, DGO-948/958) ────────────────────────────
-// A small model does not hold "find the recipe, then do it": told to run `bbox ops find` first,
+// A small model does not hold "find the recipe, then do it": told to run `dgo ops find` first,
 // gemma4:e2b read the recipe and reported the errand done without doing it, twice (2026-10-21 14:40
 // UTC). So the relay finds the recipe and hands it over with the request: each of the person's messages
 // gets its matching operative's steps appended (`ops.py find --show`; none when nothing matches or two
@@ -979,6 +979,27 @@ async function served(base, names, signal) {
   return servedContext.get(base) || 0;
 }
 
+// A model's card (/api/show) is asked once per (Ollama, name, digest), not once a pass: the digest is the hash of the
+// model's manifest, whose layers hold what is read here (capabilities from its template, context_length from its
+// weights). Measured at Exampleu, 2026-11-24 (DGO-2215): every office's pass asked every model's card every minute,
+// ~175 /api/show an hour from each. Asked again after SHOW_TTL_S anyway: an Ollama upgrade can find a capability
+// in the same digest. Only the two fields used are kept.
+const SHOW_TTL_S = Number(process.env.LLM_ROUTES_SHOW_TTL_S || 86400);
+const shows = new Map();                     // `${base}|${name}|${digest}` → { show, at }
+async function showOf(base, m, signal) {
+  const key = `${base}|${m.name}|${m.digest || ""}`;
+  const hit = shows.get(key);
+  if (hit && m.digest && Date.now() / 1000 - hit.at < SHOW_TTL_S) return hit.show;
+  const full = await getJson(`${base}/api/show`, { model: m.name }, signal);   // a failure still fails the Ollama
+  const show = {
+    capabilities: full.capabilities || [],
+    model_info: Object.fromEntries(Object.entries(full.model_info || {}).filter(([k]) => k.endsWith(".context_length"))),
+  };
+  for (const k of [...shows.keys()]) if (k.startsWith(`${base}|${m.name}|`)) shows.delete(k);   // its older digest
+  shows.set(key, { show, at: Date.now() / 1000 });
+  return show;
+}
+
 // The models one Ollama can serve to an agent: those that declare tool calling. An answer is
 // complete or it is no answer: a model whose /api/show failed or timed out fails the whole Ollama
 // for this pass, so a half-heard list never replaces the last whole one.
@@ -986,7 +1007,7 @@ async function models(src, signal, lastContext) {
   const tags = await getJson(`${src.base}/api/tags`, null, signal);
   const shown = [];
   for (const m of (tags.models || []).slice(0, MAX_MODELS)) {
-    const show = await getJson(`${src.base}/api/show`, { model: m.name }, signal);
+    const show = await showOf(src.base, m, signal);
     if ((show.capabilities || []).includes("tools")) shown.push([m, show]);
   }
   const heard = await served(src.base, new Set(shown.map(([m]) => m.name)), signal);

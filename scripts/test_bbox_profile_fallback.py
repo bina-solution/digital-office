@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""test_bbox_profile_fallback.py — a profile selector that FAILS does not end `bbox run` (DGO-605).
+"""test_bbox_profile_fallback.py — a profile selector that FAILS does not end `dgo run` (DGO-605).
 
     python3 scripts/test_bbox_profile_fallback.py        (G72 runs it; bash and python3 only)
 
 `ensure_perf_profile` (bbox) sizes an office that has no PERFORMANCE_PROFILE by asking
 platform/manager/select-profile.py, and falls back to the floor profile when the selector gives nothing. Under
 `set -euo pipefail` the call had no `|| true`, so a selector that EXITS non-zero (no PyYAML, a broken file)
-ended `bbox run` on that line and the fallback never spoke. This lifts the function out of bbox as it is, runs
+ended `dgo run` on that line and the fallback never spoke. This lifts the function out of dgo as it is, runs
 it in bash with the same options against a selector that fails, and holds: it says the fallback, writes the
 floor profile and returns 0. On the code before the fix it exits non-zero with nothing said.
 """
@@ -25,12 +25,12 @@ REPO = Path(__file__).resolve().parents[1]
 def function(src: str, name: str) -> str:
     m = re.search(r"^" + re.escape(name) + r"\(\) \{\n.*?^\}\n", src, re.M | re.S)
     if not m:
-        sys.exit(f"FAIL  bbox has no `{name}()` any more — this test reads the function it guards")
+        sys.exit(f"FAIL  dgo has no `{name}()` any more — this test reads the function it guards")
     return m.group(0)
 
 
 def main() -> int:
-    fn = function((REPO / "bbox").read_text(encoding="utf-8"), "ensure_perf_profile")
+    fn = function((REPO / "dgo").read_text(encoding="utf-8"), "ensure_perf_profile")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "platform" / "manager").mkdir(parents=True)
@@ -44,7 +44,7 @@ def main() -> int:
             "say() { echo \"SAY: $*\"; }",
             "npath() { printf '%s' \"$1\"; }",
             "ncores() { echo 4; }",
-            "bbox_clamp_cpus_to_host() { :; }",
+            "dgo_clamp_cpus_to_host() { :; }",
             fn,
             "ensure_perf_profile",
             "echo REACHED-THE-END",
@@ -53,7 +53,7 @@ def main() -> int:
         env = (root / ".env").read_text()
     ok = (r.returncode == 0 and "falling back to the floor profile" in r.stdout and "REACHED-THE-END" in r.stdout
           and "PERFORMANCE_PROFILE=ci-small" in env)
-    print(("PASS  " if ok else "FAIL  ") + "a failing profile selector falls back to the floor profile and bbox goes on"
+    print(("PASS  " if ok else "FAIL  ") + "a failing profile selector falls back to the floor profile and dgo goes on"
           + ("" if ok else f"\n        rc={r.returncode} stdout={r.stdout.strip()[-300:]!r} .env={env.strip()!r}"))
     return 0 if ok else 1
 

@@ -15,7 +15,7 @@ What is counted — exactly the paths a session must write, and nothing a sessio
   * every TRACKED file and its directories, that the owner cannot write;
   * .git's own files and directories (index, HEAD, refs, logs, the object DIRECTORIES) that it cannot write.
     A loose object or a pack is read-only to everyone by design — it is only ever replaced, which its directory allows.
-"Cannot write" = owned by another uid AND not group-writable in the owner's group. What `bbox run` writes UNTRACKED
+"Cannot write" = owned by another uid AND not group-writable in the owner's group. What `dgo run` writes UNTRACKED
 (.generated/, data/, ci-artifacts/) is not counted: sessions do not edit it, and data/ may hold files that must stay
 root's. A tracked file under those directories is counted like any other.
 
@@ -109,7 +109,7 @@ def main() -> int:
         print(f"  {v:>6}  {k}")
     for b in bad[:10]:
         print(f"         e.g. {b}")
-    print("  The writers keep it from coming back (scripts/checkout-owner.sh, set up by `bbox run`); what is already\n"
+    print("  The writers keep it from coming back (scripts/checkout-owner.sh, set up by `dgo run`); what is already\n"
           "  there is a one-off as root: chown the listed paths to the owner (DGO-1322).")
     return 1
 

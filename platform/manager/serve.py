@@ -100,7 +100,8 @@ SIGNED_IN_PATH = "/.dgo/signed-in"
 #: can — and one that is alive at the identity provider passes it without a keystroke — so the shell
 #: sends the browser here instead of asking a person to open a tab (`enterOwnHost`, app.js).
 ENTER_PATH = "/.dgo/enter"
-#: What the tile of an app that keeps its own host names: the question and the way in.
+#: What every tile framed on a nested host names — every remote tile, a proxied one too (DGO-2628): the
+#: question and the way in.
 OWN_HOST = (("signed_in", SIGNED_IN_PATH), ("enter", ENTER_PATH))
 #: The sign-in in front of every form that reaches a linked office's app: its admins' (DGO-1755). A person the owner
 #: invited opens this office's work apps, never another office's through the link, which arrives as its owner.
@@ -679,11 +680,16 @@ def module_entries(entries: list[dict], cat: dict, taken=None) -> list[dict]:
             # frames `proxy`, and the console's own proxy reaches `door`: the same alias and port the
             # router below targets, with the same identity and Host. `door` is the console SERVER's
             # — `/api/modules` does not hand it out. Only an app that can live there gets one
-            # (`through_console`); the others keep their own host on every console, and their tile
+            # (`through_console`); the others keep their own host on every console. A tile
             # names the path where this office's edge says whether the browser is signed in there
             # (`SIGNED_IN_PATH`) — which is what the shell asks before framing a host that cannot
             # show its own sign-in — and the one that signs it in (`ENTER_PATH`).
-            door = list(OWN_HOST) if not through_console(app) else [
+            # EVERY tile names the two, the ones with a `proxy` too: the shell frames `proxy` only where a
+            # nested host cannot exist (`NO_NESTED_HOST`, app.js); on a real domain it frames the nested host,
+            # which then cannot show its sign-in either. Without the question it framed the sign-in page —
+            # refused, the browser's dead frame — for every host the browser held no cookie for: the HP's
+            # Telegram on vps1, the first time the owner opened it (2026-11-27, DGO-2628).
+            door = list(OWN_HOST) + ([] if not through_console(app) else [
                 ("proxy", f"/a/{tile}/"),
                 ("door", dict([
                     ("base", f"http://{tile}:{int(entry.get('link_port') or 0) or app['port']}"),
@@ -691,7 +697,7 @@ def module_entries(entries: list[dict], cat: dict, taken=None) -> list[dict]:
                     ("user", (entry.get("identity") or {}).get("to") or ""),
                     ("from", list((entry.get("identity") or {}).get("from") or [])),
                 ])),
-            ]
+            ])
             out.append(dict([
                 ("id", tile),
                 ("name", app["name"]),
@@ -937,8 +943,9 @@ def render(entries: list[dict], cat: dict, domain: str = "localhost",
                                       for o in own_origins(host, entry_points, port))
                     routers[f"{name}-own-origin"] = router(f"Host(`{host}`) && ({own})",
                                                            chain + [own_mw])
-                if not through_console(app):
-                    own_host(name, host, entry_points)
+                # the question and the way in for EVERY nested host (see `module_entries`: on a real domain
+                # the shell frames it, the proxy notwithstanding)
+                own_host(name, host, entry_points)
     # …AND THE SAME TWO FOR AN APP OF THIS OFFICE that the shell frames on its own host. The
     # sign-in is this office's there too, and a frame cannot show it for the same reason (the
     # provider is another site on `.localhost`) — measured 2026-10-06 on hp-laptop: the Plane window
@@ -1392,12 +1399,14 @@ def selftest() -> list[str]:
             or "dgo-remote-macbook-drive-console-local-http" in wide:
         problems.append("a `.localhost` router is plain web and gets neither a twin nor a redirect")
 
-    # THE SHELL'S QUESTION: only a tile that keeps its own host names it, the edge answers it itself,
+    # THE SHELL'S QUESTION: every tile names it (a proxied one too, DGO-2628), the edge answers it itself,
     # and only this office's console may read the answer.
     asks = (local.get("routers") or {}).get("dgo-remote-macbook-bina-console-local-signed-in") or {}
-    if (by_id.get("bina.macbook") or {}).get("signed_in") != SIGNED_IN_PATH or "signed_in" in drive:
-        problems.append(f"a tile names the sign-in question exactly when it keeps its own host: "
-                        f"{by_id.get('bina.macbook')} / {drive}")
+    # (DGO-2628: a tile with a proxy names it too — on a real domain the shell frames its nested host)
+    if (by_id.get("bina.macbook") or {}).get("signed_in") != SIGNED_IN_PATH \
+            or drive.get("signed_in") != SIGNED_IN_PATH:
+        problems.append(f"every tile names the sign-in question, the ones the shell may frame through "
+                        f"the console's proxy too: {by_id.get('bina.macbook')} / {drive}")
     if asks.get("rule") != f"Host(`bina.macbook.console.localhost`) && Path(`{SIGNED_IN_PATH}`)" \
             or asks.get("service") != "dgo-remote-console-answers" \
             or asks.get("middlewares") != ["dgo-remote-console-asks", "authentik@file",
@@ -1410,9 +1419,10 @@ def selftest() -> list[str]:
             (local.get("middlewares") or {}).get("dgo-remote-console-answers") != {"replacePath": {"path": "/healthz"}}):
         problems.append(f"a signed-in browser is answered by this office's console at its health "
                         f"path — a 200, not the edge's 418: {answered}")
-    if any(k.startswith("dgo-remote-macbook-drive") and k.endswith("signed-in")
-           for k in (local.get("routers") or {})):
-        problems.append("an app framed through the console's own origin is never asked")
+    if "dgo-remote-macbook-drive-console-local-signed-in" not in (local.get("routers") or {}) \
+            or "dgo-remote-macbook-drive-console-signed-in" not in (wide or {}):
+        problems.append("a tile with a proxy is asked too, on every console: on a real domain the shell "
+                        "frames its nested host, which cannot show the sign-in (DGO-2628)")
     readers = (((local.get("middlewares") or {}).get("dgo-remote-console-asks") or {})
                .get("headers") or {})
     if readers != {"accessControlAllowOriginList": ["http://console.localhost",
@@ -1420,17 +1430,18 @@ def selftest() -> list[str]:
                    "accessControlAllowCredentials": True}:
         problems.append(f"only this office's console may read the answer, with the cookie of the "
                         f"host it asks about: {readers}")
-    if "dgo-remote-console-asks" in str(yaml.safe_load(render(
+    if "dgo-remote-console-asks" not in str(yaml.safe_load(render(
             [dict(dentries[0], apps=[a for a in dentries[0]["apps"] if a["app"] == "drive"])], cat))):
-        problems.append("no tile asks, so nobody is given leave to read an answer")
+        problems.append("a tile with a proxy is asked too, so its console is given leave to read the "
+                        "answer (DGO-2628)")
     # THE WAY IN: the same tile names it, the same sign-in stands in front of it, and what comes
     # after is the console the host is nested under — on the address the browser arrived by.
     enter = (local.get("routers") or {}).get("dgo-remote-macbook-bina-console-local-enter") or {}
-    if (by_id.get("bina.macbook") or {}).get("enter") != ENTER_PATH or "enter" in drive \
+    if (by_id.get("bina.macbook") or {}).get("enter") != ENTER_PATH or drive.get("enter") != ENTER_PATH \
             or enter.get("rule") != f"Host(`bina.macbook.console.localhost`) && PathPrefix(`{ENTER_PATH}`)" \
             or enter.get("middlewares") != ["authentik@file", "dgo-remote-console-returns"] \
             or enter.get("service") != "dgo-remote-console-answers":
-        problems.append(f"a tile that keeps its own host names the way in, which is this office's "
+        problems.append(f"every tile names the way in (a proxied one too), which is this office's "
                         f"sign-in and then a redirect — never the other office: {enter}")
 
     def back(doc, url):
@@ -1560,7 +1571,7 @@ def selftest() -> list[str]:
                             ([{"office": "MacBook", "address": " 10.79.7.2 "}, dell], {"10.79.2.2"}),
                             ([{"office": "macbook", "address": "10.79.2.1"}, dell], set()),
                             ([dell], set()),
-                            ([{"office": "macbook", "address": "93.184.216.7"}, dell], set()),
+                            ([{"office": "macbook", "address": "93.184.216.3"}, dell], set()),
                             ([{"office": "mac book", "address": "10.79.7.2"}, dell], set())):
             got = superseded_addresses(block, tmp)
             if got != want:
@@ -1700,7 +1711,7 @@ def selftest() -> list[str]:
         problems.append("an office without a public domain must not publish under a further one either")
     if not publish_plan({"publish": [dict(pub, host=dom)]}, pentries, dom, None, ["digital-office.co.il"])[1]:
         problems.append("the office's own name must be refused even under a further domain that is its parent")
-    for bad in ("bina-solutions.co.il:443", "localhost", "93.184.216.5", "bina-solutions.co.il.", "a/b.co.il"):
+    for bad in ("bina-solutions.co.il:443", "localhost", "93.184.216.1", "bina-solutions.co.il.", "a/b.co.il"):
         if not publish_plan({"publish": [pub]}, pentries, dom, None, [bad])[1]:
             problems.append(f"a further domain {bad!r} that is no domain must be refused")
     if publish_domains(" Bina-Solutions.co.il, .x.example  bina-solutions.co.il") != ["bina-solutions.co.il",

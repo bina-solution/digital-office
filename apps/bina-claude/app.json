@@ -33,6 +33,9 @@
         "getSession",
         "sendMessage",
         "listMessages"
+      ],
+      "token_readers": [
+        "azaria-group"
       ]
     }
   ],

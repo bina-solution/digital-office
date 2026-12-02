@@ -43,7 +43,7 @@
 #      install was given a mirror — a copy in that folder of the host, which the Windows side reads WITHOUT wsl.exe.
 #      That last point is the reason this runs in the guest: the keepalive's own check of this fault asked through a
 #      new wsl.exe session, the one thing that cannot be had while the fault is there. The mirror is the keepalive's
-#      own folder on C:, never the office's: an office moved onto the guest's disk (`bbox home move`) is read from
+#      own folder on C:, never the office's: an office moved onto the guest's disk (`dgo home move`) is read from
 #      Windows through the guest, which is the door that is shut.
 #
 # Not the cause, and not touched: the VM's size, what the office runs, Windows' own memory. A guest that is simply
@@ -69,6 +69,9 @@ LOW="$(num "${DGO_GUEST_BLOCKS_LOW:-}" 64)"
 MIN="$(num "${DGO_GUEST_BLOCKS_MIN:-}" 16)"
 DROP_EVERY="$(num "${DGO_GUEST_DROP_EVERY_S:-}" 600)"
 DROP_MAX=21600                            # the longest wait between two cache drops that did not hold: six hours
+WIN_LOW_MB="$(num "${DGO_GUEST_WIN_LOW_MB:-}" 800)"     # Windows' free memory under this, by the keepalive's facts…
+CACHE_MB="$(num "${DGO_GUEST_CACHE_MB:-}" 1024)"        # …while this guest holds more page cache than this…
+WIN_DROP_S="$(num "${DGO_GUEST_WIN_DROP_S:-}" 600)"     # …drops the clean page cache, at most once in this long
 THP_WANT="${DGO_GUEST_THP:-madvise}"
 case "${THP_WANT}" in always|madvise|never|keep) ;; *) THP_WANT=madvise ;; esac
 # <the host's folder>/guest-memory.json: install wrote the name into its own one-line file, and where that file is,
@@ -157,6 +160,27 @@ cmd_tick() {
       if [ "${after}" -lt "${MIN}" ]; then ok=false; why="only ${after} free 512 KB block(s) (under ${MIN}): a new wsl.exe session may not get in"
       elif [ "${fails}" -gt 0 ]; then ok=false; why="the kernel failed ${fails} allocation(s) of 512 KB or more in the last 2 min"; fi ;;
   esac
+
+  # WINDOWS SHORT (DGO-2623). The page cache this guest holds is memory Windows does not get back while the guest is
+  # busy (autoMemoryReclaim=dropcache gives it back only when the guest is idle). Measured on the HP 2026-11-27 13:15:
+  # Windows had 373 MB free of 16 GB while the guest held 3.9 GB of cache; one `echo 1 > drop_caches` → 1,520 MB free.
+  # The keepalive's own facts (host.json beside the mirror, written every 5 minutes, read only while ≤ 15 min old)
+  # say what Windows has free; under WIN_LOW_MB, with more than CACHE_MB of cache here, the CLEAN page cache is dropped
+  # (echo 1: nothing dirty, nothing lost — files are read again), at most once in WIN_DROP_S, the time written first.
+  if [ -n "${MIRROR}" ]; then
+    local facts wfree wat cached wlast
+    facts="$(timeout 5 cat "$(dirname "${MIRROR}")/host.json" 2>/dev/null || true)"
+    wfree="$(num "$(printf '%s' "${facts}" | sed -n 's/.*"mem_free":\([0-9]*\).*/\1/p')" -1)"
+    wat="$(num "$(printf '%s' "${facts}" | sed -n 's/.*"updated_at":\([0-9]*\).*/\1/p')" 0)"
+    cached="$(num "$(awk '$1 == "Cached:" { print $2 }' "${PROC}/meminfo" 2>/dev/null)" 0)"
+    wlast="$(num "$(cat "${RUN_DIR}/guest-memory.windrop" 2>/dev/null)" 0)"
+    if [ "${wfree}" -ge 0 ] && [ $((now - wat)) -le 900 ] && [ "${wfree}" -lt $((WIN_LOW_MB * 1048576)) ] \
+       && [ "${cached}" -gt $((CACHE_MB * 1024)) ] && [ $((now - wlast)) -ge "${WIN_DROP_S}" ] \
+       && { printf '%s\n' "${now}" > "${RUN_DIR}/guest-memory.windrop"; } 2>/dev/null \
+       && echo 1 > "${PROC}/sys/vm/drop_caches" 2>/dev/null; then
+      acted="${acted}${acted:+, }Windows had $((wfree / 1048576)) MB free: dropped $((cached / 1024)) MB of page cache"
+    fi
+  fi
 
   # how many passes in a row were not ok: one bad minute the guard repaired is not an alarm, three are (the reader of
   # the state decides; here it is only counted)
