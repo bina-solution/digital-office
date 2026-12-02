@@ -201,19 +201,26 @@ install_docker() {
   $SUDO apt-mark hold docker-ce docker-ce-cli docker-compose-plugin containerd.io docker-buildx-plugin
   $SUDO systemctl enable --now docker >/dev/null 2>&1 || true
   echo "Docker ${v}, containerd ${d}, buildx ${x} and Compose ${c} installed and held."
+}
 
-  # --- Post-installation steps for Docker ---
-  # Add the current user to the docker group to avoid using sudo
-  if [ -n "$SUDO" ]; then
-    log "Adding current user to the docker group..."
-    # Get the original user who invoked sudo
-    ORIGINAL_USER=${SUDO_USER:-$USER}
-    $SUDO usermod -aG docker "$ORIGINAL_USER"
-    log "User $ORIGINAL_USER added to the docker group."
-    log "You will need to log out and log back in for this to take effect."
-    # The 'newgrp' command is tricky to use in scripts as it replaces the shell process.
-    # We will not run it here, and the user should log out and back in.
+# --- Step 3b: the person who runs this (with sudo) is in the docker group ---
+# Whether Docker was just installed or was already there. It was a step of the install alone, so on a machine that
+# came with Docker 28 (GitHub's ubuntu-24.04) nobody was added; and it named ${SUDO_USER:-$USER}, which for a person
+# who runs this with their own sudo is whoever ran the sudo AROUND them (`runner` on ubuntu-26.04). Both times the
+# first `dgo run` found no engine it may reach, and install.sh, seeing no one added, did not say «log out and back
+# in» (fresh-install on v0.3.8, DGO-2737). The group counts from the person's NEXT login: install.sh says so and stops.
+# A run as root adds nobody, as before.
+ensure_docker_group() {
+  local who
+  [ -n "$SUDO" ] || return 0
+  who="$(id -un)"
+  if id -nG "$who" | grep -qw docker; then
+    return 0
   fi
+  getent group docker >/dev/null || $SUDO groupadd docker
+  log "Adding $who to the docker group..."
+  $SUDO usermod -aG docker "$who"
+  log "User $who added to the docker group: it counts from $who's next login."
 }
 
 # --- Step 4: Install Gemini CLI (opt-in: BBOX_WITH_GEMINI=1) ---
@@ -365,6 +372,7 @@ main() {
   update_system
   install_git
   install_docker
+  ensure_docker_group
   # The Gemini CLI is a personal operator tool, not part of the platform — opt in. A remote office
   # provisioned by apps/dgo-extend does not want Node.js + a global npm package on its machine.
   [ "${BBOX_WITH_GEMINI:-0}" = 1 ] && install_gemini_cli
@@ -380,7 +388,7 @@ main() {
   echo
   echo "Next Steps:"
   echo "1. Git: Configure your user with 'git config --global user.name \"Your Name\"' and 'git config --global user.email \"you@example.com\"'."
-  echo "2. Docker: To run Docker commands without 'sudo', add your user to the 'docker' group with '$SUDO usermod -aG \$USER'. You will need to log out and log back in for this to take effect."
+  echo "2. Docker: run with sudo, your user is now in the 'docker' group (step 3b), from your next login."
   echo "3. Gemini CLI: Run 'gemini' to start the tool. It may prompt you to log in with your Google account."
   if [ -n "${DGO_LOCAL:-}" ] && [ ! -f "$ENV_FILE" ]; then
     echo "4. The office itself: './dgo run' — with no .env it makes a LOCAL office (every app at <name>.localhost;"
