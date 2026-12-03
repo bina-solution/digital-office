@@ -55,6 +55,8 @@ RUN mkdir -p /opt/community-nodes && cd /opt/community-nodes \
 # hands off to the stock entrypoint. Workers override entrypoint in compose but share the n8n_storage
 # volume and start after main is healthy, so they inherit the seeded nodes.
 COPY --chmod=0755 ./seed-community-nodes.sh /seed-community-nodes.sh
+# --chmod above needs BuildKit; a plain build leaves the file 0644 and tini exits 126 (fresh-install v0.3.11)
+RUN chmod 0755 /seed-community-nodes.sh
 ENTRYPOINT ["tini", "--", "/seed-community-nodes.sh"]
 
 USER node
