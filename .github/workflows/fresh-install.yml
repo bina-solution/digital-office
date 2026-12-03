@@ -253,6 +253,22 @@ jobs:
           echo "--- where it was: the trace's last lines"
           tail -40 status.trace
           sudo docker ps -a --format '{{.Names}}\t{{.Status}}' | sort
+          # …and what each container that is not up says about itself: the engine's own error for it, how it was
+          # started, who owns what it mounts, and its last lines. v0.3.10's run showed only «n8n-local Restarting (126)»
+          # and nothing of why (DGO-2737). Chosen by exit code and health, not by status: a container whose process could
+          # not be started stays «created», exit 126, with the reason in .State.Error alone
+          for c in $(sudo docker ps -aq | xargs -r sudo docker inspect \
+                       -f '{{.Name}} {{.State.Status}} {{.State.ExitCode}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' \
+                       | awk '$2 == "restarting" || $3 != 0 || $4 == "unhealthy" { sub("^/", "", $1); print $1 }' | sort -u); do
+            echo "=== ${c}"
+            sudo docker inspect -f 'state={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}} error={{.State.Error}} user={{.Config.User}} entrypoint={{json .Config.Entrypoint}} cmd={{json .Config.Cmd}}' "${c}"
+            sudo docker inspect -f '{{range .Mounts}}{{.Type}} {{.Source}} -> {{.Destination}}{{"\n"}}{{end}}' "${c}" \
+              | while read -r kind src _ dst; do
+                  [ "${kind}" = bind ] && echo "bind ${src} -> ${dst} ($(sudo stat -c '%U:%G %u:%g %a' "${src}" 2>&1))" \
+                    || echo "${kind} ${src} -> ${dst}"
+                done
+            sudo docker logs --tail 60 "${c}" 2>&1
+          done
 
   # The file the site serves is the one in the tag (v04b-006): a person who runs `curl …/install.sh | bash` runs
   # what this tag proved. On a tag a difference is red; on anything else it is said.
